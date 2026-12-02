@@ -1,15 +1,14 @@
 /**
  * @file NStr.js
- * @package @nlib/js-backend
- * @description Classe utilitaire pure pour la manipulation, la validation, le nettoyage
- * et le formatage des chaînes de caractères dans l'écosystème NLib.
+ * @module @nlib/js-backend/utils/NStr
+ * @description Classe utilitaire statique pour la manipulation, la validation, le nettoyage et le formatage des chaînes de caractères.
  */
 
-import { NLog } from '../log/NLog.js';
+import { NJson } from './NJson.js';
 
 /**
  * @class NStr
- * @description Utilitaire de traitement de texte.
+ * @classdesc Utilitaire statique de traitement, validation et formatage de chaînes de caractères.
  *
  * @example <caption>Exemple 1 : Nettoyage d'accents et génération d'un slug d'URL</caption>
  * const sansAccents = NStr.removeAccents('Écosystème Universel Événement');
@@ -17,12 +16,12 @@ import { NLog } from '../log/NLog.js';
  * console.log(sansAccents); // 'Ecosysteme Universel Evenement'
  * console.log(slug);        // 'ecosysteme-universel-evenement'
  *
- * @example <caption>Exemple 2 : Conversion de casse pour le code (camelCase, PascalCase, snake_case, kebab-case)</caption>
+ * @example <caption>Exemple 2 : Conversion de casse (camelCase, PascalCase, snake_case, kebab-case)</caption>
  * console.log(NStr.toCamelCase('date_creation_utilisateur'));  // 'dateCreationUtilisateur'
  * console.log(NStr.toPascalCase('date_creation_utilisateur')); // 'DateCreationUtilisateur'
  * console.log(NStr.toKebabCase('DateCreationUtilisateur'));    // 'date-creation-utilisateur'
  *
- * @example <caption>Exemple 3 : Interpolation de gabarit (template) et troncature</caption>
+ * @example <caption>Exemple 3 : Interpolation de gabarit et troncature</caption>
  * const message = NStr.template('Bonjour {nom}, vous avez {nb} messages.', { nom: 'Neta', nb: 5 });
  * console.log(NStr.truncate(message, 20)); // 'Bonjour Neta, vou...'
  */
@@ -33,17 +32,19 @@ export class NStr {
     // =========================================================================
 
     /**
-     * Vérifie si la valeur fournie est strictement une chaîne de caractères (`string`).
+     * Vérifie si la valeur fournie est une chaîne de caractères (`string`).
      *
+     * @static
+     * @method isString
      * @param {any} value - Valeur à tester.
      * @returns {boolean} `true` si `value` est une chaîne de caractères, sinon `false`.
      *
      * @example <caption>Exemple 1 : Tester une chaîne valide</caption>
-         * console.log(NStr.isString('NLib')); // true
+     * console.log(NStr.isString('NLib')); // true
      * console.log(NStr.isString(''));     // true
      *
      * @example <caption>Exemple 2 : Tester des valeurs qui ne sont pas des chaînes</caption>
-         * console.log(NStr.isString(123));  // false
+     * console.log(NStr.isString(123));  // false
      * console.log(NStr.isString(null)); // false
      */
     static isString(value) {
@@ -53,16 +54,18 @@ export class NStr {
     /**
      * Vérifie si une chaîne est vide, `null`, `undefined` ou composée uniquement d'espaces blancs.
      *
+     * @static
+     * @method isEmpty
      * @param {any} text - Texte à vérifier.
      * @returns {boolean} `true` si le texte est vide ou ne contient que des espaces, sinon `false`.
      *
      * @example <caption>Exemple 1 : Chaînes vides, espaces ou null</caption>
-         * console.log(NStr.isEmpty(''));      // true
+     * console.log(NStr.isEmpty(''));      // true
      * console.log(NStr.isEmpty('   '));   // true
      * console.log(NStr.isEmpty(null));    // true
      *
      * @example <caption>Exemple 2 : Chaîne contenant du texte</caption>
-         * console.log(NStr.isEmpty('NLib'));  // false
+     * console.log(NStr.isEmpty('NLib'));  // false
      */
     static isEmpty(text) {
         if (text === null || text === undefined) {
@@ -74,9 +77,11 @@ export class NStr {
     /**
      * Vérifie si deux chaînes de caractères sont égales selon les options de comparaison fournies.
      *
+     * @static
+     * @method equals
      * @param {string} textA - Première chaîne à comparer.
      * @param {string} textB - Deuxième chaîne à comparer.
-     * @param {Object} [options={}] - Options de comparaison.
+     * @param {Object|string|boolean} [options={}] - Options de comparaison (objet, JSON ou booléen `caseSensitive`).
      * @param {boolean} [options.caseSensitive=true] - Si `false`, ignore la différence majuscules/minuscules.
      * @param {boolean} [options.ignoreSpecialChars=false] - Si `true`, ignore les caractères spéciaux, ponctuations et espaces.
      * @param {boolean} [options.ignoreAccents=false] - Si `true`, ignore les accents et signes diacritiques.
@@ -85,14 +90,11 @@ export class NStr {
      * @returns {boolean} `true` si les deux chaînes sont égales selon les options, sinon `false`.
      *
      * @example <caption>Exemple 1 : Comparaison stricte par défaut</caption>
-         * console.log(NStr.equals('NLib', 'NLib')); // true
+     * console.log(NStr.equals('NLib', 'NLib')); // true
      * console.log(NStr.equals('NLib', 'nlib')); // false
      *
-     * @example <caption>Exemple 2 : Comparaison insensible à la casse</caption>
-         * console.log(NStr.equals('NLib', 'nlib', { caseSensitive: false })); // true
-     *
-     * @example <caption>Exemple 3 : Ignorer les caractères spéciaux, les accents et la casse</caption>
-         * console.log(NStr.equals('Éléphant #1 !', 'elephant 1', {
+     * @example <caption>Exemple 2 : Comparaison insensible à la casse et aux accents</caption>
+     * console.log(NStr.equals('Éléphant #1 !', 'elephant 1', {
      *     caseSensitive: false,
      *     ignoreSpecialChars: true,
      *     ignoreAccents: true
@@ -110,28 +112,25 @@ export class NStr {
     /**
      * Vérifie si une chaîne contient une sous-chaîne donnée selon les options de comparaison fournies.
      *
+     * @static
+     * @method contains
      * @param {string} text - Texte source dans lequel chercher.
      * @param {string} search - Sous-chaîne recherchée.
-     * @param {Object} [options={}] - Options de comparaison.
+     * @param {Object|string|boolean} [options={}] - Options de comparaison (objet, JSON ou booléen `caseSensitive`).
      * @param {boolean} [options.caseSensitive=true] - Si `false`, ignore la différence majuscules/minuscules.
      * @param {boolean} [options.ignoreSpecialChars=false] - Si `true`, ignore les caractères spéciaux, ponctuations et espaces.
      * @param {boolean} [options.ignoreAccents=false] - Si `true`, ignore les accents et signes diacritiques.
      * @param {boolean} [options.ignoreSpaces=false] - Si `true`, ignore tous les espaces blancs.
      * @returns {boolean} `true` si `search` est trouvé dans `text` selon les options, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Recherche sensible à la casse (par défaut)</caption>
-         * console.log(NStr.contains('Architecture NLib', 'NLib')); // true
+     * @example <caption>Exemple 1 : Recherche sensible à la casse</caption>
+     * console.log(NStr.contains('Architecture NLib', 'NLib')); // true
      * console.log(NStr.contains('Architecture NLib', 'nlib')); // false
      *
      * @example <caption>Exemple 2 : Recherche insensible à la casse et aux accents</caption>
-         * console.log(NStr.contains('Écosystème NLib', 'ecosysteme', {
+     * console.log(NStr.contains('Écosystème NLib', 'ecosysteme', {
      *     caseSensitive: false,
      *     ignoreAccents: true
-     * })); // true
-     *
-     * @example <caption>Exemple 3 : Recherche en ignorant les caractères spéciaux (tirets, espaces, symboles)</caption>
-         * console.log(NStr.contains('Tel : +226 70-12-34-56', '701234', {
-     *     ignoreSpecialChars: true
      * })); // true
      */
     static contains(text, search, options = {}) {
@@ -149,16 +148,18 @@ export class NStr {
     /**
      * Vérifie si une chaîne commence par un préfixe donné selon les options de comparaison fournies.
      *
+     * @static
+     * @method startsWith
      * @param {string} text - Texte source.
      * @param {string} prefix - Préfixe recherché.
-     * @param {Object} [options={}] - Options de comparaison (`{ caseSensitive, ignoreSpecialChars, ignoreAccents, ignoreSpaces, trim }`).
+     * @param {Object|string|boolean} [options={}] - Options de comparaison.
      * @returns {boolean} `true` si `text` commence par `prefix` selon les options, sinon `false`.
      *
      * @example <caption>Exemple 1 : Vérification standard sensible à la casse</caption>
-         * console.log(NStr.startsWith('NObject.js', 'NObject')); // true
+     * console.log(NStr.startsWith('NObject.js', 'NObject')); // true
      *
      * @example <caption>Exemple 2 : Vérification en ignorant la casse et les accents</caption>
-         * console.log(NStr.startsWith('Événement système', 'evenement', {
+     * console.log(NStr.startsWith('Événement système', 'evenement', {
      *     caseSensitive: false,
      *     ignoreAccents: true
      * })); // true
@@ -178,16 +179,18 @@ export class NStr {
     /**
      * Vérifie si une chaîne se termine par un suffixe donné selon les options de comparaison fournies.
      *
+     * @static
+     * @method endsWith
      * @param {string} text - Texte source.
      * @param {string} suffix - Suffixe recherché.
-     * @param {Object} [options={}] - Options de comparaison (`{ caseSensitive, ignoreSpecialChars, ignoreAccents, ignoreSpaces, trim }`).
+     * @param {Object|string|boolean} [options={}] - Options de comparaison.
      * @returns {boolean} `true` si `text` se termine par `suffix` selon les options, sinon `false`.
      *
      * @example <caption>Exemple 1 : Vérifier l'extension d'un fichier</caption>
-         * console.log(NStr.endsWith('NStr.js', '.js')); // true
+     * console.log(NStr.endsWith('NStr.js', '.js')); // true
      *
      * @example <caption>Exemple 2 : Vérification insensible à la casse</caption>
-         * console.log(NStr.endsWith('IMAGE.PNG', '.png', { caseSensitive: false })); // true
+     * console.log(NStr.endsWith('IMAGE.PNG', '.png', { caseSensitive: false })); // true
      */
     static endsWith(text, suffix, options = {}) {
         if (text === null || text === undefined || suffix === null || suffix === undefined) {
@@ -204,14 +207,16 @@ export class NStr {
     /**
      * Vérifie si une chaîne correspond au format d'une adresse e-mail valide.
      *
+     * @static
+     * @method isEmail
      * @param {string} text - Chaîne à tester.
      * @returns {boolean} `true` si le format e-mail est valide, sinon `false`.
      *
      * @example <caption>Exemple 1 : Adresse e-mail valide</caption>
-         * console.log(NStr.isEmail('contact@nlib.dev')); // true
+     * console.log(NStr.isEmail('contact@nlib.dev')); // true
      *
      * @example <caption>Exemple 2 : Adresse e-mail invalide</caption>
-         * console.log(NStr.isEmail('contact@nlib')); // false
+     * console.log(NStr.isEmail('contact@nlib')); // false
      */
     static isEmail(text) {
         const source = String(text ?? '').trim();
@@ -221,14 +226,16 @@ export class NStr {
     /**
      * Vérifie si une chaîne contient uniquement des caractères alphanumériques (lettres non accentuées et chiffres).
      *
+     * @static
+     * @method isAlphanumeric
      * @param {string} text - Chaîne à tester.
-     * @returns {boolean} `true` si la chaîne est strictement alphanumérique et non vide, sinon `false`.
+     * @returns {boolean} `true` si la chaîne est alphanumérique et non vide, sinon `false`.
      *
      * @example <caption>Exemple 1 : Chaîne alphanumérique valide</caption>
-         * console.log(NStr.isAlphanumeric('NLib2026')); // true
+     * console.log(NStr.isAlphanumeric('NLib2026')); // true
      *
      * @example <caption>Exemple 2 : Chaîne contenant des symboles ou espaces</caption>
-         * console.log(NStr.isAlphanumeric('NLib 2026!')); // false
+     * console.log(NStr.isAlphanumeric('NLib 2026!')); // false
      */
     static isAlphanumeric(text) {
         const source = String(text ?? '');
@@ -236,36 +243,32 @@ export class NStr {
     }
 
     /**
-     * Retourne la position (index) de la première (ou dernière) occurrence d'une sous-chaîne dans un texte,
+     * Retourne la position (index) de la première ou dernière occurrence d'une sous-chaîne dans un texte,
      * ou `-1` si elle n'est pas trouvée.
      *
+     * @static
+     * @method indexOf
      * @param {string} text - Texte dans lequel chercher.
      * @param {string} search - Sous-chaîne recherchée.
-     * @param {Object} [options={}] - Options de recherche.
+     * @param {Object|string} [options={}] - Options de recherche.
      * @param {boolean} [options.caseSensitive=true] - Si `false`, ignore la différence majuscules/minuscules.
      * @param {boolean} [options.ignoreAccents=false] - Si `true`, ignore les accents.
      * @param {number} [options.fromIndex] - Position à partir de laquelle démarrer la recherche.
      * @param {boolean} [options.last=false] - Si `true`, recherche la dernière occurrence (`lastIndexOf`).
      * @returns {number} Index de l'occurrence trouvée, ou `-1` si absente.
      *
-     * @example <caption>Exemple 1 : Recherche standard de la position d'un mot</caption>
-         * console.log(NStr.indexOf('Architecture NLib', 'NLib')); // 13
-     * console.log(NStr.indexOf('Architecture NLib', 'xyz'));  // -1
+     * @example <caption>Exemple 1 : Recherche standard et insensible à la casse</caption>
+     * console.log(NStr.indexOf('Architecture NLib', 'NLib')); // 13
+     * console.log(NStr.indexOf('Un Éléphant', 'elephant', { caseSensitive: false, ignoreAccents: true })); // 3
      *
-     * @example <caption>Exemple 2 : Recherche insensible à la casse et aux accents</caption>
-         * console.log(NStr.indexOf('Un Éléphant', 'elephant', {
-     *     caseSensitive: false,
-     *     ignoreAccents: true
-     * })); // 3
-     *
-     * @example <caption>Exemple 3 : Recherche de la dernière occurrence (last: true)</caption>
-         * console.log(NStr.indexOf('a/b/c', '/', { last: true })); // 3
+     * @example <caption>Exemple 2 : Recherche de la dernière occurrence</caption>
+     * console.log(NStr.indexOf('a/b/c', '/', { last: true })); // 3
      */
     static indexOf(text, search, options = {}) {
         if (text === null || text === undefined || search === null || search === undefined) {
             return -1;
         }
-        const opts = options ?? {};
+        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
         let source = String(text);
         let target = String(search);
 
@@ -295,14 +298,16 @@ export class NStr {
     /**
      * Convertit tous les caractères d'une chaîne en majuscules.
      *
+     * @static
+     * @method toUpper
      * @param {string} text - Texte à convertir.
      * @returns {string} Texte en majuscules.
      *
      * @example <caption>Exemple 1 : Conversion simple</caption>
-         * console.log(NStr.toUpper('nlib')); // 'NLIB'
+     * console.log(NStr.toUpper('nlib')); // 'NLIB'
      *
-     * @example <caption>Exemple 2 : Gestion sécurisée d'une valeur vide ou null</caption>
-         * console.log(NStr.toUpper(null)); // ''
+     * @example <caption>Exemple 2 : Valeur null</caption>
+     * console.log(NStr.toUpper(null)); // ''
      */
     static toUpper(text) {
         return String(text ?? '').toUpperCase();
@@ -311,14 +316,16 @@ export class NStr {
     /**
      * Convertit tous les caractères d'une chaîne en minuscules.
      *
+     * @static
+     * @method toLower
      * @param {string} text - Texte à convertir.
      * @returns {string} Texte en minuscules.
      *
      * @example <caption>Exemple 1 : Conversion simple</caption>
-         * console.log(NStr.toLower('NLIB')); // 'nlib'
+     * console.log(NStr.toLower('NLIB')); // 'nlib'
      *
      * @example <caption>Exemple 2 : Normalisation d'une entrée utilisateur</caption>
-         * console.log(NStr.toLower('Admin@Domaine.COM')); // 'admin@domaine.com'
+     * console.log(NStr.toLower('Admin@Domaine.COM')); // 'admin@domaine.com'
      */
     static toLower(text) {
         return String(text ?? '').toLowerCase();
@@ -327,14 +334,16 @@ export class NStr {
     /**
      * Met la première lettre de la chaîne en majuscule et le reste en minuscules.
      *
+     * @static
+     * @method capitalize
      * @param {string} text - Texte à formater.
      * @returns {string} Texte avec initiale majuscule.
      *
      * @example <caption>Exemple 1 : Mot tout en minuscules</caption>
-         * console.log(NStr.capitalize('bonjour')); // 'Bonjour'
+     * console.log(NStr.capitalize('bonjour')); // 'Bonjour'
      *
-     * @example <caption>Exemple 2 : Mot tout en majuscules</caption>
-         * console.log(NStr.capitalize('BONJOUR MONDE')); // 'Bonjour monde'
+     * @example <caption>Exemple 2 : Chaîne tout en majuscules</caption>
+     * console.log(NStr.capitalize('BONJOUR MONDE')); // 'Bonjour monde'
      */
     static capitalize(text) {
         const source = String(text ?? '');
@@ -347,14 +356,16 @@ export class NStr {
     /**
      * Met la première lettre de chaque mot en majuscule.
      *
+     * @static
+     * @method toTitleCase
      * @param {string} text - Phrase ou groupe de mots à formater.
      * @returns {string} Texte en Title Case.
      *
      * @example <caption>Exemple 1 : Formater un titre</caption>
-         * console.log(NStr.toTitleCase('bienvenue dans nlib')); // 'Bienvenue Dans Nlib'
+     * console.log(NStr.toTitleCase('bienvenue dans nlib')); // 'Bienvenue Dans Nlib'
      *
      * @example <caption>Exemple 2 : Formater un nom complet</caption>
-         * console.log(NStr.toTitleCase('JEAN PIERRE')); // 'Jean Pierre'
+     * console.log(NStr.toTitleCase('JEAN PIERRE')); // 'Jean Pierre'
      */
     static toTitleCase(text) {
         const source = String(text ?? '').toLowerCase();
@@ -362,16 +373,18 @@ export class NStr {
     }
 
     /**
-     * Convertit une chaîne (avec espaces, tirets ou underscores) en `camelCase`.
+     * Convertit une chaîne en `camelCase`.
      *
+     * @static
+     * @method toCamelCase
      * @param {string} text - Texte à convertir.
      * @returns {string} Texte au format `camelCase`.
      *
      * @example <caption>Exemple 1 : Depuis du snake_case</caption>
-         * console.log(NStr.toCamelCase('user_first_name')); // 'userFirstName'
+     * console.log(NStr.toCamelCase('user_first_name')); // 'userFirstName'
      *
-     * @example <caption>Exemple 2 : Depuis une phrase avec espaces ou tirets</caption>
-         * console.log(NStr.toCamelCase('background-color-primary')); // 'backgroundColorPrimary'
+     * @example <caption>Exemple 2 : Depuis du kebab-case</caption>
+     * console.log(NStr.toCamelCase('background-color-primary')); // 'backgroundColorPrimary'
      */
     static toCamelCase(text) {
         const words = this.#splitWords(text);
@@ -381,16 +394,18 @@ export class NStr {
     }
 
     /**
-     * Convertit une chaîne en `PascalCase` (`UpperCamelCase`).
+     * Convertit une chaîne en `PascalCase`.
      *
+     * @static
+     * @method toPascalCase
      * @param {string} text - Texte à convertir.
      * @returns {string} Texte au format `PascalCase`.
      *
      * @example <caption>Exemple 1 : Depuis du kebab-case</caption>
-         * console.log(NStr.toPascalCase('n-data-table')); // 'NDataTable'
+     * console.log(NStr.toPascalCase('n-data-table')); // 'NDataTable'
      *
      * @example <caption>Exemple 2 : Depuis une chaîne avec espaces</caption>
-         * console.log(NStr.toPascalCase('service utilisateur')); // 'ServiceUtilisateur'
+     * console.log(NStr.toPascalCase('service utilisateur')); // 'ServiceUtilisateur'
      */
     static toPascalCase(text) {
         const words = this.#splitWords(text);
@@ -398,32 +413,36 @@ export class NStr {
     }
 
     /**
-     * Convertit une chaîne en `snake_case` (mots en minuscules séparés par `_`).
+     * Convertit une chaîne en `snake_case`.
      *
+     * @static
+     * @method toSnakeCase
      * @param {string} text - Texte à convertir.
      * @returns {string} Texte au format `snake_case`.
      *
      * @example <caption>Exemple 1 : Depuis du camelCase</caption>
-         * console.log(NStr.toSnakeCase('dateCreationCompte')); // 'date_creation_compte'
+     * console.log(NStr.toSnakeCase('dateCreationCompte')); // 'date_creation_compte'
      *
      * @example <caption>Exemple 2 : Depuis une phrase avec espaces</caption>
-         * console.log(NStr.toSnakeCase('Code Postal Client')); // 'code_postal_client'
+     * console.log(NStr.toSnakeCase('Code Postal Client')); // 'code_postal_client'
      */
     static toSnakeCase(text) {
         return this.#splitWords(text).map((w) => w.toLowerCase()).join('_');
     }
 
     /**
-     * Convertit une chaîne en `kebab-case` (mots en minuscules séparés par `-`).
+     * Convertit une chaîne en `kebab-case`.
      *
+     * @static
+     * @method toKebabCase
      * @param {string} text - Texte à convertir.
      * @returns {string} Texte au format `kebab-case`.
      *
-     * @example <caption>Exemple 1 : Convertir une propriété CSS camelCase en kebab-case</caption>
-         * console.log(NStr.toKebabCase('backgroundColor')); // 'background-color'
+     * @example <caption>Exemple 1 : Depuis du camelCase</caption>
+     * console.log(NStr.toKebabCase('backgroundColor')); // 'background-color'
      *
      * @example <caption>Exemple 2 : Depuis du PascalCase</caption>
-         * console.log(NStr.toKebabCase('NWindowManager')); // 'n-window-manager'
+     * console.log(NStr.toKebabCase('NWindowManager')); // 'n-window-manager'
      */
     static toKebabCase(text) {
         return this.#splitWords(text).map((w) => w.toLowerCase()).join('-');
@@ -436,15 +455,17 @@ export class NStr {
     /**
      * Supprime les espaces (ou une liste de caractères spécifiques) au début et à la fin d'une chaîne.
      *
+     * @static
+     * @method trim
      * @param {string} text - Texte à nettoyer.
-     * @param {string|null} [chars=null] - Caractères spécifiques à retirer aux extrémités (si `null`, retire les espaces).
+     * @param {string|null} [chars=null] - Caractères spécifiques à retirer aux extrémités (`null` pour les espaces).
      * @returns {string} Texte nettoyé.
      *
-     * @example <caption>Exemple 1 : Suppression des espaces en début et fin</caption>
-         * console.log(NStr.trim('   NLib   ')); // 'NLib'
+     * @example <caption>Exemple 1 : Suppression des espaces aux extrémités</caption>
+     * console.log(NStr.trim('   NLib   ')); // 'NLib'
      *
-     * @example <caption>Exemple 2 : Suppression de barres obliques '/' aux extrémités</caption>
-         * console.log(NStr.trim('///api/v1/users///', '/')); // 'api/v1/users'
+     * @example <caption>Exemple 2 : Suppression de barres obliques '/'</caption>
+     * console.log(NStr.trim('///api/v1/users///', '/')); // 'api/v1/users'
      */
     static trim(text, chars = null) {
         const source = String(text ?? '');
@@ -457,32 +478,36 @@ export class NStr {
     }
 
     /**
-     * Supprime les espaces inutiles aux extrémités et remplace toutes les suites d'espaces multiples par un seul espace.
+     * Supprime les espaces aux extrémités et remplace les suites d'espaces multiples par un seul espace.
      *
+     * @static
+     * @method cleanSpaces
      * @param {string} text - Texte à nettoyer.
      * @returns {string} Texte avec espacement normalisé.
      *
      * @example <caption>Exemple 1 : Nettoyer des espaces multiples</caption>
-         * console.log(NStr.cleanSpaces('  Bonjour    tout   le   monde  ')); // 'Bonjour tout le monde'
+     * console.log(NStr.cleanSpaces('  Bonjour    tout   le   monde  ')); // 'Bonjour tout le monde'
      *
      * @example <caption>Exemple 2 : Nettoyer des tabulations et retours à la ligne</caption>
-         * console.log(NStr.cleanSpaces('Ligne 1\n\t  Ligne 2')); // 'Ligne 1 Ligne 2'
+     * console.log(NStr.cleanSpaces('Ligne 1\n\t  Ligne 2')); // 'Ligne 1 Ligne 2'
      */
     static cleanSpaces(text) {
         return String(text ?? '').replace(/\s+/g, ' ').trim();
     }
 
     /**
-     * Supprime tous les accents et signes diacritiques d'une chaîne (ex: `'é'` -> `'e'`, `'ç'` -> `'c'`).
+     * Supprime les accents, ligatures (`œ`, `æ`) et signes diacritiques d'une chaîne.
      *
+     * @static
+     * @method removeAccents
      * @param {string} text - Texte accentué.
      * @returns {string} Texte sans accents.
      *
      * @example <caption>Exemple 1 : Retirer les accents français</caption>
-         * console.log(NStr.removeAccents('À bientôt à l\'école d\'été')); // 'A bientot a l\'ecole d\'ete'
+     * console.log(NStr.removeAccents("À bientôt à l'école d'été")); // "A bientot a l'ecole d'ete"
      *
-     * @example <caption>Exemple 2 : Normaliser pour une recherche</caption>
-         * console.log(NStr.removeAccents('Cœur & Ça')); // 'Coeur & Ca'
+     * @example <caption>Exemple 2 : Normaliser les ligatures</caption>
+     * console.log(NStr.removeAccents('Cœur & Ça')); // 'Coeur & Ca'
      */
     static removeAccents(text) {
         return String(text ?? '')
@@ -495,18 +520,20 @@ export class NStr {
     }
 
     /**
-     * Transforme n'importe quel texte en identifiant d'URL propre (`slug`), sans accents ni caractères spéciaux.
+     * Transforme un texte en identifiant d'URL (`slug`) sans accents ni caractères spéciaux.
      *
+     * @static
+     * @method slugify
      * @param {string} text - Texte à convertir en slug.
-     * @param {string} [separator='-'] - Caractère séparateur (par défaut `'-'`).
+     * @param {string} [separator='-'] - Caractère séparateur.
      * @returns {string} Slug normalisé en minuscules.
      *
-     * @example <caption>Exemple 1 : Générer un slug d'article avec tirets</caption>
-         * console.log(NStr.slugify('L\'architecture NLib : 100% Hors-Ligne !'));
+     * @example <caption>Exemple 1 : Générer un slug avec tirets</caption>
+     * console.log(NStr.slugify("L'architecture NLib : 100% Hors-Ligne !"));
      * // 'l-architecture-nlib-100-hors-ligne'
      *
      * @example <caption>Exemple 2 : Générer un slug avec underscore '_'</caption>
-         * console.log(NStr.slugify('Catégorie : Électronique & Audio', '_'));
+     * console.log(NStr.slugify('Catégorie : Électronique & Audio', '_'));
      * // 'categorie_electronique_audio'
      */
     static slugify(text, separator = '-') {
@@ -519,17 +546,19 @@ export class NStr {
     }
 
     /**
-     * Échappe les caractères spéciaux HTML (`&`, `<`, `>`, `"`, `'`) pour prévenir les injections XSS.
+     * Échappe les caractères spéciaux HTML (`&`, `<`, `>`, `"`, `'`) en entités HTML.
      *
-     * @param {string} text - Texte brut potentiellement dangereux.
-     * @returns {string} Texte sécurisé avec entités HTML.
+     * @static
+     * @method escapeHtml
+     * @param {string} text - Texte brut à échapper.
+     * @returns {string} Texte avec entités HTML.
      *
-     * @example <caption>Exemple 1 : Neutraliser une balise script</caption>
-         * console.log(NStr.escapeHtml('<script>alert("XSS")</script>'));
+     * @example <caption>Exemple 1 : Échapper une balise script</caption>
+     * console.log(NStr.escapeHtml('<script>alert("XSS")</script>'));
      * // '&lt;script&gt;alert(&quot;XSS&quot;)&lt;/script&gt;'
      *
-     * @example <caption>Exemple 2 : Échapper une chaîne contenant des esperluettes et apostrophes</caption>
-         * console.log(NStr.escapeHtml("L'eau & le feu")); // 'L&#39;eau &amp; le feu'
+     * @example <caption>Exemple 2 : Échapper esperluettes et apostrophes</caption>
+     * console.log(NStr.escapeHtml("L'eau & le feu")); // 'L&#39;eau &amp; le feu'
      */
     static escapeHtml(text) {
         const map = {
@@ -543,16 +572,18 @@ export class NStr {
     }
 
     /**
-     * Décode les entités HTML de base (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`) vers leurs caractères d'origine.
+     * Décode les entités HTML de base (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`).
      *
+     * @static
+     * @method unescapeHtml
      * @param {string} text - Texte contenant des entités HTML.
      * @returns {string} Texte décodé.
      *
      * @example <caption>Exemple 1 : Décoder des balises échappées</caption>
-         * console.log(NStr.unescapeHtml('&lt;div&gt;Test&lt;/div&gt;')); // '<div>Test</div>'
+     * console.log(NStr.unescapeHtml('&lt;div&gt;Test&lt;/div&gt;')); // '<div>Test</div>'
      *
-     * @example <caption>Exemple 2 : Décoder les guillemets et esperluettes</caption>
-         * console.log(NStr.unescapeHtml('A &amp; B &quot;OK&quot;')); // 'A & B "OK"'
+     * @example <caption>Exemple 2 : Décoder guillemets et esperluettes</caption>
+     * console.log(NStr.unescapeHtml('A &amp; B &quot;OK&quot;')); // 'A & B "OK"'
      */
     static unescapeHtml(text) {
         const map = {
@@ -572,16 +603,18 @@ export class NStr {
     /**
      * Découpe une chaîne de caractères en un tableau de sous-chaînes selon un séparateur donné.
      *
+     * @static
+     * @method split
      * @param {string} text - Texte à découper.
      * @param {string|RegExp} [separator=' '] - Délimiteur de découpage.
-     * @param {number} [limit] - Nombre maximal d'éléments à retourner dans le tableau.
+     * @param {number} [limit] - Nombre maximal d'éléments à retourner.
      * @returns {string[]} Tableau contenant les segments découpés.
      *
      * @example <caption>Exemple 1 : Découper une liste séparée par des virgules</caption>
-         * console.log(NStr.split('pomme,banane,orange', ',')); // ['pomme', 'banane', 'orange']
+     * console.log(NStr.split('pomme,banane,orange', ',')); // ['pomme', 'banane', 'orange']
      *
      * @example <caption>Exemple 2 : Découper avec une limite maximale de segments</caption>
-         * console.log(NStr.split('a-b-c-d', '-', 2)); // ['a', 'b']
+     * console.log(NStr.split('a-b-c-d', '-', 2)); // ['a', 'b']
      */
     static split(text, separator = ' ', limit = undefined) {
         const source = String(text ?? '');
@@ -594,24 +627,22 @@ export class NStr {
     }
 
     /**
-     * Découpe une chaîne selon un séparateur et retourne directement l'élément situé à l'index demandé.
-     * Supporte les index positifs (`0` = premier élément) ainsi que les index négatifs (`-1` = dernier élément).
+     * Découpe une chaîne selon un séparateur et retourne l'élément situé à l'index demandé.
      *
+     * @static
+     * @method splitAt
      * @param {string} text - Texte à découper.
      * @param {string|RegExp} separator - Délimiteur de découpage.
      * @param {number} index - Position de l'élément souhaité (positif depuis le début, négatif depuis la fin).
      * @param {any} [defaultValue=null] - Valeur retournée si l'index n'existe pas.
      * @returns {string|any} L'élément trouvé à l'index donné ou `defaultValue`.
      *
-     * @example <caption>Exemple 1 : Récupérer un élément par son index positif</caption>
-         * console.log(NStr.splitAt('2026-11-10', '-', 0)); // '2026'
-     * console.log(NStr.splitAt('2026-11-10', '-', 1)); // '11'
+     * @example <caption>Exemple 1 : Récupérer un élément par son index positif ou négatif</caption>
+     * console.log(NStr.splitAt('2026-11-10', '-', 0)); // '2026'
+     * console.log(NStr.splitAt('packages/js/backend/NStr.js', '/', -1)); // 'NStr.js'
      *
-     * @example <caption>Exemple 2 : Récupérer le dernier élément avec un index négatif (-1)</caption>
-         * console.log(NStr.splitAt('packages/js/backend/NStr.js', '/', -1)); // 'NStr.js'
-     *
-     * @example <caption>Exemple 3 : Valeur par défaut lorsque l'index est hors limites</caption>
-         * console.log(NStr.splitAt('a:b', ':', 5, 'aucun')); // 'aucun'
+     * @example <caption>Exemple 2 : Valeur par défaut lorsque l'index est hors limites</caption>
+     * console.log(NStr.splitAt('a:b', ':', 5, 'aucun')); // 'aucun'
      */
     static splitAt(text, separator, index, defaultValue = null) {
         const parts = this.split(text, separator);
@@ -629,23 +660,22 @@ export class NStr {
     }
 
     /**
-     * Insère un caractère ou un texte de manière répétée tous les `step` caractères dans une chaîne
-     * (ex: `'12003'` avec un pas de `2` et `' '` donne `'12 00 3'`).
+     * Insère un texte de manière répétée tous les `step` caractères dans une chaîne.
      *
+     * @static
+     * @method insertEvery
      * @param {string|number} text - Chaîne ou nombre à formater.
      * @param {number} [step=2] - Nombre de caractères par groupe avant chaque insertion (entier >= 1).
      * @param {string} [separator=' '] - Caractère ou texte à insérer entre chaque groupe.
-     * @param {boolean} [fromEnd=false] - Si `true`, regroupe en partant de la fin de la chaîne (droite vers gauche).
+     * @param {boolean} [fromEnd=false] - Si `true`, regroupe en partant de la fin de la chaîne.
      * @returns {string} Chaîne formatée avec le séparateur répété.
      *
-     * @example <caption>Exemple 1 : Grouper par pas de 2 depuis la gauche ('12003' -> '12 00 3')</caption>
-         * console.log(NStr.insertEvery('12003', 2, ' ')); // '12 00 3'
+     * @example <caption>Exemple 1 : Grouper depuis la gauche</caption>
+     * console.log(NStr.insertEvery('12003', 2, ' ')); // '12 00 3'
+     * console.log(NStr.insertEvery('ABCD1234EFGH', 4, '-')); // 'ABCD-1234-EFGH'
      *
-     * @example <caption>Exemple 2 : Formater un numéro ou code avec un tiret tous les 4 caractères</caption>
-         * console.log(NStr.insertEvery('ABCD1234EFGH', 4, '-')); // 'ABCD-1234-EFGH'
-     *
-     * @example <caption>Exemple 3 : Grouper en partant de la droite (fromEnd = true, ex: milliers)</caption>
-         * console.log(NStr.insertEvery('12003', 3, ' ', true)); // '12 003'
+     * @example <caption>Exemple 2 : Grouper en partant de la droite</caption>
+     * console.log(NStr.insertEvery('12003', 3, ' ', true)); // '12 003'
      */
     static insertEvery(text, step = 2, separator = ' ', fromEnd = false) {
         const chars = Array.from(String(text ?? ''));
@@ -672,16 +702,18 @@ export class NStr {
     /**
      * Tronque une chaîne à une longueur maximale donnée et ajoute un suffixe si elle dépasse cette longueur.
      *
+     * @static
+     * @method truncate
      * @param {string} text - Texte à tronquer.
      * @param {number} maxLength - Longueur maximale totale (incluant la taille du suffixe).
      * @param {string} [suffix='...'] - Suffixe ajouté en cas de troncature.
      * @returns {string} Texte tronqué ou texte original s'il est déjà assez court.
      *
-     * @example <caption>Exemple 1 : Troncature avec le suffixe par défaut '...'</caption>
-         * console.log(NStr.truncate('Documentation complète de NLib', 16)); // 'Documentation...'
+     * @example <caption>Exemple 1 : Troncature avec le suffixe par défaut</caption>
+     * console.log(NStr.truncate('Documentation complète de NLib', 16)); // 'Documentation...'
      *
      * @example <caption>Exemple 2 : Troncature avec un suffixe personnalisé</caption>
-         * console.log(NStr.truncate('Texte très long à couper', 12, ' [suite]')); // 'Text [suite]'
+     * console.log(NStr.truncate('Texte très long à couper', 12, ' [suite]')); // 'Text [suite]'
      */
     static truncate(text, maxLength, suffix = '...') {
         const source = String(text ?? '');
@@ -696,27 +728,24 @@ export class NStr {
     /**
      * Complète une chaîne par la gauche jusqu'à atteindre la longueur souhaitée.
      *
+     * @static
+     * @method padStart
      * @param {string|number} text - Texte ou nombre à formater.
      * @param {number} length - Longueur finale souhaitée.
      * @param {string} [padChar=' '] - Caractère de remplissage.
      * @returns {string} Chaîne complétée à gauche.
      *
      * @example <caption>Exemple 1 : Formater un numéro avec des zéros en tête</caption>
-         * console.log(NStr.padStart(42, 5, '0')); // '00042'
+     * console.log(NStr.padStart(42, 5, '0')); // '00042'
      *
-     * @example <caption>Exemple 2 : Aligner un texte à droite avec des espaces</caption>
-         * console.log(NStr.padStart('NLib', 8, ' ')); // '    NLib'
+     * @example <caption>Exemple 2 : Aligner un texte à droite</caption>
+     * console.log(NStr.padStart('NLib', 8, ' ')); // '    NLib'
      */
     static padStart(text, length, padChar = ' ') {
         const len = Math.max(0, Math.floor(Number(length) || 0));
         try {
             return String(text ?? '').padStart(len, String(padChar || ' '));
-        } catch (err) {
-            NLog.warn('NStr.padStart: Paramètre de remplissage invalide.', {
-                code: 'WARN_STRING_PAD_ERROR',
-                length,
-                cause: err
-            });
+        } catch {
             return String(text ?? '');
         }
     }
@@ -724,27 +753,24 @@ export class NStr {
     /**
      * Complète une chaîne par la droite jusqu'à atteindre la longueur souhaitée.
      *
+     * @static
+     * @method padEnd
      * @param {string|number} text - Texte ou nombre à formater.
      * @param {number} length - Longueur finale souhaitée.
      * @param {string} [padChar=' '] - Caractère de remplissage.
      * @returns {string} Chaîne complétée à droite.
      *
      * @example <caption>Exemple 1 : Compléter avec des points</caption>
-         * console.log(NStr.padEnd('Chargement', 13, '.')); // 'Chargement...'
+     * console.log(NStr.padEnd('Chargement', 13, '.')); // 'Chargement...'
      *
      * @example <caption>Exemple 2 : Aligner une colonne de texte</caption>
-         * console.log(NStr.padEnd('ID', 6, ' ') + '| Nom'); // 'ID    | Nom'
+     * console.log(NStr.padEnd('ID', 6, ' ') + '| Nom'); // 'ID    | Nom'
      */
     static padEnd(text, length, padChar = ' ') {
         const len = Math.max(0, Math.floor(Number(length) || 0));
         try {
             return String(text ?? '').padEnd(len, String(padChar || ' '));
-        } catch (err) {
-            NLog.warn('NStr.padEnd: Paramètre de remplissage invalide.', {
-                code: 'WARN_STRING_PAD_ERROR',
-                length,
-                cause: err
-            });
+        } catch {
             return String(text ?? '');
         }
     }
@@ -752,41 +778,40 @@ export class NStr {
     /**
      * Répète une chaîne un nombre donné de fois.
      *
+     * @static
+     * @method repeat
      * @param {string} text - Chaîne à répéter.
      * @param {number} count - Nombre de répétitions (entier >= 0).
      * @returns {string} Chaîne répétée.
      *
      * @example <caption>Exemple 1 : Créer une ligne de séparation</caption>
-         * console.log(NStr.repeat('-', 10)); // '----------'
+     * console.log(NStr.repeat('-', 10)); // '----------'
      *
      * @example <caption>Exemple 2 : Répéter un motif</caption>
-         * console.log(NStr.repeat('ab', 3)); // 'ababab'
+     * console.log(NStr.repeat('ab', 3)); // 'ababab'
      */
     static repeat(text, count) {
         const n = Math.max(0, Math.floor(Number(count) || 0));
         try {
             return String(text ?? '').repeat(n);
-        } catch (err) {
-            NLog.warn('NStr.repeat: Valeur de répétition invalide ou excessive.', {
-                code: 'WARN_STRING_REPEAT_ERROR',
-                count,
-                cause: err
-            });
+        } catch {
             return '';
         }
     }
 
     /**
-     * Inverse l'ordre des caractères d'une chaîne (en respectant les caractères Unicode).
+     * Inverse l'ordre des caractères d'une chaîne en respectant les caractères Unicode.
      *
+     * @static
+     * @method reverse
      * @param {string} text - Texte à inverser.
      * @returns {string} Texte inversé.
      *
      * @example <caption>Exemple 1 : Inverser un mot</caption>
-         * console.log(NStr.reverse('NLib')); // 'biLN'
+     * console.log(NStr.reverse('NLib')); // 'biLN'
      *
      * @example <caption>Exemple 2 : Vérifier un palindrome</caption>
-         * console.log(NStr.reverse('radar') === 'radar'); // true
+     * console.log(NStr.reverse('radar') === 'radar'); // true
      */
     static reverse(text) {
         return Array.from(String(text ?? '')).reverse().join('');
@@ -795,16 +820,18 @@ export class NStr {
     /**
      * Remplace toutes les occurrences d'une sous-chaîne par une autre.
      *
+     * @static
+     * @method replaceAll
      * @param {string} text - Texte source.
      * @param {string} search - Sous-chaîne à remplacer.
      * @param {string} replacement - Chaîne de remplacement.
      * @returns {string} Texte modifié.
      *
-     * @example <caption>Exemple 1 : Remplacer un mot partout dans une phrase</caption>
-         * console.log(NStr.replaceAll('a-b-c', '-', '_')); // 'a_b_c'
+     * @example <caption>Exemple 1 : Remplacer un caractère partout</caption>
+     * console.log(NStr.replaceAll('a-b-c', '-', '_')); // 'a_b_c'
      *
      * @example <caption>Exemple 2 : Supprimer toutes les occurrences d'une sous-chaîne</caption>
-         * console.log(NStr.replaceAll('12 34 56', ' ', '')); // '123456'
+     * console.log(NStr.replaceAll('12 34 56', ' ', '')); // '123456'
      */
     static replaceAll(text, search, replacement) {
         const source = String(text ?? '');
@@ -816,57 +843,60 @@ export class NStr {
     }
 
     /**
-     * Remplace les espaces réservés `{cle}` ou `{{cle}}` dans un texte par les valeurs correspondantes d'un objet.
+     * Remplace les balises `{cle}` ou `{{cle}}` dans un texte par les valeurs correspondantes d'un objet.
      *
+     * @static
+     * @method template
      * @param {string} text - Gabarit de texte contenant des balises `{cle}` ou `{{cle}}`.
-     * @param {Object<string, any>} [data={}] - Dictionnaire des valeurs à injecter.
+     * @param {Object<string, any>|string} [data={}] - Dictionnaire des valeurs à injecter (objet ou JSON).
      * @returns {string} Texte interpolé.
      *
      * @example <caption>Exemple 1 : Interpolation avec accolades simples {cle}</caption>
-         * const res = NStr.template('Serveur {host} lancé sur le port {port}', { host: 'localhost', port: 8080 });
+     * const res = NStr.template('Serveur {host} lancé sur le port {port}', { host: 'localhost', port: 8080 });
      * console.log(res); // 'Serveur localhost lancé sur le port 8080'
      *
      * @example <caption>Exemple 2 : Interpolation avec doubles accolades {{cle}}</caption>
-         * console.log(NStr.template('Bonjour {{utilisateur}} !', { utilisateur: 'Neta' })); // 'Bonjour Neta !'
+     * console.log(NStr.template('Bonjour {{utilisateur}} !', { utilisateur: 'Neta' })); // 'Bonjour Neta !'
      */
     static template(text, data = {}) {
         const source = String(text ?? '');
-        if (!data || typeof data !== 'object') {
+        const context = NJson.isPlainObject(data) ? data : NJson.parse(data, null);
+        if (!NJson.isPlainObject(context)) {
             return source;
         }
-        return source.replace(/\{\{?\s*([a-zA-Z0-9_]+)\s*\}?\}/g, (match, key) => {
-            return Object.prototype.hasOwnProperty.call(data, key) && data[key] !== undefined && data[key] !== null
-                ? String(data[key])
+        return source.replace(/(?<!\{)\{\{\s*([a-zA-Z0-9_]+)\s*\}\}(?!\})|(?<!\{)\{\s*([a-zA-Z0-9_]+)\s*\}(?!\})/g, (match, doubleKey, singleKey) => {
+            const key = doubleKey ?? singleKey;
+            return Object.prototype.hasOwnProperty.call(context, key) && context[key] !== undefined && context[key] !== null
+                ? String(context[key])
                 : match;
         });
     }
 
     /**
-     * Masque une partie d'une chaîne de caractères (numéro de téléphone, carte bancaire, identifiant, secret)
-     * avec un caractère de remplacement tout en laissant visibles le début et/ou la fin.
+     * Masque une partie d'une chaîne avec un caractère de remplacement tout en conservant le début et/ou la fin.
      *
+     * @static
+     * @method mask
      * @param {string|number} text - Chaîne ou nombre à masquer.
-     * @param {Object} [options={}] - Options de masquage.
+     * @param {Object|string} [options={}] - Options de masquage.
      * @param {number} [options.visibleStart=0] - Nombre de caractères laissés visibles au début.
      * @param {number} [options.visibleEnd=4] - Nombre de caractères laissés visibles à la fin.
      * @param {string} [options.maskChar='*'] - Caractère utilisé pour le masquage.
      * @returns {string} Chaîne masquée.
      *
-     * @example <caption>Exemple 1 : Masquer un numéro en gardant uniquement les 4 derniers chiffres (par défaut)</caption>
-         * console.log(NStr.mask('4532015112830366')); // '************0366'
+     * @example <caption>Exemple 1 : Garder uniquement les 4 derniers caractères</caption>
+     * console.log(NStr.mask('4532015112830366')); // '************0366'
      *
-     * @example <caption>Exemple 2 : Garder les 2 premiers et les 2 derniers caractères visibles</caption>
-         * console.log(NStr.mask('70123456', { visibleStart: 2, visibleEnd: 2 })); // '70****56'
-     *
-     * @example <caption>Exemple 3 : Masquer avec un caractère personnalisé '#'</caption>
-         * console.log(NStr.mask('SECRET2026', { visibleStart: 0, visibleEnd: 4, maskChar: '#' })); // '######2026'
+     * @example <caption>Exemple 2 : Garder début et fin avec caractère personnalisé</caption>
+     * console.log(NStr.mask('70123456', { visibleStart: 2, visibleEnd: 2 })); // '70****56'
+     * console.log(NStr.mask('SECRET2026', { visibleStart: 0, visibleEnd: 4, maskChar: '#' })); // '######2026'
      */
     static mask(text, options = {}) {
         const chars = Array.from(String(text ?? ''));
         if (chars.length === 0) {
             return '';
         }
-        const opts = options ?? {};
+        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
         const startCount = Math.max(0, Math.floor(Number(opts.visibleStart ?? 0)));
         const endCount = Math.max(0, Math.floor(Number(opts.visibleEnd ?? 4)));
         const maskSymbol = String(opts.maskChar || '*').charAt(0) || '*';
@@ -883,18 +913,20 @@ export class NStr {
     }
 
     /**
-     * Compte le nombre d'occurrences d'une sous-chaîne à l'intérieur d'un texte selon les options fournies.
+     * Compte le nombre d'occurrences d'une sous-chaîne dans un texte selon les options fournies.
      *
+     * @static
+     * @method countOccurrences
      * @param {string} text - Texte dans lequel compter.
      * @param {string} subString - Sous-chaîne à dénombrer.
-     * @param {Object} [options={}] - Options de comparaison (`{ caseSensitive, ignoreSpecialChars, ignoreAccents, ignoreSpaces }`).
+     * @param {Object|string|boolean} [options={}] - Options de comparaison.
      * @returns {number} Nombre d'occurrences trouvées.
      *
-     * @example <caption>Exemple 1 : Compter une syllabe (sensible à la casse par défaut)</caption>
-         * console.log(NStr.countOccurrences('banane', 'an')); // 2
+     * @example <caption>Exemple 1 : Compter une sous-chaîne</caption>
+     * console.log(NStr.countOccurrences('banane', 'an')); // 2
      *
      * @example <caption>Exemple 2 : Compter en ignorant la casse et les accents</caption>
-         * console.log(NStr.countOccurrences('Été, été, ETE', 'ete', {
+     * console.log(NStr.countOccurrences('Été, été, ETE', 'ete', {
      *     caseSensitive: false,
      *     ignoreAccents: true
      * })); // 3
@@ -914,14 +946,16 @@ export class NStr {
     /**
      * Compte le nombre de mots présents dans une chaîne de caractères.
      *
+     * @static
+     * @method wordCount
      * @param {string} text - Texte à analyser.
      * @returns {number} Nombre de mots.
      *
      * @example <caption>Exemple 1 : Phrase standard</caption>
-         * console.log(NStr.wordCount('NLib est un écosystème universel')); // 5
+     * console.log(NStr.wordCount('NLib est un écosystème universel')); // 5
      *
      * @example <caption>Exemple 2 : Chaîne vide ou composée d'espaces</caption>
-         * console.log(NStr.wordCount('    ')); // 0
+     * console.log(NStr.wordCount('    ')); // 0
      */
     static wordCount(text) {
         const cleaned = this.cleanSpaces(text);
@@ -934,21 +968,23 @@ export class NStr {
     /**
      * Génère une chaîne aléatoire de la longueur demandée à partir d'un alphabet donné.
      *
+     * @static
+     * @method random
      * @param {number} [length=16] - Longueur de la chaîne à générer.
      * @param {string} [charset='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'] - Alphabet utilisé.
      * @returns {string} Chaîne aléatoire générée.
      *
-     * @example <caption>Exemple 1 : Générer un identifiant alphanumérique de 12 caractères</caption>
-         * const code = NStr.random(12);
+     * @example <caption>Exemple 1 : Générer un identifiant de 12 caractères</caption>
+     * const code = NStr.random(12);
      * console.log(code.length); // 12
      *
-     * @example <caption>Exemple 2 : Générer un code PIN numérique à 6 chiffres</caption>
-         * const pin = NStr.random(6, '0123456789');
+     * @example <caption>Exemple 2 : Générer un code numérique à 6 chiffres</caption>
+     * const pin = NStr.random(6, '0123456789');
      * console.log(pin.length); // 6
      */
     static random(length = 16, charset = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789') {
         const size = Math.max(0, Math.floor(Number(length) || 0));
-        const chars = String(charset || 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789');
+        const chars = String(charset ?? 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789');
         if (size === 0 || chars.length === 0) {
             return '';
         }
@@ -961,16 +997,18 @@ export class NStr {
     }
 
     // =========================================================================
-    // Méthodes privées (Découpage et normalisation interne sans état)
+    // Méthodes privées (Découpage et normalisation interne)
     // =========================================================================
 
     /**
      * Normalise une chaîne selon les options de comparaison (`caseSensitive`, `ignoreSpecialChars`,
      * `ignoreAccents`, `ignoreSpaces`, `trim`).
      *
+     * @static
      * @private
+     * @method #prepareComparison
      * @param {string} text - Texte à préparer.
-     * @param {Object|boolean} [options={}] - Objet d'options (ou booléen `caseSensitive`).
+     * @param {Object|string|boolean} [options={}] - Objet d'options (ou booléen `caseSensitive`).
      * @returns {string} Chaîne prête à être comparée.
      *
      * @example <caption>Exemple 1 : Normalisation avec options</caption>
@@ -982,7 +1020,7 @@ export class NStr {
     static #prepareComparison(text, options = {}) {
         const opts = typeof options === 'boolean'
             ? { caseSensitive: options }
-            : (options ?? {});
+            : (NJson.isPlainObject(options) ? options : NJson.parse(options, {}));
 
         let result = String(text ?? '');
 
@@ -1005,17 +1043,18 @@ export class NStr {
     }
 
     /**
-     * Découpe n'importe quelle chaîne (`camelCase`, `PascalCase`, `snake_case`, `kebab-case`, phrase)
-     * en un tableau de mots propres.
+     * Découpe une chaîne (`camelCase`, `PascalCase`, `snake_case`, `kebab-case`, phrase) en tableau de mots.
      *
+     * @static
      * @private
+     * @method #splitWords
      * @param {string} text - Texte à découper.
      * @returns {string[]} Tableau de mots.
      *
-     * @example <caption>Exemple 1 : Découpage interne d'un identifiant camelCase</caption>
+     * @example <caption>Exemple 1 : Découpage d'un identifiant camelCase</caption>
      * // this.#splitWords('monTexteTest') -> ['mon', 'Texte', 'Test']
      *
-     * @example <caption>Exemple 2 : Découpage interne d'une chaîne snake_case</caption>
+     * @example <caption>Exemple 2 : Découpage d'une chaîne snake_case</caption>
      * // this.#splitWords('mon_texte_test') -> ['mon', 'texte', 'test']
      */
     static #splitWords(text) {

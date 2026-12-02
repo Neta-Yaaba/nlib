@@ -1,25 +1,20 @@
 /**
  * @file NDir.js
- * @package @nlib/js-backend
- * @description Classe utilitaire de gestion des répertoires (dossiers) pour l'écosystème NLib,
- * classe utilitaire statique accessible directement via `NDir` ou `NDir` (`NDir`).
- *
- * Stratégie de stockage adaptative multiplateforme à 3 niveaux (coordonnée avec `NFile`) :
- * 1. **Conteneur Natif / WebView (`native`)** : si `NEnv.isWebView` est actif, délègue les opérations
- *    au système d'exploitation hôte via `NSys.invokeNative`.
- * 2. **File System Access API / OPFS (`fs`)** : si l'API `navigator.storage.getDirectory` est disponible,
- *    manipule les `FileSystemDirectoryHandle`.
- * 3. **IndexedDB (`idb`)** : s'appuie sur `NIndexedDB.instance` (magasin `ntable`) en synchronisation avec
- *    les fichiers enregistrés par `NFile` (`__nfile__:`) et les dossiers (`__ndir__:`).
- *
- * Les erreurs sont journalisées via `NLog` avec retours normalisés.
+ * @module @nlib/js-backend/filesystem/NDir
+ * @description Gestionnaire statique de répertoires multiplateforme (Pont Natif, OPFS/File System Access API et IndexedDB).
+ * @see NEnv
+ * @see NFile
+ * @see NSys
+ * @see NIDB
+ * @see NNumber
  */
 
 import { NLog } from '../log/NLog.js';
-import { NUtil } from '../utils/NUtil.js';
-import { NIndexedDB } from '../database/NIndexedDB.js';
+import { NEnv } from '../environment/NEnv.js';
+import { NJson } from '../utils/NJson.js';
+import { NIDB } from '../database/NIDB.js';
 import { NFile } from './NFile.js';
-import { NNum } from '../utils/NNum.js';
+import { NNumber } from '../utils/NNumber.js';
 import { NSys } from '../system/NSys.js';
 
 /**
@@ -50,9 +45,7 @@ import { NSys } from '../system/NSys.js';
 
 /**
  * @class NDir
- * @description Service utilitaire de manipulation des répertoires (création, suppression, listage, arborescence,
- * recherche, copie, déplacement, renommage, vidage et calcul de taille) avec bascule automatique entre
- * Pont Natif (`invokeNative`), File System Access API (`navigator.storage.getDirectory`) et IndexedDB (`NIndexedDB.instance`).
+ * @classdesc Service statique de gestion, parcours, recherche et manipulation de répertoires.
  *
  * @example <caption>Exemple 1 : Créer un dossier, y écrire des fichiers et lister son contenu</caption>
  * await NDir.create('projets/2026/rapports');
@@ -69,7 +62,7 @@ import { NSys } from '../system/NSys.js';
  * @example <caption>Exemple 3 : Rechercher des fichiers et calculer la taille totale d'un répertoire</caption>
  * const found = await NDir.find('projets', { extension: 'txt' });
  * const totalBytes = await NDir.size('projets');
- * console.log(found.length, NNum.formatBytes(totalBytes));
+ * console.log(found.length, NNumber.formatBytes(totalBytes));
  */
 export class NDir {
 
@@ -99,16 +92,16 @@ export class NDir {
     static #idbStoreName = 'ntable';
 
     // =========================================================================
-    // Accesseurs d'instance — Détection du moteur de stockage
+    // Accesseurs statiques — Détection du moteur de stockage
     // =========================================================================
 
     /**
      * Retourne le moteur de stockage actif sélectionné automatiquement selon l'environnement :
-     * - `'native'` : Application native / WebView (`NEnv.isWebView`) via `NSys.invokeNative`.
-     * - `'fs'` : File System Access API / OPFS (`navigator.storage.getDirectory`).
-     * - `'idb'` : Repli universel sur IndexedDB (`NIndexedDB.instance`).
+     * `'native'`, `'fs'` ou `'idb'`.
      *
-     * @returns {'native'|'fs'|'idb'} Identifiant du moteur de stockage actif.
+     * @readonly
+     * @static
+     * @type {'native'|'fs'|'idb'}
      *
      * @example <caption>Exemple 1 : Lire le moteur de répertoire actif</caption>
      * console.log(NDir.driver); // 'native' | 'fs' | 'idb'
@@ -129,7 +122,9 @@ export class NDir {
     /**
      * Indique si le pont natif OS (WebView / conteneur) est disponible.
      *
-     * @returns {boolean} `true` si exécuté dans une application native NLib.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier la disponibilité du pont natif</caption>
      * console.log(NDir.isNativeAvailable);
@@ -138,13 +133,15 @@ export class NDir {
      * console.log(typeof NDir.isNativeAvailable); // 'boolean'
      */
     static get isNativeAvailable() {
-        return Boolean(NUtil?.env?.isWebView);
+        return Boolean(NEnv.isWebView);
     }
 
     /**
      * Indique si l'API File System Access / OPFS (`navigator.storage.getDirectory`) est disponible.
      *
-     * @returns {boolean} `true` si `navigator.storage.getDirectory` est disponible.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier le support File System Access API</caption>
      * console.log(NDir.isFsApiAvailable);
@@ -169,6 +166,8 @@ export class NDir {
      * Normalise un chemin de répertoire (convertit `\` en `/`, résout `.` et `..`, retire les slashs superflus).
      * Un chemin racine (`''`, `'/'` ou `'.'`) est normalisé en `''`.
      *
+     * @static
+     * @method normalizePath
      * @param {string} [path=''] - Chemin du répertoire à normaliser.
      * @returns {string} Chemin normalisé.
      *
@@ -188,6 +187,8 @@ export class NDir {
     /**
      * Joint plusieurs segments de chemin en un chemin normalisé.
      *
+     * @static
+     * @method joinPath
      * @param {...string} segments - Segments à joindre.
      * @returns {string} Chemin assemblé et normalisé.
      *
@@ -204,6 +205,8 @@ export class NDir {
     /**
      * Retourne le nom propre du répertoire (dernier segment du chemin).
      *
+     * @static
+     * @method getName
      * @param {string} path - Chemin du répertoire.
      * @returns {string} Nom du répertoire (ou `''` pour la racine).
      *
@@ -225,6 +228,8 @@ export class NDir {
     /**
      * Retourne le chemin du répertoire parent.
      *
+     * @static
+     * @method getParent
      * @param {string} path - Chemin du répertoire.
      * @returns {string} Chemin du dossier parent (ou `''` si déjà à la racine).
      *
@@ -251,6 +256,9 @@ export class NDir {
      * Vérifie si un répertoire existe au chemin spécifié.
      * La racine (`''` ou `'/'`) existe toujours (`true`).
      *
+     * @async
+     * @static
+     * @method exists
      * @param {string} [path=''] - Chemin du répertoire à tester.
      * @param {Object} [options={}] - Options (`{ driver: 'auto'|'native'|'fs'|'idb' }`).
      * @returns {Promise<boolean>} `true` si le répertoire existe, sinon `false`.
@@ -268,7 +276,8 @@ export class NDir {
             return true;
         }
 
-        const activeDriver = NDir.#resolveDriver(options?.driver);
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const activeDriver = NDir.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
 
         try {
             if (activeDriver === 'native') {
@@ -287,7 +296,11 @@ export class NDir {
             }
 
             // Repli IndexedDB : vérifie soit une entrée explicite __ndir__, soit un fichier/sous-dossier préfixé
-            const directRes = await NIndexedDB.instance.get(NDir.#idbStoreName, NDir.#toIdbDirKey(normPath));
+            const idbCtx = NDir.#getIdbContext();
+            if (!idbCtx) {
+                return false;
+            }
+            const directRes = await idbCtx.idb.get(idbCtx.storeName, NDir.#toIdbDirKey(normPath));
             if (directRes?.ok && directRes?.data) {
                 return true;
             }
@@ -303,6 +316,9 @@ export class NDir {
     /**
      * Crée un répertoire (ainsi que tous ses répertoires parents si `recursive !== false`).
      *
+     * @async
+     * @static
+     * @method create
      * @param {string} path - Chemin du répertoire à créer.
      * @param {Object} [options={}] - Options (`{ recursive: true, driver }`).
      * @returns {Promise<NDirectoryResponse>} Résultat `{ ok, data: NDirectoryEntry, error, code }`.
@@ -317,8 +333,9 @@ export class NDir {
      */
     static async create(path, options = {}) {
         const normPath = NDir.normalizePath(path);
-        const activeDriver = NDir.#resolveDriver(options?.driver);
-        const recursive = options?.recursive !== false;
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const activeDriver = NDir.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
+        const recursive = NJson.getBoolean(opts, 'recursive', true);
         const now = Date.now();
 
         if (!normPath) {
@@ -353,14 +370,18 @@ export class NDir {
             }
 
             // Repli IndexedDB : enregistre chaque segment de dossier parent + le dossier cible
+            const idbCtx = NDir.#getIdbContext();
+            if (!idbCtx) {
+                return NDir.#fail('IndexedDB indisponible.', 'ERR_DIR_IDB_UNAVAILABLE');
+            }
             const parts = normPath.split('/');
             let current = '';
             for (let i = 0; i < parts.length; i++) {
                 current = current ? `${current}/${parts[i]}` : parts[i];
                 const dirKey = NDir.#toIdbDirKey(current);
-                const existing = await NIndexedDB.instance.get(NDir.#idbStoreName, dirKey);
+                const existing = await idbCtx.idb.get(idbCtx.storeName, dirKey);
                 if (!existing?.ok || !existing?.data) {
-                    await NIndexedDB.instance.put(NDir.#idbStoreName, {
+                    await idbCtx.idb.put(idbCtx.storeName, {
                         id: dirKey,
                         path: current,
                         name: NDir.getName(current),
@@ -387,6 +408,9 @@ export class NDir {
     /**
      * Alias de `create(path, options)` pour créer un répertoire.
      *
+     * @async
+     * @static
+     * @method mkdir
      * @param {string} path - Chemin du répertoire à créer.
      * @param {Object} [options={}] - Options (`{ recursive: true, driver }`).
      * @returns {Promise<NDirectoryResponse>} Résultat `{ ok, data: NDirectoryEntry, error, code }`.
@@ -405,6 +429,9 @@ export class NDir {
     /**
      * S'assure qu'un répertoire existe (le crée s'il n'existe pas encore).
      *
+     * @async
+     * @static
+     * @method ensure
      * @param {string} path - Chemin du répertoire.
      * @param {Object} [options={}] - Options (`{ driver }`).
      * @returns {Promise<NDirectoryResponse>} Résultat `{ ok, data: NDirectoryEntry, error, code }`.
@@ -424,6 +451,9 @@ export class NDir {
     /**
      * Récupère les métadonnées descriptives d'un répertoire (`path`, `name`, `parent`, `filesCount`, `directoriesCount`, `size`, etc.).
      *
+     * @async
+     * @static
+     * @method stat
      * @param {string} [path=''] - Chemin du répertoire.
      * @param {Object} [options={}] - Options (`{ computeSize: false, driver }`).
      * @returns {Promise<NDirectoryResponse>} Résultat `{ ok, data, error, code }`.
@@ -439,7 +469,8 @@ export class NDir {
      */
     static async stat(path = '', options = {}) {
         const normPath = NDir.normalizePath(path);
-        const activeDriver = NDir.#resolveDriver(options?.driver);
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const activeDriver = NDir.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
 
         try {
             const exists = await NDir.exists(normPath, { driver: activeDriver });
@@ -448,7 +479,7 @@ export class NDir {
             }
 
             const entriesRes = await NDir.list(normPath, {
-                recursive: Boolean(options?.computeSize),
+                recursive: NJson.getBoolean(opts, 'computeSize', false),
                 driver: activeDriver
             });
             const entries = entriesRes.ok && Array.isArray(entriesRes.data) ? entriesRes.data : [];
@@ -474,7 +505,7 @@ export class NDir {
                 directoriesCount,
                 entriesCount: filesCount + directoriesCount,
                 size: totalSize,
-                formattedSize: NNum.formatBytes(totalSize)
+                formattedSize: NNumber.formatBytes(totalSize)
             });
         } catch (err) {
             NLog.error(`NDir.stat : Erreur lors de l'inspection du répertoire "${normPath}".`, {
@@ -489,6 +520,9 @@ export class NDir {
     /**
      * Alias de `stat(path, options)` retournant les informations descriptives du répertoire.
      *
+     * @async
+     * @static
+     * @method info
      * @param {string} [path=''] - Chemin du répertoire.
      * @param {Object} [options={}] - Options (`{ computeSize: false, driver }`).
      * @returns {Promise<NDirectoryResponse>} Résultat `{ ok, data, error, code }`.
@@ -509,6 +543,9 @@ export class NDir {
     /**
      * Liste les entrées (fichiers et sous-répertoires) contenues dans un répertoire.
      *
+     * @async
+     * @static
+     * @method list
      * @param {string} [path=''] - Chemin du répertoire à lister (`''` ou `'/'` pour la racine).
      * @param {Object} [options={}] - Options de listage.
      * @param {boolean} [options.recursive=false] - Si `true`, parcourt récursivement tous les sous-répertoires.
@@ -530,9 +567,10 @@ export class NDir {
      */
     static async list(path = '', options = {}) {
         const normPath = NDir.normalizePath(path);
-        const activeDriver = NDir.#resolveDriver(options?.driver);
-        const recursive = Boolean(options?.recursive);
-        const filterType = options?.type || 'all';
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const activeDriver = NDir.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
+        const recursive = NJson.getBoolean(opts, 'recursive', false);
+        const filterType = NJson.getString(opts, 'type', 'all') || 'all';
 
         try {
             let entries = [];
@@ -570,8 +608,8 @@ export class NDir {
             }
 
             // Filtrage par extension(s)
-            if (options?.extension) {
-                const exts = (Array.isArray(options.extension) ? options.extension : [options.extension])
+            if (opts.extension) {
+                const exts = (Array.isArray(opts.extension) ? opts.extension : [opts.extension])
                     .map((x) => String(x).replace(/^\.+/, '').toLowerCase())
                     .filter(Boolean);
                 if (exts.length > 0) {
@@ -580,10 +618,11 @@ export class NDir {
             }
 
             // Prédicat personnalisé
-            if (typeof options?.filter === 'function') {
+            const filterFn = NJson.getFunction(opts, 'filter', null);
+            if (filterFn) {
                 entries = entries.filter((e) => {
                     try {
-                        return Boolean(options.filter(e));
+                        return Boolean(filterFn(e));
                     } catch {
                         return false;
                     }
@@ -612,6 +651,9 @@ export class NDir {
     /**
      * Retourne directement la liste des fichiers contenus dans un répertoire.
      *
+     * @async
+     * @static
+     * @method listFiles
      * @param {string} [path=''] - Chemin du répertoire.
      * @param {Object} [options={}] - Options (`{ recursive: false, extension, filter, driver }`).
      * @returns {Promise<Array<NDirectoryEntry>>} Tableau des entrées de fichiers (`[]` si vide ou introuvable).
@@ -632,6 +674,9 @@ export class NDir {
     /**
      * Retourne directement la liste des sous-répertoires contenus dans un répertoire.
      *
+     * @async
+     * @static
+     * @method listDirectories
      * @param {string} [path=''] - Chemin du répertoire.
      * @param {Object} [options={}] - Options (`{ recursive: false, filter, driver }`).
      * @returns {Promise<Array<NDirectoryEntry>>} Tableau des sous-répertoires (`[]` si vide ou introuvable).
@@ -653,6 +698,9 @@ export class NDir {
     /**
      * Construit une représentation hiérarchique (arbre) d'un répertoire et de ses sous-dossiers/fichiers.
      *
+     * @async
+     * @static
+     * @method tree
      * @param {string} [path=''] - Chemin du répertoire racine de l'arbre.
      * @param {Object} [options={}] - Options (`{ maxDepth: Infinity, driver }`).
      * @returns {Promise<NDirectoryResponse>} Résultat `{ ok, data: Object, error, code }` avec `children` imbriqués.
@@ -668,10 +716,10 @@ export class NDir {
      */
     static async tree(path = '', options = {}) {
         const normPath = NDir.normalizePath(path);
-        const activeDriver = NDir.#resolveDriver(options?.driver);
-        const maxDepth = typeof options?.maxDepth === 'number' && options.maxDepth >= 0
-            ? options.maxDepth
-            : Infinity;
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const activeDriver = NDir.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
+        const rawMaxDepth = NJson.getNumber(opts, 'maxDepth', -1);
+        const maxDepth = rawMaxDepth >= 0 ? rawMaxDepth : Infinity;
 
         const exists = await NDir.exists(normPath, { driver: activeDriver });
         if (!exists) {
@@ -710,6 +758,9 @@ export class NDir {
     /**
      * Recherche récursivement des fichiers ou dossiers correspondant aux critères fournis.
      *
+     * @async
+     * @static
+     * @method find
      * @param {string} [path=''] - Répertoire de départ de la recherche.
      * @param {Object} [criteria={}] - Critères de recherche.
      * @param {string|RegExp} [criteria.query] - Sous-chaîne (insensible à la casse) ou RegExp sur le nom.
@@ -730,11 +781,12 @@ export class NDir {
      * console.log(jan.length); // 1
      */
     static async find(path = '', criteria = {}) {
+        const crit = NJson.isPlainObject(criteria) ? criteria : {};
         const listRes = await NDir.list(path, {
             recursive: true,
-            type: criteria?.type || 'all',
-            extension: criteria?.extension,
-            driver: criteria?.driver
+            type: NJson.getString(crit, 'type', 'all') || 'all',
+            extension: crit.extension,
+            driver: NJson.getString(crit, 'driver', 'auto')
         });
 
         if (!listRes.ok || !Array.isArray(listRes.data)) {
@@ -742,7 +794,7 @@ export class NDir {
         }
 
         let results = listRes.data;
-        const query = criteria?.query;
+        const query = crit.query;
 
         if (query) {
             if (query instanceof RegExp) {
@@ -757,10 +809,11 @@ export class NDir {
             }
         }
 
-        if (typeof criteria?.filter === 'function') {
+        const filterFn = NJson.getFunction(crit, 'filter', null);
+        if (filterFn) {
             results = results.filter((entry) => {
                 try {
-                    return Boolean(criteria.filter(entry));
+                    return Boolean(filterFn(entry));
                 } catch {
                     return false;
                 }
@@ -773,6 +826,9 @@ export class NDir {
     /**
      * Calcule la taille totale en octets de tous les fichiers contenus récursivement dans un répertoire.
      *
+     * @async
+     * @static
+     * @method size
      * @param {string} [path=''] - Chemin du répertoire.
      * @param {Object} [options={}] - Options (`{ driver }`).
      * @returns {Promise<number>} Taille totale en octets (`0` si vide ou introuvable).
@@ -786,7 +842,8 @@ export class NDir {
      * console.log(await NDir.size('dossier_vide_ou_absent')); // 0
      */
     static async size(path = '', options = {}) {
-        const files = await NDir.listFiles(path, { recursive: true, driver: options?.driver });
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const files = await NDir.listFiles(path, { recursive: true, driver: NJson.getString(opts, 'driver', 'auto') });
         let total = 0;
         for (let i = 0; i < files.length; i++) {
             total += Number(files[i].size) || 0;
@@ -797,6 +854,9 @@ export class NDir {
     /**
      * Vide intégralement le contenu d'un répertoire tout en conservant le répertoire lui-même.
      *
+     * @async
+     * @static
+     * @method clear
      * @param {string} path - Chemin du répertoire à vider.
      * @param {Object} [options={}] - Options (`{ driver }`).
      * @returns {Promise<NDirectoryResponse>} Résultat `{ ok, data: { path, cleared }, error, code }`.
@@ -812,7 +872,8 @@ export class NDir {
      */
     static async clear(path, options = {}) {
         const normPath = NDir.normalizePath(path);
-        const activeDriver = NDir.#resolveDriver(options?.driver);
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const activeDriver = NDir.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
 
         try {
             if (activeDriver === 'native') {
@@ -839,12 +900,16 @@ export class NDir {
             }
 
             // Repli IndexedDB
+            const idbCtx = NDir.#getIdbContext();
+            if (!idbCtx) {
+                return NDir.#fail('IndexedDB indisponible.', 'ERR_DIR_IDB_UNAVAILABLE');
+            }
             const allRecords = await NDir.#getAllIdbRecords();
             const prefix = normPath ? `${normPath}/` : '';
             for (let i = 0; i < allRecords.length; i++) {
                 const rec = allRecords[i];
                 if (!normPath || (typeof rec.path === 'string' && rec.path.startsWith(prefix))) {
-                    await NIndexedDB.instance.delete(NDir.#idbStoreName, rec.id);
+                    await idbCtx.idb.delete(idbCtx.storeName, rec.id);
                 }
             }
             if (normPath) {
@@ -864,6 +929,9 @@ export class NDir {
     /**
      * Supprime un répertoire et, par défaut, tout son contenu (`recursive: true`).
      *
+     * @async
+     * @static
+     * @method delete
      * @param {string} path - Chemin du répertoire à supprimer.
      * @param {Object} [options={}] - Options (`{ recursive: true, driver }`).
      * @returns {Promise<NDirectoryResponse>} Résultat `{ ok, data: { path, deleted }, error, code }`.
@@ -884,8 +952,9 @@ export class NDir {
             return NDir.#fail('Impossible de supprimer le répertoire racine. Utilisez clear("") pour le vider.', 'ERR_DIR_ROOT_DELETE');
         }
 
-        const activeDriver = NDir.#resolveDriver(options?.driver);
-        const recursive = options?.recursive !== false;
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const activeDriver = NDir.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
+        const recursive = NJson.getBoolean(opts, 'recursive', true);
 
         try {
             if (!recursive) {
@@ -912,13 +981,17 @@ export class NDir {
             }
 
             // Repli IndexedDB
-            await NIndexedDB.instance.delete(NDir.#idbStoreName, NDir.#toIdbDirKey(normPath));
+            const idbCtx = NDir.#getIdbContext();
+            if (!idbCtx) {
+                return NDir.#fail('IndexedDB indisponible.', 'ERR_DIR_IDB_UNAVAILABLE');
+            }
+            await idbCtx.idb.delete(idbCtx.storeName, NDir.#toIdbDirKey(normPath));
             const allRecords = await NDir.#getAllIdbRecords();
             const prefix = `${normPath}/`;
             for (let i = 0; i < allRecords.length; i++) {
                 const rec = allRecords[i];
                 if (rec.path === normPath || (typeof rec.path === 'string' && rec.path.startsWith(prefix))) {
-                    await NIndexedDB.instance.delete(NDir.#idbStoreName, rec.id);
+                    await idbCtx.idb.delete(idbCtx.storeName, rec.id);
                 }
             }
 
@@ -936,6 +1009,9 @@ export class NDir {
     /**
      * Alias de `delete(path, options)` pour supprimer un répertoire.
      *
+     * @async
+     * @static
+     * @method rmdir
      * @param {string} path - Chemin du répertoire à supprimer.
      * @param {Object} [options={}] - Options (`{ recursive: true, driver }`).
      * @returns {Promise<NDirectoryResponse>} Résultat `{ ok, data: { path, deleted }, error, code }`.
@@ -955,6 +1031,9 @@ export class NDir {
     /**
      * Copie récursivement un répertoire et tout son contenu vers un nouveau chemin de destination.
      *
+     * @async
+     * @static
+     * @method copy
      * @param {string} sourcePath - Chemin du répertoire source.
      * @param {string} destinationPath - Chemin du répertoire de destination.
      * @param {Object} [options={}] - Options (`{ overwrite: true, driver }`).
@@ -980,8 +1059,9 @@ export class NDir {
             return NDir.#fail('Impossible de copier un répertoire à l\'intérieur de lui-même.', 'ERR_DIR_SELF_COPY');
         }
 
-        const overwrite = options?.overwrite !== false;
-        const activeDriver = NDir.#resolveDriver(options?.driver);
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const overwrite = NJson.getBoolean(opts, 'overwrite', true);
+        const activeDriver = NDir.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
 
         if (!(await NDir.exists(normSrc, { driver: activeDriver }))) {
             return NDir.#fail(`Le répertoire source "${normSrc}" est introuvable.`, 'ERR_DIR_NOT_FOUND');
@@ -1029,6 +1109,9 @@ export class NDir {
     /**
      * Déplace un répertoire et tout son contenu vers un nouveau chemin de destination.
      *
+     * @async
+     * @static
+     * @method move
      * @param {string} sourcePath - Chemin actuel du répertoire.
      * @param {string} destinationPath - Nouveau chemin du répertoire.
      * @param {Object} [options={}] - Options (`{ overwrite: true, driver }`).
@@ -1049,14 +1132,14 @@ export class NDir {
         if (!normSrc || !normDest) {
             return NDir.#fail('Chemin source ou destination de répertoire invalide.', 'ERR_DIR_INVALID_PATH');
         }
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const activeDriver = NDir.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
         if (normSrc === normDest) {
-            return await NDir.stat(normSrc, { driver: options?.driver });
+            return await NDir.stat(normSrc, { driver: activeDriver });
         }
 
-        const activeDriver = NDir.#resolveDriver(options?.driver);
-
         if (activeDriver === 'native') {
-            const overwrite = options?.overwrite !== false;
+            const overwrite = NJson.getBoolean(opts, 'overwrite', true);
             const nativeRes = await NDir.#invokeNativeDir('move', {
                 sourcePath: normSrc,
                 destinationPath: normDest,
@@ -1071,7 +1154,7 @@ export class NDir {
             );
         }
 
-        const copyRes = await NDir.copy(normSrc, normDest, { ...options, driver: activeDriver });
+        const copyRes = await NDir.copy(normSrc, normDest, { ...opts, driver: activeDriver });
         if (!copyRes.ok) {
             return copyRes;
         }
@@ -1083,6 +1166,9 @@ export class NDir {
     /**
      * Renomme un répertoire au sein de son même dossier parent.
      *
+     * @async
+     * @static
+     * @method rename
      * @param {string} path - Chemin actuel du répertoire.
      * @param {string} newDirectoryName - Nouveau nom du répertoire (sans slash).
      * @param {Object} [options={}] - Options (`{ overwrite: true, driver }`).
@@ -1115,9 +1201,18 @@ export class NDir {
 
     /**
      * Résout le moteur de stockage à utiliser selon l'option passée ou la détection automatique.
+     *
+     * @static
      * @private
+     * @method #resolveDriver
      * @param {'auto'|'native'|'fs'|'idb'} [requestedDriver='auto'] - Moteur demandé.
      * @returns {'native'|'fs'|'idb'} Moteur effectif.
+     *
+     * @example <caption>Exemple 1 : Résolution automatique</caption>
+     * const driver = NDir.#resolveDriver('auto');
+     *
+     * @example <caption>Exemple 2 : Forcer IndexedDB</caption>
+     * const driver = NDir.#resolveDriver('idb'); // 'idb'
      */
     static #resolveDriver(requestedDriver = 'auto') {
         if (requestedDriver === 'native' && NDir.isNativeAvailable) {
@@ -1134,20 +1229,74 @@ export class NDir {
 
     /**
      * Construit la clé IndexedDB pour un répertoire explicite.
+     *
+     * @static
      * @private
+     * @method #toIdbDirKey
      * @param {string} normPath - Chemin normalisé.
      * @returns {string} Clé unique pour `ntable`.
+     *
+     * @example <caption>Exemple 1 : Générer une clé IndexedDB</caption>
+     * const key = NDir.#toIdbDirKey('projets/2026'); // '__ndir__:projets/2026'
+     *
+     * @example <caption>Exemple 2 : Dossier de premier niveau</caption>
+     * const key = NDir.#toIdbDirKey('logs'); // '__ndir__:logs'
      */
     static #toIdbDirKey(normPath) {
         return `${NDir.#idbDirPrefix}${normPath}`;
     }
 
     /**
-     * Invoque le pont natif OS pour une opération sur un répertoire.
+     * Retourne le contexte IndexedDB disponible (`idb` et `storeName`) ou `null`.
+     *
+     * @static
      * @private
+     * @method #getIdbContext
+     * @returns {{ idb: NIndexedDB, storeName: string }|null} Contexte IndexedDB actif ou `null`.
+     *
+     * @example <caption>Exemple 1 : Obtenir le contexte IndexedDB</caption>
+     * const ctx = NDir.#getIdbContext();
+     *
+     * @example <caption>Exemple 2 : Vérifier la disponibilité</caption>
+     * if (NDir.#getIdbContext()) { console.log('IndexedDB prêt'); }
+     */
+    static #getIdbContext() {
+        if (!NIDB.isAvailable) {
+            return null;
+        }
+        return {
+            storeName: NDir.#idbStoreName,
+            idb: {
+                get: (_store, key) => NIDB.get(key),
+                put: (_store, record) => NIDB.put(record.id, record),
+                delete: (_store, key) => NIDB.delete(key),
+                getAll: async () => {
+                    const res = await NIDB.getAll();
+                    if (!res?.ok || !Array.isArray(res.data)) {
+                        return res;
+                    }
+                    return { ...res, data: res.data.map((item) => item?.data ?? item) };
+                }
+            }
+        };
+    }
+
+    /**
+     * Invoque le pont natif OS pour une opération sur un répertoire.
+     *
+     * @async
+     * @static
+     * @private
+     * @method #invokeNativeDir
      * @param {string} action - Action (`create`, `delete`, `list`, `exists`, `clear`, `copy`, `move`).
-     * @param {Object} params - Paramètres de l'action.
-     * @returns {Promise<any>}
+     * @param {Object} [params={}] - Paramètres de l'action.
+     * @returns {Promise<any>} Réponse du pont natif.
+     *
+     * @example <caption>Exemple 1 : Vérifier l'existence d'un dossier natif</caption>
+     * const res = await NDir.#invokeNativeDir('exists', { path: 'docs' });
+     *
+     * @example <caption>Exemple 2 : Lister un dossier natif</caption>
+     * const res = await NDir.#invokeNativeDir('list', { path: 'docs', recursive: false });
      */
     static async #invokeNativeDir(action, params = {}) {
         return await NSys.invokeNative({
@@ -1158,10 +1307,20 @@ export class NDir {
 
     /**
      * Obtient un `FileSystemDirectoryHandle` via `navigator.storage.getDirectory()`.
+     *
+     * @async
+     * @static
      * @private
+     * @method #getFsDirectoryHandle
      * @param {string} normPath - Chemin normalisé du répertoire (`''` pour la racine).
      * @param {boolean} [create=false] - Créer les répertoires intermédiaires s'ils n'existent pas.
      * @returns {Promise<any|null>} Instance `FileSystemDirectoryHandle` ou `null`.
+     *
+     * @example <caption>Exemple 1 : Ouvrir un dossier existant</caption>
+     * const handle = await NDir.#getFsDirectoryHandle('docs/2026', false);
+     *
+     * @example <caption>Exemple 2 : Créer un dossier et ses parents</caption>
+     * const handle = await NDir.#getFsDirectoryHandle('docs/2026', true);
      */
     static async #getFsDirectoryHandle(normPath, create = false) {
         try {
@@ -1184,11 +1343,21 @@ export class NDir {
 
     /**
      * Liste récursivement ou directement un `FileSystemDirectoryHandle` (OPFS).
+     *
+     * @async
+     * @static
      * @private
+     * @method #listFsDirectory
      * @param {any} dirHandle - Handle du répertoire.
      * @param {string} basePath - Chemin de base normalisé.
      * @param {boolean} recursive - Parcourir récursivement.
-     * @returns {Promise<Array<NDirectoryEntry>>}
+     * @returns {Promise<Array<NDirectoryEntry>>} Entrées normalisées du répertoire.
+     *
+     * @example <caption>Exemple 1 : Lister directement un handle OPFS</caption>
+     * const entries = await NDir.#listFsDirectory(handle, 'docs', false);
+     *
+     * @example <caption>Exemple 2 : Lister récursivement un handle OPFS</caption>
+     * const all = await NDir.#listFsDirectory(handle, 'docs', true);
      */
     static async #listFsDirectory(dirHandle, basePath, recursive) {
         const results = [];
@@ -1223,7 +1392,7 @@ export class NDir {
                     parent: basePath,
                     directory: basePath,
                     size,
-                    formattedSize: NNum.formatBytes(size),
+                    formattedSize: NNumber.formatBytes(size),
                     mimeType,
                     createdAt: updatedAt,
                     updatedAt,
@@ -1239,10 +1408,20 @@ export class NDir {
 
     /**
      * Supprime un répertoire dans l'API File System Access / OPFS.
+     *
+     * @async
+     * @static
      * @private
+     * @method #removeFsDirectoryEntry
      * @param {string} normPath - Chemin normalisé.
-     * @param {boolean} recursive - Suppression récursive.
-     * @returns {Promise<boolean>}
+     * @param {boolean} [recursive=true] - Suppression récursive.
+     * @returns {Promise<boolean>} `true` si supprimé ou déjà absent.
+     *
+     * @example <caption>Exemple 1 : Supprimer un dossier récursivement</caption>
+     * const ok = await NDir.#removeFsDirectoryEntry('temp/cache', true);
+     *
+     * @example <caption>Exemple 2 : Supprimer un dossier vide</caption>
+     * const ok = await NDir.#removeFsDirectoryEntry('temp/empty', false);
      */
     static async #removeFsDirectoryEntry(normPath, recursive = true) {
         try {
@@ -1257,18 +1436,32 @@ export class NDir {
             }
             await parentHandle.removeEntry(dirName, { recursive });
             return true;
-        } catch {
-            return true;
+        } catch (err) {
+            return err?.name === 'NotFoundError';
         }
     }
 
     /**
      * Récupère tous les enregistrements de fichiers (`__nfile__:`) et de dossiers (`__ndir__:`) dans IndexedDB.
+     *
+     * @async
+     * @static
      * @private
-     * @returns {Promise<Array<Object>>}
+     * @method #getAllIdbRecords
+     * @returns {Promise<Array<Object>>} Liste des enregistrements trouvés.
+     *
+     * @example <caption>Exemple 1 : Lire tous les enregistrements virtuels</caption>
+     * const records = await NDir.#getAllIdbRecords();
+     *
+     * @example <caption>Exemple 2 : Compter les entrées</caption>
+     * console.log((await NDir.#getAllIdbRecords()).length);
      */
     static async #getAllIdbRecords() {
-        const res = await NIndexedDB.instance.getAll(NDir.#idbStoreName);
+        const idbCtx = NDir.#getIdbContext();
+        if (!idbCtx) {
+            return [];
+        }
+        const res = await idbCtx.idb.getAll(idbCtx.storeName);
         if (!res?.ok || !Array.isArray(res.data)) {
             return [];
         }
@@ -1282,10 +1475,20 @@ export class NDir {
 
     /**
      * Reconstruit la liste des entrées d'un répertoire à partir des enregistrements IndexedDB (`__nfile__:` et `__ndir__:`).
+     *
+     * @async
+     * @static
      * @private
+     * @method #listIdbDirectory
      * @param {string} basePath - Chemin normalisé du répertoire (`''` pour la racine).
      * @param {boolean} recursive - Si `true`, inclut toute la descendance.
-     * @returns {Promise<Array<NDirectoryEntry>>}
+     * @returns {Promise<Array<NDirectoryEntry>>} Liste des entrées reconstruites.
+     *
+     * @example <caption>Exemple 1 : Lister un dossier IndexedDB</caption>
+     * const entries = await NDir.#listIdbDirectory('docs', false);
+     *
+     * @example <caption>Exemple 2 : Lister récursivement depuis la racine</caption>
+     * const all = await NDir.#listIdbDirectory('', true);
      */
     static async #listIdbDirectory(basePath, recursive) {
         const allRecords = await NDir.#getAllIdbRecords();
@@ -1329,7 +1532,7 @@ export class NDir {
                         parent: basePath,
                         directory: basePath,
                         size,
-                        formattedSize: NNum.formatBytes(size),
+                        formattedSize: NNumber.formatBytes(size),
                         mimeType: rec.mimeType || NFile.getMimeType(recPath),
                         createdAt: Number(rec.createdAt) || now,
                         updatedAt: Number(rec.updatedAt) || now,
@@ -1370,7 +1573,7 @@ export class NDir {
                             parent: parts.directory,
                             directory: parts.directory,
                             size,
-                            formattedSize: NNum.formatBytes(size),
+                            formattedSize: NNumber.formatBytes(size),
                             mimeType: rec.mimeType || NFile.getMimeType(recPath),
                             createdAt: Number(rec.createdAt) || now,
                             updatedAt: Number(rec.updatedAt) || now,
@@ -1388,11 +1591,20 @@ export class NDir {
 
     /**
      * Normalise une entrée brute retournée par le pont natif en `NDirectoryEntry`.
+     *
+     * @static
      * @private
+     * @method #normalizeRawEntry
      * @param {Object|string} item - Entrée brute.
      * @param {string} parentPath - Dossier parent.
      * @param {'native'|'fs'|'idb'} driver - Moteur actif.
-     * @returns {NDirectoryEntry}
+     * @returns {NDirectoryEntry} Entrée normalisée.
+     *
+     * @example <caption>Exemple 1 : Normaliser une chaîne simple</caption>
+     * const entry = NDir.#normalizeRawEntry('rapport.pdf', 'docs', 'native');
+     *
+     * @example <caption>Exemple 2 : Normaliser un objet brut</caption>
+     * const entry = NDir.#normalizeRawEntry({ name: 'sub', isDirectory: true }, 'docs', 'native');
      */
     static #normalizeRawEntry(item, parentPath, driver) {
         const now = Date.now();
@@ -1441,7 +1653,7 @@ export class NDir {
             parent: parts.directory,
             directory: parts.directory,
             size,
-            formattedSize: NNum.formatBytes(size),
+            formattedSize: NNumber.formatBytes(size),
             mimeType: item.mimeType || NFile.getMimeType(entryPath),
             createdAt: Number(item.createdAt) || now,
             updatedAt: Number(item.updatedAt) || now,
@@ -1453,12 +1665,21 @@ export class NDir {
 
     /**
      * Construit l'objet descripteur standardisé d'un répertoire.
+     *
+     * @static
      * @private
+     * @method #buildDirInfo
      * @param {string} normPath - Chemin normalisé.
      * @param {'native'|'fs'|'idb'} driver - Moteur utilisé.
      * @param {number} createdAt - Timestamp de création.
      * @param {number} updatedAt - Timestamp de modification.
-     * @returns {NDirectoryEntry}
+     * @returns {NDirectoryEntry} Descripteur de répertoire.
+     *
+     * @example <caption>Exemple 1 : Construire un descripteur de répertoire</caption>
+     * const info = NDir.#buildDirInfo('docs/2026', 'fs', Date.now(), Date.now());
+     *
+     * @example <caption>Exemple 2 : Descripteur racine</caption>
+     * const rootInfo = NDir.#buildDirInfo('', 'idb', 0, 0);
      */
     static #buildDirInfo(normPath, driver, createdAt, updatedAt) {
         return {
@@ -1481,9 +1702,18 @@ export class NDir {
 
     /**
      * Construit une réponse standardisée de succès.
+     *
+     * @static
      * @private
+     * @method #ok
      * @param {any} data - Données de retour.
-     * @returns {NDirectoryResponse}
+     * @returns {NDirectoryResponse} Réponse normalisée de succès.
+     *
+     * @example <caption>Exemple 1 : Retourner une liste d'entrées</caption>
+     * const res = NDir.#ok([]);
+     *
+     * @example <caption>Exemple 2 : Retourner un statut de suppression</caption>
+     * const res = NDir.#ok({ path: 'tmp', deleted: true });
      */
     static #ok(data) {
         return {
@@ -1496,10 +1726,19 @@ export class NDir {
 
     /**
      * Construit une réponse standardisée d'échec.
+     *
+     * @static
      * @private
+     * @method #fail
      * @param {string} error - Message d'erreur.
-     * @param {string} code - Code d'erreur.
-     * @returns {NDirectoryResponse}
+     * @param {string} [code='ERR_DIR_OPERATION'] - Code d'erreur.
+     * @returns {NDirectoryResponse} Réponse normalisée d'échec.
+     *
+     * @example <caption>Exemple 1 : Retourner une erreur de répertoire introuvable</caption>
+     * const res = NDir.#fail('Répertoire introuvable.', 'ERR_DIR_NOT_FOUND');
+     *
+     * @example <caption>Exemple 2 : Retourner une erreur de suppression racine</caption>
+     * const res = NDir.#fail('Suppression interdite.', 'ERR_DIR_ROOT_DELETE');
      */
     static #fail(error, code = 'ERR_DIR_OPERATION') {
         return {

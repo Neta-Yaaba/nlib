@@ -38,3 +38,10 @@
     border-color: var(--n-border-focus);
     box-shadow: var(--n-focus-ring);
 }
+
+.n-edittag--disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    pointer-events: none;
+    user-select: none;
+}

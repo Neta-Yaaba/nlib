@@ -1,0 +1,23 @@
+/**
+ * @file NInputColor.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NInputColor` (`.n-inputcolor`).
+ */
+
+.n-inputcolor__swatch-btn {
+    width: 1.5rem;
+    height: 1.5rem;
+    min-width: 1.5rem;
+    padding: 0;
+    border: var(--n-border);
+    border-radius: var(--n-radius-xs);
+    background: transparent;
+}
+
+.n-inputcolor__popup {
+    padding: var(--n-space-2);
+    background: var(--n-surface);
+    border: var(--n-border);
+    border-radius: var(--n-radius-md);
+    box-shadow: var(--n-shadow-md);
+}

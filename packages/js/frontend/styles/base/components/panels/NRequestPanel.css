@@ -1,0 +1,19 @@
+/**
+ * @file NRequestPanel.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NRequestPanel` (`.n-requestpanel`).
+ */
+
+.n-requestpanel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-2);
+}
+
+.n-requestpanel--loading {
+    opacity: 0.7;
+}
+
+.n-requestpanel__item {
+    width: 100%;
+}

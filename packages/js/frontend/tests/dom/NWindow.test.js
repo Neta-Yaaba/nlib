@@ -1,18 +1,22 @@
 import { describe, it, assert } from '../index.js';
 import { NWindow, NFrame, NTag } from '../../index.js';
+import { NObject, NConfig, NLang, NWorker } from '../../../backend/index.js';
 
 describe('NWindow (dom/NWindow.js)', () => {
-    it('hérite de NTag, s\'attache en singleton à document.body et lit config.baseUrl', () => {
-        const win1 = new NWindow({
-            config: { baseUrl: 'https://app.example.com' }
-        });
+    it('hérite de NObject, s\'attache en singleton à document.body et lit config.baseUrl', async () => {
+        NConfig.configure({ baseUrl: 'https://app.example.com' });
+
+        const win1 = new NWindow();
         const win2 = new NWindow();
 
-        assert.equal(win1 instanceof NTag, true);
-        assert.equal(win1.hasClass('n-window'), true);
+        await win1.ready();
+        assert.equal(win1 instanceof NObject, true);
+        assert.equal(win1.container instanceof NTag, true);
+        assert.equal(document.body.classList.contains('n-window'), true);
+        assert.equal(win1.container.hasClass('n-window__container'), true);
+        assert.equal(win1.element?.tagName, 'DIV');
         assert.equal(win1, win2);
         assert.equal(NWindow.instance(), win1);
-        assert.equal(win1.getWindow(), win1);
         assert.equal(win1.getBaseUrl(), 'https://app.example.com');
         assert.equal(win1.getHomeUrl(), null);
         assert.equal(win1.getWelcomeUrl(), null);
@@ -20,17 +24,17 @@ describe('NWindow (dom/NWindow.js)', () => {
         assert.equal(win1.setInitialUrl('https://app.example.com/start'), win1);
         assert.equal(win1.getInitialUrl(), 'https://app.example.com/start');
 
-        win1.config.remove('baseUrl');
+        NConfig.remove('baseUrl');
         win1.destroy();
         assert.equal(NWindow.instance(), null);
     });
 
-    it('analyse les liens, enregistre les frames et gère navigation + retour arrière', () => {
+    it('analyse les liens, enregistre les frames et gère navigation + retour arrière', async () => {
         const win = new NWindow();
         const lifecycle = [];
 
         class HomeFrame extends NFrame {
-            _init() {
+            init() {
                 this.setTitle('Accueil');
             }
             onActivate(params) {
@@ -44,7 +48,7 @@ describe('NWindow (dom/NWindow.js)', () => {
         }
 
         class ProfileFrame extends NFrame {
-            _init() {
+            init() {
                 this.setTitle('Profil');
             }
             onActivate(params) {
@@ -101,7 +105,7 @@ describe('NWindow (dom/NWindow.js)', () => {
         win.destroy();
     });
 
-    it('gère les frames flottantes avec z-index croissant sans masquer la frame de fond', () => {
+    it('gère les frames flottantes avec z-index croissant sans masquer la frame de fond', async () => {
         const win = new NWindow();
 
         class BaseFrame extends NFrame {}
@@ -125,7 +129,7 @@ describe('NWindow (dom/NWindow.js)', () => {
         win.destroy();
     });
 
-    it('relaye et émet resume, pause, focus, blur et gère les ponts globaux scroll/resize', () => {
+    it('relaye et émet resume, pause, focus, blur et gère les ponts globaux scroll/resize', async () => {
         const win = new NWindow();
         const events = [];
 
@@ -166,7 +170,7 @@ describe('NWindow (dom/NWindow.js)', () => {
         win.destroy();
     });
 
-    it('gère les décisions canActivate (allow, deny, redirect)', () => {
+    it('gère les décisions canActivate (allow, deny, redirect)', async () => {
         const win = new NWindow();
         const events = [];
 
@@ -203,132 +207,92 @@ describe('NWindow (dom/NWindow.js)', () => {
         win.destroy();
     });
 
-    it('appelle async initWorker(null) puis initLanguage(null, workerIsInit) de manière synchrone', async () => {
-        const flushMicrotasks = async (ticks = 6) => {
-            for (let i = 0; i < ticks; i++) await Promise.resolve();
-        };
-        const calls = [];
-        class WorkerAppWindow extends NWindow {
-            async initWorker(options = null) {
-                calls.push(['worker', options]);
-                return await super.initWorker(options);
-            }
-            initLanguage(options = null, workerIsInit = false) {
-                calls.push(['lang', options, workerIsInit]);
-                return super.initLanguage({
-                    language: 'fr',
-                    fallback: null,
-                    persist: false,
-                    languages: { fr: { hello: 'Bonjour' } }
-                }, workerIsInit);
-            }
-        }
+    it('peut être instanciée avec NConfig, NLang et une option theme', async () => {
+        NConfig.configure({ winTestUrl: 'https://nlib.test' });
+        await NLang.init({
+            language: 'fr',
+            fallback: null,
+            persist: false,
+            languages: { fr: { hello: 'Bonjour' } }
+        });
 
-        const win1 = new WorkerAppWindow({ withWorker: false });
+        const win = new NWindow({ theme: 'dark' });
         try {
-            await flushMicrotasks();
-            assert.deepEqual(calls, [['lang', null, false]]);
+            await win.ready();
+            assert.equal(win instanceof NWindow, true);
+            assert.equal(NConfig.getString('winTestUrl'), 'https://nlib.test');
+            assert.equal(NLang.get('hello'), 'Bonjour');
         } finally {
-            win1.destroy();
-        }
-
-        calls.length = 0;
-        const win2 = new WorkerAppWindow({ withWorker: true });
-        try {
-            await flushMicrotasks();
-            assert.deepEqual(calls, [['worker', null], ['lang', null, true]]);
-            assert.equal(win2.lang.get('hello'), 'Bonjour');
-        } finally {
-            win2.destroy();
-        }
-    });
-
-    it('appelle async initDatabase(null, workerIsInit) dans le constructeur', async () => {
-        const flushMicrotasks = async (ticks = 6) => {
-            for (let i = 0; i < ticks; i++) await Promise.resolve();
-        };
-        const dbCalls = [];
-        class DbAppWindow extends NWindow {
-            async initWorker(options = null) {
-                return true;
-            }
-            async initDatabase(options = null, workerIsInit = false) {
-                dbCalls.push([options, workerIsInit]);
-                return await super.initDatabase(options, workerIsInit);
-            }
-        }
-
-        const win1 = new DbAppWindow();
-        try {
-            await flushMicrotasks();
-            assert.deepEqual(dbCalls, [[null, false]]);
-            assert.equal(await win1.initDatabase(null, false), true);
-        } finally {
-            win1.destroy();
-        }
-
-        dbCalls.length = 0;
-        const win2 = new DbAppWindow({ withWorker: true });
-        try {
-            await flushMicrotasks();
-            assert.deepEqual(dbCalls, [[null, true]]);
-        } finally {
-            win2.destroy();
-        }
-    });
-
-    it('appelle async initService(null) lorsque withService vaut true et expose getService()', async () => {
-        const flushMicrotasks = async (ticks = 6) => {
-            for (let i = 0; i < ticks; i++) await Promise.resolve();
-        };
-        const svcCalls = [];
-        class ServiceAppWindow extends NWindow {
-            async initService(options = null) {
-                svcCalls.push(options);
-                return await super.initService({ id: 'test_svc', persistLastId: false });
-            }
-        }
-
-        const win1 = new ServiceAppWindow({ withService: false });
-        try {
-            await flushMicrotasks();
-            assert.deepEqual(svcCalls, []);
-            assert.equal(win1.getService(), null);
-        } finally {
-            win1.destroy();
-        }
-
-        const win2 = new ServiceAppWindow({ withService: true });
-        try {
-            await flushMicrotasks();
-            assert.deepEqual(svcCalls, [null]);
-            assert.notEqual(win2.getService(), null);
-            assert.equal(win2.getService().serviceId, 'test_svc');
-        } finally {
-            win2.destroy();
-        }
-    });
-
-    it('appelle async initServiceWorker(null) dans le constructeur et expose getServiceWorker()', async () => {
-        const flushMicrotasks = async (ticks = 6) => {
-            for (let i = 0; i < ticks; i++) await Promise.resolve();
-        };
-        const swCalls = [];
-        class SwAppWindow extends NWindow {
-            async initServiceWorker(options = null) {
-                swCalls.push(options);
-                return await super.initServiceWorker({ entryPoint: '/index.html', cacheName: 'test-sw-v1' });
-            }
-        }
-
-        const win = new SwAppWindow();
-        try {
-            await flushMicrotasks();
-            assert.equal(swCalls.length >= 1, true);
-            assert.equal(swCalls[0], null);
-            assert.notEqual(win.getServiceWorker(), null);
-        } finally {
+            NConfig.remove('winTestUrl');
             win.destroy();
         }
+    });
+
+    it('gère le thème et le style globaux via setGlobalTheme / setGlobalStyle', () => {
+        NWindow.setGlobalTheme('dark').setGlobalStyle('outline');
+        assert.equal(NWindow.getGlobalTheme(), 'dark');
+        assert.equal(NWindow.getGlobalStyle(), 'outline');
+
+        NWindow.setGlobalTheme('system');
+        assert.equal(['light', 'dark'].includes(NWindow.getGlobalTheme()), true);
+
+        NWindow.setGlobalTheme(null).setGlobalStyle(null);
+        assert.equal(NWindow.getGlobalTheme(), null);
+        assert.equal(NWindow.getGlobalStyle(), null);
+    });
+
+    it('propage applyLanguage() aux éléments .n-lang du DOM', async () => {
+        await NLang.init({
+            language: 'fr',
+            fallback: 'en',
+            languages: {
+                fr: { greeting: 'Bonjour' },
+                en: { greeting: 'Hello' }
+            }
+        });
+
+        const win = new NWindow();
+        const label = new NTag('p').setTextId('greeting').mount(win.container);
+        assert.equal(label.text, 'Bonjour');
+
+        NLang.setLanguage('en');
+        win.applyLanguage();
+        assert.equal(label.text, 'Hello');
+
+        win.destroy();
+    });
+
+    it('charge une langue via NWorker dans setLanguage() et applique les traductions', async () => {
+        await NLang.init({
+            language: 'fr',
+            languages: { fr: { greeting: 'Bonjour' } }
+        });
+
+        NWorker.register('getLanguage', ({ lang }) => {
+            if (lang === 'es') {
+                return { greeting: 'Hola' };
+            }
+            return null;
+        });
+
+        const win = new NWindow();
+        const label = new NTag('p').setTextId('greeting').mount(win.container);
+        let changedTo = null;
+        win.on('language:change', ({ language }) => {
+            changedTo = language;
+        });
+
+        const ok = await win.setLanguage('es');
+        assert.equal(ok, true);
+        assert.equal(NLang.getLanguage(), 'es');
+        assert.equal(document.documentElement.getAttribute('lang'), 'es');
+        assert.equal(label.text, 'Hola');
+        assert.equal(changedTo, 'es');
+
+        const unknownOk = await win.setLanguage('zz');
+        assert.equal(unknownOk, false);
+
+        NWorker.unregister('getLanguage');
+        win.destroy();
     });
 });

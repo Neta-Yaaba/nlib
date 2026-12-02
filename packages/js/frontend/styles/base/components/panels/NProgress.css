@@ -33,6 +33,7 @@
 }
 
 .n-progress__text {
+    margin: 0;
     font-size: var(--n-text-sm);
     color: var(--n-text);
     text-align: center;
@@ -52,4 +53,17 @@
     border-radius: var(--n-radius-full);
     background-color: var(--n-primary);
     transition: width var(--n-duration-normal) var(--n-ease-default);
+}
+
+.n-progress__bar--indeterminate {
+    animation: n-progress-indeterminate 1.2s ease-in-out infinite;
+}
+
+@keyframes n-progress-indeterminate {
+    0% {
+        transform: translateX(-100%);
+    }
+    100% {
+        transform: translateX(250%);
+    }
 }

@@ -1,0 +1,53 @@
+/**
+ * @file NInputVideo.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NInputVideo` (`.n-inputvideo`).
+ */
+
+.n-inputvideo__container {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 8rem;
+    min-height: 6rem;
+    border: var(--n-border);
+    border-radius: var(--n-control-radius);
+    background: var(--n-surface-muted);
+    overflow: hidden;
+}
+
+.n-inputvideo__video {
+    display: block;
+    max-width: 100%;
+    max-height: 16rem;
+}
+
+.n-inputvideo__hint {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--n-space-3);
+    text-align: center;
+    font-size: var(--n-text-sm);
+    color: var(--n-text-muted);
+    cursor: pointer;
+}
+
+.n-inputvideo__option-btn {
+    position: absolute;
+    top: var(--n-space-1);
+    right: var(--n-space-1);
+}
+
+.n-inputvideo__popup {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-1);
+    padding: var(--n-space-1);
+}
+
+.n-inputvideo__popup-btn {
+    justify-content: flex-start;
+    width: 100%;
+}

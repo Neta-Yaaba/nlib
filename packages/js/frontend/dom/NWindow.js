@@ -1,18 +1,35 @@
 /**
  * @file NWindow.js
- * @package @nlib/js-frontend
- * @description Composant fenêtre applicative (`NWindow`) héritant de `NTag` (`div.n-window`).
- * Orchestre les vues (`NFrame`), le registre de routes/frames, la navigation,
- * l'historique interne et navigateur, le cycle de vie de l'onglet et le pull-to-refresh.
+ * @module @nlib/js-frontend/dom/NWindow
+ * @description Composant fenêtre applicative de NLib orchestrant les vues `NFrame`, la navigation et le cycle de vie.
+ * @see NObject
+ * @see NFrame
  */
 
-import { NSys, NStr, NWorkMgr, NService, NServiceWorker } from '../../backend/index.js';
+import {
+    NObject,
+    NConfig,
+    NSys,
+    NStr,
+    NJson,
+    NUtil,
+    NIDB,
+    NSW,
+    NLang,
+    NWorker,
+    NSql,
+    NEnv,
+    NService
+} from '../../backend/index.js';
 import { NTag } from './elements/NTag.js';
 
 /**
  * @class NWindow
- * @extends NTag
- * @description Conteneur applicatif `div.n-window` gérant les vues `NFrame`, la navigation et le cycle de vie.
+ * @extends NObject
+ * @classdesc Conteneur applicatif gérant les vues `NFrame`, la navigation, l'historique et le cycle de vie.
+ *
+ * @see NObject
+ * @see NFrame
  *
  * @example <caption>Exemple 1 : Initialiser NWindow et enregistrer une frame</caption>
  * const app = new NWindow({
@@ -28,11 +45,17 @@ import { NTag } from './elements/NTag.js';
  *     win.back();
  * }
  */
-export class NWindow extends NTag {
+export class NWindow extends NObject {
 
     // =========================================================================
     // Propriétés privées
     // =========================================================================
+
+    /**
+     * Conteneur `NTag` (`div.n-window`) hébergeant les frames de la fenêtre.
+     * @type {NTag|null}
+     */
+    #container = null;
 
     /**
      * URL initiale résolue à l'ouverture de la fenêtre.
@@ -101,81 +124,65 @@ export class NWindow extends NTag {
     #globalBridges = null;
 
     /**
-     * Instance `NService` initialisée par `initService()`.
-     * @type {NService|null}
+     * Promesse résolue lorsque la configuration en arrière-plan (`#configure()`) est terminée.
+     * @type {Promise<void>|null}
      */
-    #service = null;
-
-    /**
-     * Instance `NServiceWorker` initialisée par `initServiceWorker()`.
-     * @type {NServiceWorker|null}
-     */
-    #serviceWorker = null;
+    #readyPromise = null;
 
     // =========================================================================
     // Constructeur
     // =========================================================================
 
     /**
-     * Crée une instance de `NWindow` (`div.n-window`), la monte dans le conteneur cible
-     * et attache les écouteurs de cycle de vie.
+     * Crée une instance de `NWindow`, applique `n-window` sur `document.body`,
+     * monte le conteneur (`div.n-window__container`) et attache les écouteurs de cycle de vie.
      *
      * @param {object} [options={}] - Options de configuration de la fenêtre.
-     * @param {string} [options.id] - Identifiant DOM optionnel de la fenêtre.
-     * @param {string|string[]} [options.classes] - Classes CSS additionnelles.
-     * @param {Object<string, any>} [options.attrs] - Attributs HTML additionnels.
+     * @param {string} [options.id] - Identifiant DOM optionnel du conteneur.
+     * @param {string|string[]} [options.classes] - Classes CSS additionnelles du conteneur.
+     * @param {Object<string, any>} [options.attrs] - Attributs HTML additionnels du conteneur.
      * @param {string} [options.theme] - Thème appliqué à la fenêtre (`light`, `dark`, `auto`, `system`).
      * @param {string} [options.styleName] - Style visuel appliqué à la fenêtre (`default`, `glass`).
-     * @param {Object<string, string>} [options.style] - Styles CSS inline appliqués à la balise racine.
-     * @param {object} [options.config] - Paires clé/valeur injectées dans `this.config` (ex. `{ baseUrl }`).
-     * @param {boolean} [options.withWorker=false] - Active l'appel à `initWorker(null)` lors de l'instanciation.
-     * @param {boolean} [options.withService=false] - Active l'appel à `initService(null)` lors de l'instanciation.
+     * @param {Object<string, string>} [options.style] - Styles CSS inline appliqués au conteneur.
      * @param {Array<Array|object>|Object<string, Function|Array|object>} [options.frames] - Dictionnaire `{ route: FrameClass }` ou tableau d'entrées `[routes, FrameClass, overlay?]` enregistrées au démarrage.
-     * @param {object} [options.state] - État initial transmis à `NTag` / `NObject`.
      *
      * @example <caption>Exemple 1 : Création standard</caption>
      * const win = new NWindow({ theme: 'light', styleName: 'default' });
      *
-     * @example <caption>Exemple 2 : Création avec configuration</caption>
-     * const win = new NWindow({
-     *     config: { baseUrl: 'https://app.example.com' }
-     * });
+     * @example <caption>Exemple 2 : Création avec thème sombre et frames</caption>
+     * const win = new NWindow({ theme: 'dark', styleName: 'glass' });
      */
     constructor(options = {}) {
         if (typeof document !== 'undefined' && document.body?._nwindow) {
             return document.body._nwindow;
         }
+        NConfig.configure(NJson.getObject(options, 'config', null));
 
         const opts = options && typeof options === 'object' ? options : {};
+        if (opts.theme) {
+            NWindow.setGlobalTheme(opts.theme);
+        } else {
+            NWindow.setGlobalTheme('auto');
+        }
+        if (opts.styleName) {
+            NWindow.setGlobalStyle(opts.styleName);
+        } else {
+            NWindow.setGlobalStyle("default");
+        }
 
-        super({
-            tagName: 'div',
-            id: opts.id,
-            className: 'n-window',
-            classes: opts.classes,
-            attrs: opts.attrs,
-            style: opts.style && typeof opts.style === 'object' ? opts.style : undefined,
-            theme: opts.theme,
-            styleName: opts.styleName || undefined,
-            state: opts.state
+        super(null);
+        Object.defineProperty(document.body, '_nwindow', {
+            value: this,
+            configurable: true,
+            writable: false
         });
 
-        if (opts.config && typeof opts.config === 'object') {
-            for (const [key, value] of Object.entries(opts.config)) {
-                this.config.set(key, value);
-            }
-        }
-
-        if (typeof document !== 'undefined' && document.body) {
-            Object.defineProperty(document.body, '_nwindow', {
-                value: this,
-                configurable: true,
-                writable: true
-            });
-            if (this.element) {
-                document.body.appendChild(this.element);
-            }
-        }
+        document.body.classList.add('n-window');
+        this.#container = new NTag({
+            tagName: 'div',
+            classes: ['n-window__container']
+        });
+        document.body.appendChild(this.#container.element);
 
         if (Array.isArray(opts.frames)) {
             for (const entry of opts.frames) {
@@ -214,45 +221,12 @@ export class NWindow extends NTag {
             }
         }
 
-        if (opts.withWorker === true) {
-            this.initServiceWorker(null).then(() => {
-                this.initWorker(null).then((workerIsInit) => {
-                    if (this.isDestroyed) {
-                        return;
-                    }
-                    const ok = Boolean(workerIsInit);
-                    this.initDatabase(null, ok).then(() => {
-                        if (!this.isDestroyed) {
-                            this.initLanguage(null, ok);
-                            if (opts.withService === true) {
-                                this.initService(null);
-                            }
-
-                        }
-                    });
-                });
-            });
-        } else {
-            this.initServiceWorker(null).then(() => {
-                this.initDatabase(null, false).then(() => {
-                    if (!this.isDestroyed) {
-                        this.initLanguage(null, false);
-                        if (opts.withService === true) {
-                            this.initService(null);
-                        }
-                        this.initServiceWorker(null);
-                    }
-                });
-            });
-        }
-
         this.#bindBrowserEvents();
         this.#bindPullToRefresh();
+        this.#readyPromise = this.#configure(options);
 
         queueMicrotask(() => {
-            if (this.isDestroyed) {
-                return;
-            }
+            this.init();
             if (this.getWelcomeUrl()) {
                 this.navigate(this.getWelcomeUrl());
             } else {
@@ -262,197 +236,120 @@ export class NWindow extends NTag {
     }
 
     /**
-     * Point d'extension protégé hérité de `NObject`, appelé automatiquement en micro-tâche après la construction.
-     * Déclenche la navigation initiale vers `getWelcomeUrl()` ou `openInitialLink(getHomeUrl())`.
+     * Retourne une promesse résolue lorsque la configuration asynchrone de la fenêtre est terminée.
+     *
+     * @returns {Promise<void>}
+     *
+     * @example <caption>Exemple 1 : Attendre la fin de la configuration avant un appel SQL</caption>
+     * await win.ready();
+     *
+     * @example <caption>Exemple 2 : Chaîner après ready()</caption>
+     * win.ready().then(() => console.log('Configuration prête'));
+     */
+    ready() {
+        return this.#readyPromise || Promise.resolve();
+    }
+
+    /**
+     * Point d'extension protégé appelé au lancement de l'interface.
      *
      * @protected
      * @returns {void}
      *
-     * @example <caption>Exemple 1 : Enregistrer les frames dans une sous-classe puis appeler super._init()</caption>
+     * @example <caption>Exemple 1 : Redéfinir init() dans une sous-classe</caption>
      * class AppWindow extends NWindow {
-     *     _init() {
-     *         this.registerFrame('https://app.example.com/home', HomeFrame);
-     *         super._init();
-     *     }
+     *     init() { console.log('Fenêtre prête'); }
      * }
      *
-     * @example <caption>Exemple 2 : Personnaliser le démarrage sans navigation automatique</caption>
+     * @example <caption>Exemple 2 : Appeler super.init()</caption>
      * class CustomWindow extends NWindow {
-     *     _init() {
-     *         this.registerFrame('https://app.example.com/login', LoginFrame);
-     *         this.navigate('https://app.example.com/login');
-     *     }
+     *     init() { super.init(); }
      * }
      */
-    _init() {
+    init() {
 
     }
 
     /**
-     * Point d'extension synchrone appelé après l'initialisation des workers (`initWorker`).
-     * Permet de configurer `this.lang` (`NLang`) en redéfinissant cette méthode.
+     * Initialise les services configurés en arrière-plan (service worker, worker, IndexedDB, langue, SQL, services).
      *
-     * @param {object|null} [options=null] - Options transmises à `this.lang.init(...)`.
-     * @param {boolean} [workerIsInit=false] - Indique si `initWorker` a abouti avec succès.
-     * @returns {this} L'instance courante.
+     * @param {object|null} [options=null] - Options passées au constructeur.
+     * @returns {Promise<void>}
+     * @private
      *
-     * @example <caption>Exemple 1 : Surcharger initLanguage dans une sous-classe</caption>
-     * class AppWindow extends NWindow {
-     *     initLanguage(options = null, workerIsInit = false) {
-     *         return super.initLanguage({
-     *             fallback: 'fr',
-     *             languages: { fr: { title: 'Accueil' } }
-     *         }, workerIsInit);
-     *     }
-     * }
+     * @example <caption>Exemple 1 : Configuration lancée automatiquement au démarrage</caption>
+     * await this.#configure(options);
      *
-     * @example <caption>Exemple 2 : Appeler avec des options personnalisées</caption>
-     * win.initLanguage({ language: 'en', fallback: 'fr' }, true);
+     * @example <caption>Exemple 2 : Configuration sans options</caption>
+     * await this.#configure();
      */
-    initLanguage(options = null, workerIsInit = false) {
-        if (options && typeof options === 'object') {
-            this.lang.init(options);
-        }
-        return this;
-    }
-
-    /**
-     * Point d'extension asynchrone appelé avec `null` lorsque `options.withWorker` vaut `true`.
-     * Permet de configurer `NWorkMgr` (`NWorkMgr`) en redéfinissant cette méthode.
-     *
-     * @async
-     * @param {object|null} [options=null] - Options de configuration des workers.
-     * @returns {Promise<boolean>} `true` si l'initialisation des workers a réussi.
-     *
-     * @example <caption>Exemple 1 : Surcharger initWorker dans une sous-classe</caption>
-     * class AppWindow extends NWindow {
-     *     async initWorker(options = null) {
-     *         NWorkMgr.createWorker('sql', '/workers/sql.worker.js');
-     *         return await super.initWorker(options);
-     *     }
-     * }
-     *
-     * @example <caption>Exemple 2 : Activer via le constructeur</caption>
-     * const app = new AppWindow({ withWorker: true });
-     */
-    async initWorker(options = null) {
-        return Boolean(NWorkMgr);
-    }
-
-    /**
-     * Point d'extension asynchrone appelé après l'initialisation des workers (`initWorker`).
-     * Permet d'initialiser `this.idb` (`NIndexedDB / NSql / NStorage`) en redéfinissant cette méthode.
-     *
-     * @async
-     * @param {object|null} [options=null] - Options de configuration de la base de données.
-     * @param {boolean} [workerIsInit=false] - Indique si `initWorker` a abouti avec succès.
-     * @returns {Promise<boolean>} `true` si l'initialisation de la base a réussi.
-     *
-     * @example <caption>Exemple 1 : Surcharger initDatabase dans une sous-classe</caption>
-     * class AppWindow extends NWindow {
-     *     async initDatabase(options = null, workerIsInit = false) {
-     *         await this.idb.open();
-     *         return await super.initDatabase(options, workerIsInit);
-     *     }
-     * }
-     *
-     * @example <caption>Exemple 2 : Appeler directement avec des options</caption>
-     * await win.initDatabase({ name: 'app_db' }, true);
-     */
-    async initDatabase(options = null, workerIsInit = false) {
-        return Boolean(this.idb || this.sql || this.storage);
-    }
-
-    /**
-     * Point d'extension asynchrone appelé lorsque `options.withService` vaut `true`.
-     * Instancie `NService` avec les options fournies et démarre le service si une URL est configurée.
-     *
-     * @async
-     * @param {object|null} [options=null] - Options transmises au constructeur de `NService`.
-     * @returns {Promise<boolean>} `true` si l'initialisation du service a réussi.
-     *
-     * @example <caption>Exemple 1 : Surcharger initService dans une sous-classe</caption>
-     * class AppWindow extends NWindow {
-     *     async initService(options = null) {
-     *         return await super.initService({
-     *             id: 'orders_sync',
-     *             url: 'https://app.example.com/events'
-     *         });
-     *     }
-     * }
-     *
-     * @example <caption>Exemple 2 : Activer via le constructeur</caption>
-     * const app = new AppWindow({ withService: true });
-     */
-    async initService(options = null) {
-        if (this.#service && !this.#service.isDestroyed) {
-            this.#service.destroy();
-        }
-        const opts = (options && typeof options === 'object') ? options : {};
-        this.#service = new NService(opts);
-        if (opts.url && opts.autoStart !== false) {
-            await this.#service.start();
-        }
-        return Boolean(this.#service);
-    }
-
-    /**
-     * Retourne l'instance `NService` initialisée par `initService()`, ou `null`.
-     *
-     * @returns {NService|null} Instance `NService` active ou `null`.
-     *
-     * @example <caption>Exemple 1 : Accéder au service actif</caption>
-     * const service = win.getService();
-     *
-     * @example <caption>Exemple 2 : Écouter les changements d'identifiant</caption>
-     * win.getService()?.on('change', (id) => console.log('Nouvel ID :', id));
-     */
-    getService() {
-        return this.#service;
-    }
-
-    /**
-     * Point d'extension asynchrone appelé lors de l'instanciation pour initialiser `NServiceWorker`.
-     * Instancie `NServiceWorker` lorsque `options` est un objet de configuration.
-     *
-     * @async
-     * @param {object|null} [options=null] - Options transmises au constructeur de `NServiceWorker`.
-     * @returns {Promise<boolean>} `true` si l'initialisation du service worker a réussi.
-     *
-     * @example <caption>Exemple 1 : Surcharger initServiceWorker dans une sous-classe</caption>
-     * class AppWindow extends NWindow {
-     *     async initServiceWorker(options = null) {
-     *         return await super.initServiceWorker({ entryPoint: '/index.html', cacheName: 'app-v1' });
-     *     }
-     * }
-     *
-     * @example <caption>Exemple 2 : Appeler directement avec des options</caption>
-     * await win.initServiceWorker({ entryPoint: '/app.html' });
-     */
-    async initServiceWorker(options = null) {
-        if (options && typeof options === 'object') {
-            if (this.#serviceWorker && !this.#serviceWorker.isDestroyed) {
-                this.#serviceWorker.destroy();
+    async #configure(options = null) {
+        try {
+            let opt = NJson.getObject(options, 'serviceWorker', null);
+            if (opt) {
+                NSW.configure(opt);
             }
-            this.#serviceWorker = new NServiceWorker(options);
-            return Boolean(this.#serviceWorker);
+
+            // Lancer NWorker.init() immédiatement pour que NWorker.request() mette en attente dès le démarrage
+            const workerOpt = NJson.getObject(options, 'worker', null);
+            const workerPromise = workerOpt ? NWorker.init(workerOpt) : null;
+
+            await NIDB.open();
+
+            opt = NConfig.getObject('language', null);
+            if (opt) {
+                await NLang.init(opt);
+                this.applyLanguage();
+            }
+
+            const workerIsInit = workerPromise ? await workerPromise : false;
+
+            opt = NConfig.getObject('sql', null);
+            if (opt && !workerIsInit) {
+                await NSql.init();
+            }
+
+            opt = NJson.getObject(options, 'service', null);
+            if (NEnv.isBrowser && opt) {
+                await NService.start(opt);
+            }
+        } catch (err) {
+            // La configuration en arrière-plan ne doit pas bloquer l'interface
         }
-        return true;
+
+        if (!this.isDestroyed) {
+            this.emit('ready', { target: this });
+        }
     }
 
     /**
-     * Retourne l'instance `NServiceWorker` initialisée par `initServiceWorker()`, ou `null`.
+     * Retourne le conteneur `NTag` (`div.n-window__container`) hébergeant les frames.
      *
-     * @returns {NServiceWorker|null} Instance `NServiceWorker` active ou `null`.
+     * @returns {NTag|null} Conteneur `NTag` ou `null`.
      *
-     * @example <caption>Exemple 1 : Accéder au service worker actif</caption>
-     * const sw = win.getServiceWorker();
+     * @example <caption>Exemple 1 : Accéder au conteneur NTag</caption>
+     * console.log(win.container?.hasClass('n-window__container')); // true
      *
-     * @example <caption>Exemple 2 : Vérifier l'existence d'un service worker</caption>
-     * if (win.getServiceWorker()) console.log('Service worker configuré');
+     * @example <caption>Exemple 2 : Compter les frames montées dans le conteneur</caption>
+     * console.log(win.container?.children.length);
      */
-    getServiceWorker() {
-        return this.#serviceWorker;
+    get container() {
+        return this.#container;
+    }
+
+    /**
+     * Retourne l'élément DOM du conteneur (`div.n-window__container`).
+     *
+     * @returns {HTMLElement|null} Élément DOM du conteneur ou `null`.
+     *
+     * @example <caption>Exemple 1 : Accéder au nœud DOM du conteneur</caption>
+     * console.log(win.element?.classList.contains('n-window__container')); // true
+     *
+     * @example <caption>Exemple 2 : Vérifier le montage dans document.body</caption>
+     * console.log(win.element?.parentElement === document.body); // true
+     */
+    get element() {
+        return this.#container?.element ?? null;
     }
 
     // =========================================================================
@@ -483,7 +380,7 @@ export class NWindow extends NTag {
     // =========================================================================
 
     /**
-     * Retourne l'URL de base configurée dans `this.config` (clé `'baseUrl'`), ou `window.location.origin` par défaut.
+     * Retourne l'URL de base configurée dans `NConfig` (clé `'baseUrl'`), ou `window.location.origin` par défaut.
      *
      * @returns {string} URL de base.
      *
@@ -495,7 +392,7 @@ export class NWindow extends NTag {
      */
     getBaseUrl() {
         const fallback = typeof window !== 'undefined' && window.location ? window.location.origin : '';
-        return this.config.get('baseUrl', fallback) || fallback;
+        return NConfig.get('baseUrl', fallback) || fallback;
     }
 
     /**
@@ -887,7 +784,9 @@ export class NWindow extends NTag {
 
         if (!this.#frames.includes(frame)) {
             this.#frames.push(frame);
-            this.append(frame);
+            if (this.#container && frame.element && frame.element.parentNode !== this.#container.element) {
+                this.#container.append(frame);
+            }
         }
 
         this.bringToFront(frame, params);
@@ -1120,9 +1019,13 @@ export class NWindow extends NTag {
             : (typeof document !== 'undefined' && typeof document.documentElement?.scrollTo === 'function' ? document.documentElement : null);
 
         if (target) {
-            this.requestAnimationFrame(() => {
+            if (typeof globalThis.requestAnimationFrame === 'function') {
+                globalThis.requestAnimationFrame(() => {
+                    target.scrollTo(scrollOptions);
+                });
+            } else {
                 target.scrollTo(scrollOptions);
-            });
+            }
         }
         return this;
     }
@@ -1197,6 +1100,109 @@ export class NWindow extends NTag {
         this.#currentFrame?.onBlur?.();
         this.emit('blur', { frame: this.#currentFrame });
         return this;
+    }
+
+    // =========================================================================
+    // Requêtes Worker -> Main
+    // =========================================================================
+
+    /**
+     * Réapplique la langue courante (`NLang`) à l'ensemble des composants `.n-lang` du DOM.
+     *
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Mettre à jour l'interface après changement de langue</caption>
+     * NLang.setLanguage('en');
+     * win.applyLanguage();
+     *
+     * @example <caption>Exemple 2 : Chaîner après navigation</caption>
+     * win.applyLanguage().scrollTo(0, 0);
+     */
+    applyLanguage() {
+        if (this.isDestroyed || typeof document === 'undefined') {
+            return this;
+        }
+        const nodes = document.querySelectorAll('.n-lang');
+        for (const el of nodes) {
+            if (el._ntag && typeof el._ntag.applyLanguage === 'function') {
+                el._ntag.applyLanguage();
+            }
+        }
+        return this;
+    }
+
+    /**
+     * Charge et applique la langue demandée à l'ensemble de la fenêtre.
+     *
+     * @param {string} lang - Code de langue BCP 47 (`'fr'`, `'en'`, `'fr-FR'`, etc.).
+     * @param {Object} [params={}] - Paramètres complémentaires transmis au worker.
+     * @returns {Promise<boolean>} `true` si la langue a été activée, sinon `false`.
+     *
+     * @example <caption>Exemple 1 : Changer la langue de l'application</caption>
+     * await win.setLanguage('en');
+     *
+     * @example <caption>Exemple 2 : Changer la langue avec paramètres</caption>
+     * await win.setLanguage('fr', { persist: true });
+     */
+    async setLanguage(lang, params = {}) {
+        if (this.isDestroyed || !NStr.isString(lang) || NStr.isEmpty(NStr.trim(lang))) {
+            return false;
+        }
+        const code = NStr.trim(lang);
+        const extra = NJson.isPlainObject(params) ? params : {};
+        const res = await NWorker.request('getLanguage', { ...extra, lang: code });
+        const dictionary = res?.success && NJson.isPlainObject(res.result) ? res.result : null;
+
+        if (dictionary && !NUtil.isEmpty(dictionary)) {
+            NLang.addLanguage(code, dictionary);
+        }
+
+        if (!NLang.hasLanguage(code)) {
+            return false;
+        }
+
+        NLang.setLanguage(code);
+        const activeLang = NLang.getLanguage() || code;
+        if (typeof document !== 'undefined' && document.documentElement) {
+            document.documentElement.setAttribute('lang', activeLang);
+        }
+        this.applyLanguage();
+        this.emit('language:change', { language: activeLang, target: this });
+        return true;
+    }
+
+    /**
+     * Traite une requête inverse envoyée par le Web Worker via `NWorker.requestMain()`.
+     * Gère par défaut `'invokeNative'` et `'requestApp'` via `NSys.invokeNative()`.
+     *
+     * @async
+     * @method requestMain
+     * @param {string} action - Nom de l'action demandée par le Worker.
+     * @param {Object} [params={}] - Paramètres transmis par le Worker.
+     * @param {Function|null} [onUpdate=null] - Callback de progression optionnel.
+     * @returns {Promise<any>} Résultat retourné au Worker.
+     *
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe de NWindow</caption>
+     * class AppWindow extends NWindow {
+     *     async requestMain(action, params, onUpdate) {
+     *         if (action === 'getTheme') return { theme: 'dark' };
+     *         return super.requestMain(action, params, onUpdate);
+     *     }
+     * }
+     *
+     * @example <caption>Exemple 2 : Appel direct d'une action native</caption>
+     * const res = await win.requestMain('invokeNative', { action: 'ping' });
+     */
+    async requestMain(action, params = {}, onUpdate = null) {
+        if (action === 'invokeNative' || action === 'requestApp') {
+            return NSys.invokeNative(params);
+        }
+        return {
+            success: false,
+            code: 'MAIN_ACTION_NOT_HANDLED',
+            error: 'MAIN_ACTION_NOT_HANDLED',
+            message: `Action "${action}" non gérée par NWindow.requestMain().`
+        };
     }
 
     // =========================================================================
@@ -1307,12 +1313,6 @@ export class NWindow extends NTag {
         this.#pullIndicatorTag?.destroy();
         this.#pullIndicatorTag = null;
 
-        this.#service?.destroy();
-        this.#service = null;
-
-        this.#serviceWorker?.destroy();
-        this.#serviceWorker = null;
-
         for (const frame of [...this.#frames]) {
             this.removeFrame(frame, true);
         }
@@ -1322,8 +1322,12 @@ export class NWindow extends NTag {
         this.#frameRegistry.clear();
 
         if (typeof document !== 'undefined' && document.body?._nwindow === this) {
+            document.body.classList.remove('n-window');
             delete document.body._nwindow;
         }
+
+        this.#container?.destroy();
+        this.#container = null;
 
         super.destroy();
     }
@@ -1483,7 +1487,7 @@ export class NWindow extends NTag {
                 });
                 this.#pullIndicatorTag.setText('↓');
                 this.#pullIndicatorTag.hide();
-                this.append(this.#pullIndicatorTag);
+                this.#container?.append(this.#pullIndicatorTag);
             }
             return this.#pullIndicatorTag;
         };
@@ -1605,4 +1609,222 @@ export class NWindow extends NTag {
             () => el.removeEventListener('touchcancel', onTouchCancel)
         );
     }
+
+    // =========================================================================
+    // Méthodes statiques — Thème et Style globaux (`document.documentElement`)
+    // =========================================================================
+
+    static #globalSystemThemeMql = null;
+    static #globalSystemThemeHandler = null;
+
+    /**
+     * Détecte le mode du système ou du navigateur (`'dark'` ou `'light'`).
+     * @returns {'light'|'dark'}
+     * @private
+     *
+     * @example <caption>Exemple 1 : Résoudre le thème système</caption>
+     * const mode = NWindow.#resolveSystemTheme();
+     *
+     * @example <caption>Exemple 2 : Appliquer sur documentElement</caption>
+     * document.documentElement.setAttribute('data-n-theme', NWindow.#resolveSystemTheme());
+     */
+    static #resolveSystemTheme() {
+        if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+            return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        return 'light';
+    }
+
+    /**
+     * Attache un écouteur `matchMedia('(prefers-color-scheme: dark)')` et retourne `{ mql, handler }`.
+     * @param {(mode: 'light'|'dark') => void} onChange
+     * @returns {{ mql: MediaQueryList, handler: Function }|null}
+     * @private
+     *
+     * @example <caption>Exemple 1 : S'abonner au changement de thème OS</caption>
+     * const sub = NWindow.#attachMediaThemeListener((mode) => console.log(mode));
+     *
+     * @example <caption>Exemple 2 : Mettre à jour documentElement sur changement</caption>
+     * NWindow.#attachMediaThemeListener((mode) => document.documentElement.setAttribute('data-n-theme', mode));
+     */
+    static #attachMediaThemeListener(onChange) {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+            return null;
+        }
+        const mql = window.matchMedia('(prefers-color-scheme: dark)');
+        const handler = (ev) => onChange(ev.matches ? 'dark' : 'light');
+        if (typeof mql.addEventListener === 'function') {
+            mql.addEventListener('change', handler);
+        } else if (typeof mql.addListener === 'function') {
+            mql.addListener(handler);
+        }
+        return { mql, handler };
+    }
+
+    /**
+     * Détache un écouteur `matchMedia` précédemment attaché.
+     * @param {MediaQueryList|null} mql
+     * @param {Function|null} handler
+     * @private
+     *
+     * @example <caption>Exemple 1 : Détacher un écouteur global</caption>
+     * NWindow.#detachMediaThemeListener(NWindow.#globalSystemThemeMql, NWindow.#globalSystemThemeHandler);
+     *
+     * @example <caption>Exemple 2 : Détacher un écouteur stocké</caption>
+     * NWindow.#detachMediaThemeListener(sub.mql, sub.handler);
+     */
+    static #detachMediaThemeListener(mql, handler) {
+        if (!mql || !handler) {
+            return;
+        }
+        if (typeof mql.removeEventListener === 'function') {
+            mql.removeEventListener('change', handler);
+        } else if (typeof mql.removeListener === 'function') {
+            mql.removeListener(handler);
+        }
+    }
+
+    /**
+     * Détache l'écouteur de changement de thème système s'il est actif.
+     * @private
+     *
+     * @example <caption>Exemple 1 : Arrêter l'écoute globale avant un thème fixe</caption>
+     * NWindow.#stopGlobalSystemThemeListener();
+     *
+     * @example <caption>Exemple 2 : Réinitialiser le thème global</caption>
+     * NWindow.#stopGlobalSystemThemeListener();
+     */
+    static #stopGlobalSystemThemeListener() {
+        NWindow.#detachMediaThemeListener(NWindow.#globalSystemThemeMql, NWindow.#globalSystemThemeHandler);
+        NWindow.#globalSystemThemeMql = null;
+        NWindow.#globalSystemThemeHandler = null;
+    }
+
+    /**
+     * Définit le thème global sur `document.documentElement` via `data-n-theme` (`'light'`, `'dark'`).
+     * Passer `'auto'` ou `'system'` détecte automatiquement le mode du système/navigateur et suit ses changements.
+     * Passer `null` ou `''` supprime l'attribut global.
+     *
+     * @param {'light'|'dark'|'auto'|'system'|null} theme - Thème global à appliquer.
+     * @returns {typeof NWindow} La classe `NWindow` pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Activer le mode sombre global</caption>
+     * NWindow.setGlobalTheme('dark');
+     *
+     * @example <caption>Exemple 2 : Suivre automatiquement le thème du système</caption>
+     * NWindow.setGlobalTheme('system');
+     */
+    static setGlobalTheme(theme) {
+        if (typeof document === 'undefined' || !document.documentElement) {
+            return NWindow;
+        }
+        const root = document.documentElement;
+        if (theme === null || theme === undefined || theme === '') {
+            NWindow.#stopGlobalSystemThemeListener();
+            root.removeAttribute('data-n-theme');
+            return NWindow;
+        }
+        if (typeof theme !== 'string') {
+            return NWindow;
+        }
+        const normalized = theme.trim().toLowerCase();
+        if (!normalized) {
+            NWindow.#stopGlobalSystemThemeListener();
+            root.removeAttribute('data-n-theme');
+            return NWindow;
+        }
+        if (normalized === 'auto' || normalized === 'system') {
+            NWindow.#stopGlobalSystemThemeListener();
+            root.setAttribute('data-n-theme', NWindow.#resolveSystemTheme());
+            const sub = NWindow.#attachMediaThemeListener((mode) => {
+                root.setAttribute('data-n-theme', mode);
+            });
+            if (sub) {
+                NWindow.#globalSystemThemeMql = sub.mql;
+                NWindow.#globalSystemThemeHandler = sub.handler;
+            }
+            return NWindow;
+        }
+        if (normalized === 'light' || normalized === 'dark') {
+            NWindow.#stopGlobalSystemThemeListener();
+            root.setAttribute('data-n-theme', normalized);
+        }
+        return NWindow;
+    }
+
+    /**
+     * Retourne le thème global défini sur `document.documentElement` (`'light'`, `'dark'` ou `null`).
+     *
+     * @returns {'light'|'dark'|null} Thème global actif ou `null`.
+     *
+     * @example <caption>Exemple 1 : Lire le thème global</caption>
+     * NWindow.setGlobalTheme('dark');
+     * console.log(NWindow.getGlobalTheme()); // 'dark'
+     *
+     * @example <caption>Exemple 2 : Vérifier après réinitialisation</caption>
+     * NWindow.setGlobalTheme(null);
+     * console.log(NWindow.getGlobalTheme()); // null
+     */
+    static getGlobalTheme() {
+        if (typeof document === 'undefined' || !document.documentElement) {
+            return null;
+        }
+        return document.documentElement.getAttribute('data-n-theme');
+    }
+
+    /**
+     * Définit le style visuel global sur `document.documentElement` via `data-n-style`.
+     * Passer `null` ou `''` supprime l'attribut global.
+     *
+     * @param {string|null} styleName - Nom du style visuel (`'default'`, `'solid'`, `'glass'`, etc.).
+     * @returns {typeof NWindow} La classe `NWindow` pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Appliquer le style glass à toute l'application</caption>
+     * NWindow.setGlobalStyle('glass');
+     *
+     * @example <caption>Exemple 2 : Réinitialiser le style global</caption>
+     * NWindow.setGlobalStyle(null);
+     */
+    static setGlobalStyle(styleName) {
+        if (typeof document === 'undefined' || !document.documentElement) {
+            return NWindow;
+        }
+        const root = document.documentElement;
+        if (styleName === null || styleName === undefined || styleName === '') {
+            root.removeAttribute('data-n-style');
+            return NWindow;
+        }
+        if (typeof styleName !== 'string') {
+            return NWindow;
+        }
+        const normalized = styleName.trim().toLowerCase();
+        if (!normalized) {
+            root.removeAttribute('data-n-style');
+        } else {
+            root.setAttribute('data-n-style', normalized);
+        }
+        return NWindow;
+    }
+
+    /**
+     * Retourne le style visuel global défini sur `document.documentElement` (`null` si aucun).
+     *
+     * @returns {string|null} Nom du style global actif ou `null`.
+     *
+     * @example <caption>Exemple 1 : Lire le style global</caption>
+     * NWindow.setGlobalStyle('solid');
+     * console.log(NWindow.getGlobalStyle()); // 'solid'
+     *
+     * @example <caption>Exemple 2 : Vérifier après réinitialisation</caption>
+     * NWindow.setGlobalStyle(null);
+     * console.log(NWindow.getGlobalStyle()); // null
+     */
+    static getGlobalStyle() {
+        if (typeof document === 'undefined' || !document.documentElement) {
+            return null;
+        }
+        return document.documentElement.getAttribute('data-n-style');
+    }
 }
+
+export default NWindow;

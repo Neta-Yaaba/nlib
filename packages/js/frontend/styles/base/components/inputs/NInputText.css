@@ -1,0 +1,9 @@
+/**
+ * @file NInputText.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NInputText` (`.n-inputtext`).
+ */
+
+.n-inputtext {
+    display: block;
+}

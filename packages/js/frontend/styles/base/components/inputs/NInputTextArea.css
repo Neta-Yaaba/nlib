@@ -1,0 +1,16 @@
+/**
+ * @file NInputTextArea.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NInputTextArea` (`.n-inputtextarea`).
+ */
+
+.n-inputtextarea .n-input__box {
+    align-items: flex-start;
+    padding: var(--n-space-2);
+}
+
+.n-inputtextarea .n-textarea {
+    width: 100%;
+    min-height: 5rem;
+    resize: vertical;
+}

@@ -1,0 +1,30 @@
+/**
+ * @file NDateTimePicker.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NDateTimePicker` (`.n-datetimepicker`).
+ */
+
+.n-datetimepicker__container {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-4);
+}
+
+.n-datetimepicker__panel {
+    border: none;
+    box-shadow: none;
+    padding: 0;
+}
+
+.n-datetimepicker__actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--n-space-2);
+}
+
+.n-datetimepicker__btn--define {
+    background: var(--n-primary);
+    color: var(--n-primary-contrast);
+    border-color: var(--n-primary);
+}

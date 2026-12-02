@@ -1,0 +1,17 @@
+/**
+ * @file NInputRadio.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NInputRadio` (`.n-inputradio`).
+ */
+
+.n-inputradio__container {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-2);
+}
+
+.n-inputradio__panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-1);
+}

@@ -1,0 +1,12 @@
+/**
+ * @file NInputUnit.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NInputUnit` (`.n-inputunit`).
+ */
+
+.n-inputunit__button {
+    font-size: var(--n-text-xs);
+    font-weight: var(--n-weight-medium);
+    color: var(--n-text-muted);
+    padding: var(--n-space-1) var(--n-space-2);
+}

@@ -27,6 +27,10 @@
     top: var(--n-space-6);
 }
 
+.n-toast--info {
+    border-color: var(--n-info);
+}
+
 .n-toast--success {
     border-color: var(--n-success);
 }

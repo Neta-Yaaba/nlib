@@ -1,0 +1,21 @@
+/**
+ * @file NInputChecks.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NInputChecks` (`.n-inputchecks`).
+ */
+
+.n-inputchecks__container {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-2);
+}
+
+.n-inputchecks__check-all {
+    align-self: flex-start;
+}
+
+.n-inputchecks__panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-1);
+}

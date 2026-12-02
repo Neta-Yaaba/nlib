@@ -1,8 +1,8 @@
 /**
  * @file NImage.js
- * @package @nlib/js-frontend
- * @description Composant image (`<img>`) héritant de `NTag`, avec gestion de `src`, `alt`,
- * chargement paresseux, décodage asynchrone et image de repli (`fallbackSrc`).
+ * @module @nlib/js-frontend/dom/elements/NImage
+ * @description Composant image de NLib permettant d'afficher une image, son texte alternatif et une image de repli.
+ * @see NTag
  */
 
 import { NTag } from './NTag.js';
@@ -10,7 +10,9 @@ import { NTag } from './NTag.js';
 /**
  * @class NImage
  * @extends NTag
- * @description Représente une balise `<img>` manipulable de manière fluide.
+ * @classdesc Représente un élément image avec gestion de la source, du texte alternatif traduisible et du repli sur erreur.
+ *
+ * @see NTag
  *
  * @example <caption>Exemple 1 : Instanciation rapide avec URL</caption>
  * const logo = new NImage('/assets/logo.png').setAlt('Logo NLib').mount('#header');
@@ -26,6 +28,10 @@ import { NTag } from './NTag.js';
  */
 export class NImage extends NTag {
 
+    // =========================================================================
+    // Propriétés privées
+    // =========================================================================
+
     /**
      * URL de l'image de repli utilisée en cas d'erreur de chargement.
      * @type {string|null}
@@ -39,6 +45,10 @@ export class NImage extends NTag {
      * @private
      */
     #fallbackApplied = false;
+
+    // =========================================================================
+    // Constructeur
+    // =========================================================================
 
     /**
      * Crée une nouvelle instance `NImage`.
@@ -94,6 +104,10 @@ export class NImage extends NTag {
             this.setSrc(opts.src);
         }
     }
+
+    // =========================================================================
+    // Getters & Setters
+    // =========================================================================
 
     /**
      * Retourne l'attribut `src` de l'image.
@@ -180,6 +194,10 @@ export class NImage extends NTag {
         this.setAlt(value);
     }
 
+    // =========================================================================
+    // Méthodes publiques
+    // =========================================================================
+
     /**
      * Redirige `setText()` vers `setAlt()` pour les balises `<img>`.
      *
@@ -190,11 +208,62 @@ export class NImage extends NTag {
      * img.setText('Logo NLib');
      * console.log(img.alt); // 'Logo NLib'
      *
-     * @example <caption>Exemple 2 : Utiliser dans applyLanguage()</caption>
-     * img.setText(img.lang.get('brand.logoAlt'));
+     * @example <caption>Exemple 2 : Remplacer un texte traduit par un texte fixe</caption>
+     * img.setTextId('brand.logoAlt');
+     * img.setText('Logo fixe');
      */
     setText(text) {
         return this.setAlt(text);
+    }
+
+    /**
+     * Redirige `setTextId()` vers `setAltTextId()` pour traduire l'attribut `alt` de l'image.
+     *
+     * @param {string|string[]|null} textId - Clé de traduction `NLang` ou `null` pour dissocier.
+     * @param {Object<string, any>|null} [params=null] - Paramètres dynamiques transmis à `NLang.get()`.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Traduire alt via setTextId()</caption>
+     * img.setTextId('brand.logoAlt');
+     *
+     * @example <caption>Exemple 2 : Traduire avec paramètres puis dissocier</caption>
+     * img.setTextId('users.avatarAlt', { name: 'Madi' });
+     * img.setTextId(null);
+     */
+    setTextId(textId, params = null) {
+        return this.setAltTextId(textId, params);
+    }
+
+    /**
+     * Retourne la clé de traduction associée à l'attribut `alt` (`getAltTextId()`), ou `null`.
+     *
+     * @returns {string|string[]|null}
+     *
+     * @example <caption>Exemple 1 : Lire la clé de traduction</caption>
+     * img.setTextId('brand.logoAlt');
+     * console.log(img.getTextId()); // 'brand.logoAlt'
+     *
+     * @example <caption>Exemple 2 : Image sans clé de traduction</caption>
+     * console.log(new NImage().getTextId()); // null
+     */
+    getTextId() {
+        return this.getAltTextId();
+    }
+
+    /**
+     * Retourne une copie des paramètres de traduction associés à l'attribut `alt`, ou `null`.
+     *
+     * @returns {Object<string, any>|null}
+     *
+     * @example <caption>Exemple 1 : Lire les paramètres de traduction</caption>
+     * img.setTextId('users.avatarAlt', { name: 'Madi' });
+     * console.log(img.getTextParams()); // { name: 'Madi' }
+     *
+     * @example <caption>Exemple 2 : Image sans paramètres</caption>
+     * console.log(new NImage().getTextParams()); // null
+     */
+    getTextParams() {
+        return this.getAttrTextParams('alt');
     }
 
     /**
@@ -385,9 +454,19 @@ export class NImage extends NTag {
         super.destroy();
     }
 
+    // =========================================================================
+    // Méthodes privées (Helpers internes)
+    // =========================================================================
+
     /**
      * Gestionnaire interne appliquant `fallbackSrc` une seule fois sur erreur de chargement.
      * @private
+     *
+     * @example <caption>Exemple 1 : Déclenchement automatique sur erreur</caption>
+     * img.setFallbackSrc('/fallback.png');
+     *
+     * @example <caption>Exemple 2 : Réinitialisation après changement de source</caption>
+     * img.setSrc('/autre-image.png');
      */
     #handleErrorFallback = () => {
         if (!this.isDestroyed && this.#fallbackSrc && !this.#fallbackApplied && this.src !== this.#fallbackSrc) {

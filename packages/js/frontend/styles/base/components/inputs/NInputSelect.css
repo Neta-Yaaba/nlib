@@ -1,0 +1,13 @@
+/**
+ * @file NInputSelect.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NInputSelect` (`.n-inputselect`).
+ */
+
+.n-inputselect__arrow {
+    transition: transform var(--n-duration-fast) var(--n-ease-default);
+}
+
+.n-inputselect__arrow--active {
+    transform: rotate(180deg);
+}

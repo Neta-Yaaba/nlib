@@ -1,7 +1,8 @@
 /**
  * @file NAudio.js
- * @package @nlib/js-frontend
- * @description Composant audio (`<audio>`) héritant de `NMedia`.
+ * @module @nlib/js-frontend/dom/elements/NAudio
+ * @description Composant audio de NLib héritant de `NMedia`.
+ * @see NMedia
  */
 
 import { NMedia } from './NMedia.js';
@@ -9,7 +10,9 @@ import { NMedia } from './NMedia.js';
 /**
  * @class NAudio
  * @extends NMedia
- * @description Représente une balise `<audio>` manipulable de manière fluide.
+ * @classdesc Représente un élément `<audio>` manipulable de manière fluide.
+ *
+ * @see NMedia
  *
  * @example <caption>Exemple 1 : Lecteur audio avec contrôles</caption>
  * const player = new NAudio({
@@ -26,6 +29,10 @@ import { NMedia } from './NMedia.js';
  * });
  */
 export class NAudio extends NMedia {
+
+    // =========================================================================
+    // Constructeur
+    // =========================================================================
 
     /**
      * Crée une nouvelle instance `NAudio`.

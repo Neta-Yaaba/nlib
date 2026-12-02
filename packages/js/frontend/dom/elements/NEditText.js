@@ -1,9 +1,18 @@
+/**
+ * @file NEditText.js
+ * @module @nlib/js-frontend/dom/elements/NEditText
+ * @description Composant de saisie textuelle de NLib basé sur `<input>`.
+ * @see NTag
+ */
+
 import { NTag } from './NTag.js';
 
 /**
  * @class NEditText
  * @extends NTag
- * @description Élément natif `<input>` de saisie textuelle (`text`, `email`, `password`, `search`, `tel`, `url`, `.n-edittext`) héritant de `NTag`.
+ * @classdesc Champ de saisie textuelle (`text`, `email`, `password`, `search`, `tel`, `url`) avec validation HTML5.
+ *
+ * @see NTag
  *
  * @example <caption>Exemple 1 : Champ texte standard</caption>
  * const username = new NEditText({ name: 'username', placeholder: 'Nom d\'utilisateur' });
@@ -13,12 +22,20 @@ import { NTag } from './NTag.js';
  */
 export class NEditText extends NTag {
 
+    // =========================================================================
+    // Constantes statiques privées
+    // =========================================================================
+
     /**
      * Types HTML textuels pris en charge.
      * @type {Set<string>}
      * @private
      */
     static #TYPES = new Set(['text', 'email', 'password', 'search', 'tel', 'url']);
+
+    // =========================================================================
+    // Constructeur
+    // =========================================================================
 
     /**
      * Crée une nouvelle instance `NEditText`.
@@ -64,77 +81,125 @@ export class NEditText extends NTag {
         if (opts.required !== undefined) this.setRequired(Boolean(opts.required));
     }
 
+    // =========================================================================
+    // Getters & Setters
+    // =========================================================================
+
     /**
-     * Type HTML du champ textuel (`text`, `email`, `password`, `search`, `tel`, `url`).
-     * @type {string}
+     * Retourne le type HTML du champ textuel (`text`, `email`, `password`, `search`, `tel`, `url`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le type</caption>
      * console.log(tb.type);
      *
-     * @example <caption>Exemple 2 : Basculer un mot de passe en texte</caption>
-     * tb.type = 'text';
+     * @example <caption>Exemple 2 : Type par défaut</caption>
+     * console.log(new NEditText().type); // 'text'
      */
     get type() {
         return this.element?.type || this.getAttr('type') || 'text';
     }
 
+    /**
+     * Définit le type HTML du champ textuel.
+     * @param {string} value - Type de saisie.
+     *
+     * @example <caption>Exemple 1 : Basculer en texte</caption>
+     * tb.type = 'text';
+     *
+     * @example <caption>Exemple 2 : Basculer en mot de passe</caption>
+     * tb.type = 'password';
+     */
     set type(value) {
         this.setType(value);
     }
 
     /**
-     * Nom du champ (`name`).
-     * @type {string}
+     * Retourne le nom du champ (`name`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le nom</caption>
      * console.log(tb.name);
      *
-     * @example <caption>Exemple 2 : Modifier le nom</caption>
-     * tb.name = 'email';
+     * @example <caption>Exemple 2 : Champ sans nom</caption>
+     * console.log(new NEditText().name); // ''
      */
     get name() {
         return this.element?.name ?? '';
     }
 
+    /**
+     * Définit le nom du champ (`name`).
+     * @param {string|null} value - Nom du champ.
+     *
+     * @example <caption>Exemple 1 : Modifier le nom</caption>
+     * tb.name = 'email';
+     *
+     * @example <caption>Exemple 2 : Supprimer le nom</caption>
+     * tb.name = null;
+     */
     set name(value) {
         this.setName(value);
     }
 
     /**
-     * Valeur courante (`value`).
-     * @type {string}
+     * Retourne la valeur courante (`value`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire la valeur</caption>
      * console.log(tb.value);
      *
-     * @example <caption>Exemple 2 : Modifier la valeur</caption>
-     * tb.value = 'Alice';
+     * @example <caption>Exemple 2 : Champ vide</caption>
+     * console.log(new NEditText().value); // ''
      */
     get value() {
         return this.getValue();
     }
 
+    /**
+     * Définit la valeur courante (`value`).
+     * @param {*} val - Valeur à assigner.
+     *
+     * @example <caption>Exemple 1 : Modifier la valeur</caption>
+     * tb.value = 'Alice';
+     *
+     * @example <caption>Exemple 2 : Vider le champ</caption>
+     * tb.value = '';
+     */
     set value(val) {
         this.setValue(val);
     }
 
     /**
-     * Texte indicatif (`placeholder`).
-     * @type {string}
+     * Retourne le texte indicatif (`placeholder`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le placeholder</caption>
      * console.log(tb.placeholder);
      *
-     * @example <caption>Exemple 2 : Modifier le placeholder</caption>
-     * tb.placeholder = 'Entrez votre nom';
+     * @example <caption>Exemple 2 : Champ sans placeholder</caption>
+     * console.log(new NEditText().placeholder); // ''
      */
     get placeholder() {
         return this.element?.placeholder ?? '';
     }
 
+    /**
+     * Définit le texte indicatif (`placeholder`).
+     * @param {string|null} value - Texte indicatif.
+     *
+     * @example <caption>Exemple 1 : Modifier le placeholder</caption>
+     * tb.placeholder = 'Entrez votre nom';
+     *
+     * @example <caption>Exemple 2 : Supprimer le placeholder</caption>
+     * tb.placeholder = null;
+     */
     set placeholder(value) {
         this.setPlaceholder(value);
     }
+
+    // =========================================================================
+    // Méthodes publiques — Configuration et valeur
+    // =========================================================================
 
     /**
      * Définit le type de saisie textuelle (`text`, `email`, `password`, `search`, `tel`, `url`).
@@ -206,6 +271,22 @@ export class NEditText extends NTag {
      */
     getValue() {
         return this.element ? this.element.value : '';
+    }
+
+    /**
+     * Redirige `setText()` vers `setValue()` pour la balise `<input>`.
+     *
+     * @param {*} text - Valeur textuelle à assigner.
+     * @returns {this} L'instance courante.
+     *
+     * @example <caption>Exemple 1 : Définir la valeur via setText()</caption>
+     * tb.setText('Jean');
+     *
+     * @example <caption>Exemple 2 : Vider via setText()</caption>
+     * tb.setText('');
+     */
+    setText(text) {
+        return this.setValue(text);
     }
 
     /**
@@ -304,6 +385,10 @@ export class NEditText extends NTag {
         }
         return this.setAttr('autocomplete', String(value));
     }
+
+    // =========================================================================
+    // Méthodes publiques — État et validation
+    // =========================================================================
 
     /**
      * Active ou désactive le champ.

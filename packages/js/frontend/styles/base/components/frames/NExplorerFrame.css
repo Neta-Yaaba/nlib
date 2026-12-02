@@ -1,0 +1,84 @@
+/**
+ * @file NExplorerFrame.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour `NExplorerFrame` (`.n-explorerframe`).
+ */
+
+.n-explorerframe__wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-3);
+    padding: var(--n-space-3);
+}
+
+.n-explorerframe__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--n-space-3);
+}
+
+.n-explorerframe__title-group {
+    display: flex;
+    align-items: center;
+    gap: var(--n-space-2);
+}
+
+.n-explorerframe__title {
+    margin: 0;
+    font-size: var(--n-text-xl);
+    font-weight: var(--n-weight-semibold);
+    color: var(--n-text);
+}
+
+.n-explorerframe__count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 var(--n-space-2);
+    border-radius: var(--n-radius-full);
+    background: var(--n-surface-muted);
+    color: var(--n-text-muted);
+    font-size: var(--n-text-xs);
+    font-weight: var(--n-weight-medium);
+}
+
+.n-explorerframe__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--n-space-2);
+}
+
+.n-explorerframe__search {
+    min-width: 12rem;
+}
+
+.n-explorerframe__views {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--n-space-1);
+}
+
+.n-explorerframe__view-btn--active {
+    background: var(--n-primary-soft);
+    color: var(--n-primary);
+}
+
+.n-explorerframe__sort-popup,
+.n-explorerframe__filter-popup {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-1);
+    padding: var(--n-space-1);
+    background: var(--n-surface);
+    border: var(--n-border);
+    border-radius: var(--n-radius-md);
+    box-shadow: var(--n-shadow-md);
+}
+
+.n-explorerframe__popup-item {
+    justify-content: flex-start;
+    width: 100%;
+}

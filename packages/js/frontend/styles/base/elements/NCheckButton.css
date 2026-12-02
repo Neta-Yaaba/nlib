@@ -1,0 +1,25 @@
+/**
+ * @file NCheckButton.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour `NCheckButton` (`.n-checkbutton`).
+ */
+
+.n-checkbutton {
+    gap: var(--n-space-2);
+}
+
+.n-checkbutton__checkbox {
+    flex-shrink: 0;
+}
+
+.n-checkbutton--checkbox-left,
+.n-checkbutton--checkbox-right {
+    flex-direction: row;
+}
+
+.n-checkbutton--checkbox-top,
+.n-checkbutton--checkbox-bottom {
+    flex-direction: column;
+    padding-top: var(--n-space-2);
+    padding-bottom: var(--n-space-2);
+}

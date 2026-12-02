@@ -33,5 +33,28 @@ describe('NFile (filesystem/NFile.js)', () => {
 
         const dataUrl = await NFile.toDataUrl('Hello', 'text/plain');
         assert.ok(dataUrl.startsWith('data:text/plain;base64,'));
+
+        const invalidStat = await NFile.stat('');
+        assert.equal(invalidStat.ok, false);
+        assert.equal(invalidStat.code, 'ERR_FILE_INVALID_PATH');
+        assert.equal(await NFile.exists(''), false);
+
+        if (NFile.driver === 'fs') {
+            await NFile.writeJson('test_nfile/cfg.json', { theme: 'dark' });
+            const cfg = await NFile.readJson('test_nfile/cfg.json');
+            assert.deepEqual(cfg, { theme: 'dark' });
+
+            await NFile.append('test_nfile/log.txt', 'ligne1');
+            await NFile.append('test_nfile/log.txt', 'ligne2', { separator: '\n' });
+            assert.equal(await NFile.readText('test_nfile/log.txt'), 'ligne1\nligne2');
+
+            const copyRes = await NFile.copy('test_nfile/log.txt', 'test_nfile/log_copy.txt');
+            assert.equal(copyRes.ok, true);
+            const renRes = await NFile.rename('test_nfile/log_copy.txt', 'log_ren.txt');
+            assert.equal(renRes.ok, true);
+            await NFile.delete('test_nfile/cfg.json');
+            await NFile.delete('test_nfile/log.txt');
+            await NFile.delete('test_nfile/log_ren.txt');
+        }
     });
 });

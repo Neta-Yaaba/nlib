@@ -1,0 +1,122 @@
+/**
+ * @file NColorPanel.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NColorPanel` (`.n-colorpanel`).
+ */
+
+.n-colorpanel {
+    display: inline-block;
+    background: var(--n-surface);
+    border: var(--n-border);
+    border-radius: var(--n-radius-lg);
+    padding: var(--n-space-3);
+    box-shadow: var(--n-surface-shadow);
+    user-select: none;
+}
+
+.n-colorpanel__root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-3);
+}
+
+.n-colorpanel__presets {
+    display: flex;
+    align-items: center;
+    gap: var(--n-space-2);
+}
+
+.n-colorpanel__preset {
+    width: 1.5rem;
+    height: 1.5rem;
+    min-width: 1.5rem;
+    padding: 0;
+    border-radius: var(--n-radius-full);
+    border: var(--n-border);
+    cursor: pointer;
+}
+
+.n-colorpanel__picker-row {
+    display: flex;
+    align-items: stretch;
+    gap: var(--n-space-3);
+}
+
+.n-colorpanel__satval-area {
+    position: relative;
+    width: 13rem;
+    height: 10rem;
+    border-radius: var(--n-radius-md);
+    overflow: hidden;
+    cursor: crosshair;
+    touch-action: none;
+}
+
+.n-colorpanel__satval-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.n-colorpanel__satval-white {
+    background: linear-gradient(to right, #ffffff, rgba(255, 255, 255, 0));
+}
+
+.n-colorpanel__satval-black {
+    background: linear-gradient(to top, #000000, rgba(0, 0, 0, 0));
+}
+
+.n-colorpanel__hue-slider {
+    position: relative;
+    width: 1.125rem;
+    height: 10rem;
+    border-radius: var(--n-radius-full);
+    background: linear-gradient(
+        to bottom,
+        #ff0000 0%,
+        #ffff00 17%,
+        #00ff00 33%,
+        #00ffff 50%,
+        #0000ff 67%,
+        #ff00ff 83%,
+        #ff0000 100%
+    );
+    cursor: ns-resize;
+    touch-action: none;
+}
+
+.n-colorpanel__pointer {
+    position: absolute;
+    width: 0.875rem;
+    height: 0.875rem;
+    border-radius: var(--n-radius-full);
+    border: 2px solid #ffffff;
+    box-shadow: var(--n-shadow-sm);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+.n-colorpanel__bottom-row {
+    display: flex;
+    align-items: center;
+    gap: var(--n-space-2);
+}
+
+.n-colorpanel__preview {
+    width: 2rem;
+    height: 2rem;
+    flex-shrink: 0;
+    border-radius: var(--n-radius-full);
+    border: var(--n-border);
+}
+
+.n-colorpanel__hex-wrapper {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.n-colorpanel__hex-input {
+    width: 100%;
+    font-family: monospace;
+    text-transform: lowercase;
+}

@@ -29,6 +29,14 @@ describe('NCheckBox (dom/elements/NCheckBox.js)', () => {
         assert.equal(cb.isChecked(), false);
         assert.equal(cb.isIndeterminate(), false);
 
+        cb.setText('opt-in');
+        assert.equal(cb.getValue(), 'opt-in');
+
+        cb.setDisabled(true);
+        assert.equal(cb.isDisabled(), true);
+        cb.setDisabled(false);
+        assert.equal(cb.isDisabled(), false);
+
         cb.destroy();
     });
 });

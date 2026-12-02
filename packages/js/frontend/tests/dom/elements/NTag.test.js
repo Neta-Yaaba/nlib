@@ -1,6 +1,6 @@
 import { describe, it, assert } from '../../index.js';
 import { NTag } from '../../../index.js';
-import { NObject } from '../../../../backend/index.js';
+import { NObject, NLang } from '../../../../backend/index.js';
 
 describe('NTag (dom/elements/NTag.js)', () => {
     it('hérite de NObject et crée la balise avec options, attributs, classes et styles', () => {
@@ -11,8 +11,7 @@ describe('NTag (dom/elements/NTag.js)', () => {
             attrs: { role: 'region', 'aria-label': 'Hero' },
             data: { userId: 7 },
             style: { color: 'red', padding: '12px' },
-            text: 'Bienvenue',
-            state: { visible: true }
+            text: 'Bienvenue'
         });
 
         assert.equal(tag instanceof NObject, true);
@@ -24,7 +23,6 @@ describe('NTag (dom/elements/NTag.js)', () => {
         assert.equal(tag.getData('userId'), '7');
         assert.equal(tag.getStyle('color'), 'red');
         assert.equal(tag.text, 'Bienvenue');
-        assert.equal(tag.getState('visible'), true);
 
         const existingEl = document.createElement('span');
         const createdTag = new NTag({ element: existingEl, tagName: 123 });
@@ -284,8 +282,7 @@ describe('NTag (dom/elements/NTag.js)', () => {
     });
 
     it('appelle applyLanguage() à la création (sous-classe et option) et lors de la réapplication', async () => {
-        const lang = new NTag('div').lang;
-        await lang.init({
+        await NLang.init({
             language: 'fr',
             fallback: 'en',
             languages: {
@@ -296,7 +293,7 @@ describe('NTag (dom/elements/NTag.js)', () => {
 
         class GreetingTag extends NTag {
             applyLanguage() {
-                return this.setText(this.lang.get('greeting'));
+                return this.setText(NLang.get('greeting'));
             }
         }
 
@@ -305,24 +302,78 @@ describe('NTag (dom/elements/NTag.js)', () => {
         sub.applyLanguage();
         assert.equal(sub.text, 'Bonjour');
 
-        const optTag = new NTag({
-            tagName: 'span',
-            applyLanguage: (tag) => tag.setText(tag.lang.get('greeting'))
-        });
-        assert.equal(optTag.text, '');
-        optTag.applyLanguage();
-        assert.equal(optTag.text, 'Bonjour');
-
-        await lang.setLanguage('en');
-        sub.setLanguage('en');
-        optTag.setLanguage('en');
-        assert.equal(sub.getState('language'), 'en');
-        assert.equal(optTag.getState('language'), 'en');
+        NLang.setLanguage('en');
+        sub.applyLanguage();
         assert.equal(sub.text, 'Hello');
-        assert.equal(optTag.text, 'Hello');
 
         sub.destroy();
-        optTag.destroy();
+
+        await NLang.init({
+            language: 'fr',
+            languages: {
+                fr: { welcome: 'Bonjour {name}' },
+                en: { welcome: 'Hello {name}' }
+            }
+        });
+        const langTag = new NTag('p').setTextId('welcome', { name: 'Madi' });
+        assert.equal(langTag.getTextId(), 'welcome');
+        assert.deepEqual(langTag.getTextParams(), { name: 'Madi' });
+        assert.equal(langTag.hasClass('n-lang'), true);
+        assert.equal(langTag.text, 'Bonjour Madi');
+
+        NLang.setLanguage('en');
+        langTag.applyLanguage();
+        assert.equal(langTag.text, 'Hello Madi');
+
+        langTag.setTextId(null);
+        assert.equal(langTag.getTextId(), null);
+        assert.equal(langTag.getTextParams(), null);
+        assert.equal(langTag.hasClass('n-lang'), false);
+
+        // Un appel direct à setText() réinitialise #textId, #textParams et retire 'n-lang'
+        langTag.setTextId('welcome', { name: 'Madi' });
+        assert.equal(langTag.hasClass('n-lang'), true);
+        langTag.setText('Texte fixe');
+        assert.equal(langTag.getTextId(), null);
+        assert.equal(langTag.getTextParams(), null);
+        assert.equal(langTag.hasClass('n-lang'), false);
+
+        // Attributs traduisibles via setAttrTextId()
+        langTag.setAttrTextId('title', 'welcome', { name: 'Madi' });
+        assert.equal(langTag.getAttrTextId('title'), 'welcome');
+        assert.deepEqual(langTag.getAttrTextParams('title'), { name: 'Madi' });
+        assert.equal(langTag.hasClass('n-lang'), true);
+        assert.equal(langTag.getAttr('title'), 'Hello Madi');
+
+        NLang.setLanguage('fr');
+        langTag.applyLanguage();
+        assert.equal(langTag.getAttr('title'), 'Bonjour Madi');
+
+        langTag.setAttr('title', 'Titre fixe');
+        assert.equal(langTag.getAttrTextId('title'), null);
+        assert.equal(langTag.getAttrTextParams('title'), null);
+        assert.equal(langTag.hasClass('n-lang'), false);
+
+        // Raccourcis alt / title / placeholder
+        langTag.setAltTextId('welcome', { name: 'Alt' })
+               .setTitleTextId('welcome', { name: 'Title' })
+               .setPlaceholderTextId('welcome', { name: 'Placeholder' });
+        assert.equal(langTag.getAltTextId(), 'welcome');
+        assert.equal(langTag.getTitleTextId(), 'welcome');
+        assert.equal(langTag.getPlaceholderTextId(), 'welcome');
+        assert.equal(langTag.getAttr('alt'), 'Bonjour Alt');
+        assert.equal(langTag.getAttr('title'), 'Bonjour Title');
+        assert.equal(langTag.getAttr('placeholder'), 'Bonjour Placeholder');
+
+        langTag.setAlt('Alt fixe').setTitle('Title fixe').setPlaceholder('Placeholder fixe');
+        assert.equal(langTag.getAlt(), 'Alt fixe');
+        assert.equal(langTag.getTitle(), 'Title fixe');
+        assert.equal(langTag.getPlaceholder(), 'Placeholder fixe');
+        assert.equal(langTag.getAltTextId(), null);
+        assert.equal(langTag.getTitleTextId(), null);
+        assert.equal(langTag.getPlaceholderTextId(), null);
+        assert.equal(langTag.hasClass('n-lang'), false);
+        langTag.destroy();
     });
 
     it('vérifie isVisible(), isVisibleInScreen() et l\'événement visibility', () => {
@@ -379,17 +430,6 @@ describe('NTag (dom/elements/NTag.js)', () => {
         card.setTheme(null).setStyleName(null);
         assert.equal(card.getTheme(), null);
         assert.equal(card.getStyleName(), null);
-
-        NTag.setGlobalTheme('dark').setGlobalStyle('outline');
-        assert.equal(NTag.getGlobalTheme(), 'dark');
-        assert.equal(NTag.getGlobalStyle(), 'outline');
-
-        NTag.setGlobalTheme('system');
-        assert.equal(['light', 'dark'].includes(NTag.getGlobalTheme()), true);
-
-        NTag.setGlobalTheme(null).setGlobalStyle(null);
-        assert.equal(NTag.getGlobalTheme(), null);
-        assert.equal(NTag.getGlobalStyle(), null);
 
         card.destroy();
     });

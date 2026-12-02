@@ -1,0 +1,25 @@
+/**
+ * @file NRadioButton.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour `NRadioButton` (`.n-radiobutton`).
+ */
+
+.n-radiobutton {
+    gap: var(--n-space-2);
+}
+
+.n-radiobutton__radio {
+    flex-shrink: 0;
+}
+
+.n-radiobutton--radio-left,
+.n-radiobutton--radio-right {
+    flex-direction: row;
+}
+
+.n-radiobutton--radio-top,
+.n-radiobutton--radio-bottom {
+    flex-direction: column;
+    padding-top: var(--n-space-2);
+    padding-bottom: var(--n-space-2);
+}

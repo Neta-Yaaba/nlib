@@ -24,6 +24,14 @@ describe('NSelect (dom/elements/NSelect.js)', () => {
         sel.setValue('ci');
         assert.equal(sel.getValue(), 'ci');
 
+        sel.setText('fr');
+        assert.equal(sel.getValue(), 'fr');
+
+        sel.setDisabled(true);
+        assert.equal(sel.isDisabled(), true);
+        sel.setDisabled(false);
+        assert.equal(sel.isDisabled(), false);
+
         sel.removeOption('ci');
         sel.clear();
         assert.deepEqual(sel.getSelectedValues(), []);

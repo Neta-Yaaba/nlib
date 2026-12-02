@@ -1,9 +1,8 @@
 /**
  * @file NToast.js
- * @package @nlib/js-frontend
- * @description Composant de notification toast temporaire (`NToast`) héritant de `NTag`.
- * Fournit une API statique (`NToast.show`, `NToast.hide`) avec gestion automatique
- * d'une instance partagée, variantes de statut et minuterie d'auto-fermeture.
+ * @module @nlib/js-frontend/dom/components/panels/NToast
+ * @description Composant de notification toast temporaire de NLib.
+ * @see NTag
  */
 
 import { NTag } from '../../elements/NTag.js';
@@ -31,6 +30,12 @@ export class NToast extends NTag {
      * @type {NToast|null}
      */
     static #instance = null;
+
+    /**
+     * Variantes visuelles autorisées pour `NToast`.
+     * @type {Set<string>}
+     */
+    static #VALID_TYPES = new Set(['info', 'success', 'warning', 'error']);
 
     // =========================================================================
     // Propriétés privées
@@ -154,30 +159,38 @@ export class NToast extends NTag {
      * toast.showMessage('Session expirée', { type: 'error', duration: 0 });
      */
     showMessage(message, options = {}) {
-        const type = options.type || 'info';
-        const duration = options.duration !== undefined ? options.duration : 3000;
-        const position = options.position === 'top' ? 'top' : 'bottom';
+        if (this.isDestroyed) {
+            return this;
+        }
+        const opts = options && typeof options === 'object' ? options : {};
+        const type = NToast.#VALID_TYPES.has(opts.type) ? opts.type : 'info';
+        const duration = opts.duration !== undefined ? Number(opts.duration) : 3000;
+        const position = opts.position === 'top' ? 'top' : 'bottom';
 
         if (this.#timer !== null) {
             clearTimeout(this.#timer);
             this.#timer = null;
         }
 
-        this.removeClass(
-            'n-toast--info',
-            'n-toast--success',
-            'n-toast--warning',
-            'n-toast--error',
-            'n-toast--top',
-            'n-toast--bottom'
-        )
+        this.setAttr('role', type === 'error' ? 'alert' : 'status')
+            .setAttr('aria-live', type === 'error' ? 'assertive' : 'polite')
+            .removeClass(
+                'n-toast--info',
+                'n-toast--success',
+                'n-toast--warning',
+                'n-toast--error',
+                'n-toast--top',
+                'n-toast--bottom'
+            )
             .addClass(`n-toast--${type}`, `n-toast--${position}`)
             .setText(message ? String(message) : '')
             .show();
 
-        if (duration > 0) {
+        if (Number.isFinite(duration) && duration > 0) {
             this.#timer = setTimeout(() => {
-                this.hideMessage();
+                if (!this.isDestroyed) {
+                    this.hideMessage();
+                }
             }, duration);
         }
 
@@ -196,6 +209,9 @@ export class NToast extends NTag {
      * toast.hideMessage().removeClass('custom-highlight');
      */
     hideMessage() {
+        if (this.isDestroyed) {
+            return this;
+        }
         if (this.#timer !== null) {
             clearTimeout(this.#timer);
             this.#timer = null;
@@ -228,3 +244,5 @@ export class NToast extends NTag {
         super.destroy();
     }
 }
+
+export default NToast;

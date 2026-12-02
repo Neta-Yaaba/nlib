@@ -1,0 +1,41 @@
+/**
+ * @file NAlert.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NAlert` (`.n-alert`).
+ */
+
+.n-alert__message {
+    font-size: var(--n-text-sm);
+    line-height: var(--n-leading-normal);
+    color: var(--n-text);
+    margin-bottom: var(--n-space-4);
+}
+
+.n-alert__actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--n-space-2);
+}
+
+.n-alert__btn--yes {
+    background: var(--n-primary);
+    color: var(--n-primary-contrast);
+    border-color: var(--n-primary);
+}
+
+.n-alert--info .n-dialog__header {
+    border-bottom-color: var(--n-info);
+}
+
+.n-alert--warning .n-dialog__header {
+    border-bottom-color: var(--n-warning);
+}
+
+.n-alert--error .n-dialog__header {
+    border-bottom-color: var(--n-danger);
+}
+
+.n-alert--success .n-dialog__header {
+    border-bottom-color: var(--n-success);
+}

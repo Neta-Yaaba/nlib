@@ -29,12 +29,12 @@ export interface NTagOptions extends NObjectOptions {
     theme?: NThemeName | null;
     styleName?: NStyleName | string | null;
     text?: string | number;
+    textId?: string | string[] | null;
+    textParams?: Record<string, any> | null;
     html?: string;
     children?: Array<NTag | Node | string>;
     events?: Record<string, (ev: any) => void>;
     longClickDelay?: number;
-    language?: string;
-    applyLanguage?: (tag: NTag) => void;
 }
 
 /**
@@ -76,8 +76,25 @@ export class NTag extends NObject {
     removeStyle(...props: string[]): this;
 
     setText(text: string | number | null | undefined, destroyChildren?: boolean | { destroy?: boolean }): this;
+    setTextId(textId: string | string[] | null, params?: Record<string, any> | null): this;
+    getTextId(): string | string[] | null;
+    getTextParams(): Record<string, any> | null;
+    setAttrTextId(name: string, textId: string | string[] | null, params?: Record<string, any> | null): this;
+    getAttrTextId(name: string): string | string[] | null;
+    getAttrTextParams(name: string): Record<string, any> | null;
+    setAlt(alt: string | null): this;
+    getAlt(): string | null;
+    setTitle(title: string | null): this;
+    getTitle(): string | null;
+    setPlaceholder(placeholder: string | null): this;
+    getPlaceholder(): string | null;
+    setAltTextId(textId: string | string[] | null, params?: Record<string, any> | null): this;
+    getAltTextId(): string | string[] | null;
+    setTitleTextId(textId: string | string[] | null, params?: Record<string, any> | null): this;
+    getTitleTextId(): string | string[] | null;
+    setPlaceholderTextId(textId: string | string[] | null, params?: Record<string, any> | null): this;
+    getPlaceholderTextId(): string | string[] | null;
     setHtml(html: string | null | undefined, destroyChildren?: boolean | { destroy?: boolean }): this;
-    setLanguage(language: string | null): this;
     applyLanguage(): this;
     setTheme(theme: NThemeName | null): this;
     getTheme(): 'light' | 'dark' | null;
@@ -119,11 +136,6 @@ export class NTag extends NObject {
     off(event: string, callback?: (data: any) => any): this;
     clearEvents(): this;
     destroy(): void;
-
-    static setGlobalTheme(theme: NThemeName | null): typeof NTag;
-    static getGlobalTheme(): 'light' | 'dark' | null;
-    static setGlobalStyle(styleName: NStyleName | string | null): typeof NTag;
-    static getGlobalStyle(): string | null;
 }
 
 export interface NImageOptions extends NTagOptions {
@@ -148,6 +160,9 @@ export class NImage extends NTag {
     text: string;
 
     setText(text: string | number | null | undefined): this;
+    setTextId(textId: string | string[] | null, params?: Record<string, any> | null): this;
+    getTextId(): string | string[] | null;
+    getTextParams(): Record<string, any> | null;
     setSrc(src: string | null | undefined): this;
     setAlt(alt: string | null | undefined): this;
     setFallbackSrc(src: string | null | undefined): this;
@@ -271,6 +286,14 @@ export class NButton extends NTag {
 
     setText(text: string | number | null | undefined): this;
     getText(): string;
+    setTextId(textId: string | string[] | null, params?: Record<string, any> | null): this;
+    getTextId(): string | string[] | null;
+    getTextParams(): Record<string, any> | null;
+    setAlt(alt: string | null): this;
+    getAlt(): string | null;
+    setAltTextId(textId: string | string[] | null, params?: Record<string, any> | null): this;
+    getAltTextId(): string | string[] | null;
+    applyLanguage(): this;
     setIcon(icon: NButtonIconConfig | null | undefined): this;
     setIconPosition(position: NButtonPosition): this;
     setDisabled(disabled?: boolean): this;
@@ -278,6 +301,71 @@ export class NButton extends NTag {
     setLoading(loading?: boolean): this;
     isLoading(): boolean;
     setType(type: NButtonType): this;
+    destroy(): void;
+}
+
+export interface NCheckButtonOptions extends NButtonOptions {
+    name?: string;
+    value?: string | number;
+    checked?: boolean;
+    indeterminate?: boolean;
+    checkboxPosition?: NButtonPosition;
+    checkboxAttrs?: Record<string, any>;
+}
+
+/**
+ * Bouton à case à cocher (`NCheckButton`) héritant de `NButton` (`dom/elements/NCheckButton.js`).
+ */
+export class NCheckButton extends NButton {
+    constructor(options?: NCheckButtonOptions | string);
+
+    readonly checkbox: NCheckBox | null;
+    checkboxPosition: NButtonPosition;
+    checked: boolean;
+    indeterminate: boolean;
+    name: string;
+    value: string;
+
+    setCheckboxPosition(position: NButtonPosition): this;
+    getCheckboxPosition(): NButtonPosition;
+    setChecked(checked?: boolean): this;
+    isChecked(): boolean;
+    toggleChecked(): this;
+    setIndeterminate(indeterminate?: boolean): this;
+    isIndeterminate(): boolean;
+    setName(name: string | null | undefined): this;
+    setValue(value: any): this;
+    getValue(): string;
+    destroy(): void;
+}
+
+export interface NRadioButtonOptions extends NButtonOptions {
+    name?: string;
+    value?: string | number;
+    checked?: boolean;
+    radioPosition?: NButtonPosition;
+    radioAttrs?: Record<string, any>;
+}
+
+/**
+ * Bouton radio (`NRadioButton`) héritant de `NButton` (`dom/elements/NRadioButton.js`).
+ */
+export class NRadioButton extends NButton {
+    constructor(options?: NRadioButtonOptions | string);
+
+    readonly radio: NRadioBox | null;
+    radioPosition: NButtonPosition;
+    checked: boolean;
+    name: string;
+    value: string;
+
+    setRadioPosition(position: NButtonPosition): this;
+    getRadioPosition(): NButtonPosition;
+    setChecked(checked?: boolean): this;
+    isChecked(): boolean;
+    setName(name: string | null | undefined): this;
+    setValue(value: any): this;
+    getValue(): string;
     destroy(): void;
 }
 
@@ -300,6 +388,7 @@ export class NCheckBox extends NTag {
     setName(name: string | null | undefined): this;
     setValue(value: any): this;
     getValue(): string;
+    setText(text: any): this;
     setChecked(checked?: boolean): this;
     isChecked(): boolean;
     toggleChecked(): this;
@@ -333,6 +422,7 @@ export class NRadioBox extends NTag {
     setName(name: string | null | undefined): this;
     setValue(value: any): this;
     getValue(): string;
+    setText(text: any): this;
     setChecked(checked?: boolean): this;
     isChecked(): boolean;
     setDisabled(disabled?: boolean): this;
@@ -372,6 +462,7 @@ export class NTextarea extends NTag {
     setName(name: string | null | undefined): this;
     setValue(value: any): this;
     getValue(): string;
+    setText(text: any): this;
     setPlaceholder(placeholder: string | null | undefined): this;
     setRows(rows: number | null | undefined): this;
     setCols(cols: number | null | undefined): this;
@@ -418,6 +509,7 @@ export class NEditText extends NTag {
     setName(name: string | null | undefined): this;
     setValue(value: any): this;
     getValue(): string;
+    setText(text: any): this;
     setPlaceholder(placeholder: string | null | undefined): this;
     setMinLength(length: number | null | undefined): this;
     setMaxLength(length: number | null | undefined): this;
@@ -462,6 +554,7 @@ export class NEditNumber extends NTag {
     setName(name: string | null | undefined): this;
     setValue(value: any): this;
     getValue(): string;
+    setText(text: any): this;
     getValueAsNumber(): number | null;
     setPlaceholder(placeholder: string | null | undefined): this;
     setMin(min: number | string | null | undefined): this;
@@ -484,6 +577,7 @@ export class NEditNumber extends NTag {
 
 export interface NEditTagOptions extends NTagOptions {
     editable?: boolean | 'true' | 'false' | 'plaintext-only';
+    disabled?: boolean;
     value?: string;
     placeholder?: string;
     spellcheck?: boolean;
@@ -493,13 +587,20 @@ export interface NEditTagOptions extends NTagOptions {
 export class NEditTag extends NTag {
     constructor(options?: NEditTagOptions | string);
     editable: string;
+    disabled: boolean;
     value: string;
     placeholder: string;
     setEditable(mode?: boolean | 'true' | 'false' | 'plaintext-only'): this;
     isEditable(): boolean;
+    setDisabled(disabled?: boolean): this;
+    isDisabled(): boolean;
     setValue(value: any): this;
     getValue(): string;
+    setText(text: any): this;
     setPlaceholder(placeholder: string | null | undefined): this;
+    getPlaceholder(): string | null;
+    setPlaceholderTextId(textId: string | string[] | null, params?: Record<string, any> | null): this;
+    getPlaceholderTextId(): string | string[] | null;
     setSpellcheck(enabled?: boolean): this;
     selectAll(): this;
     clear(): this;
@@ -521,6 +622,7 @@ export class NFilePicker extends NTag {
     setAccept(accept: string | null | undefined): this;
     setMultiple(multiple?: boolean): this;
     getFiles(): File[];
+    setText(text: any): this;
     setDisabled(disabled?: boolean): this;
     isDisabled(): boolean;
     setRequired(required?: boolean): this;
@@ -557,6 +659,7 @@ export class NSelect extends NTag {
     setName(name: string | null | undefined): this;
     setValue(value: any): this;
     getValue(): string;
+    setText(text: any): this;
     setMultiple(multiple?: boolean): this;
     setSize(size: number | null | undefined): this;
     addOption(value: string, label?: string, opts?: { disabled?: boolean; selected?: boolean }): this;
@@ -588,6 +691,7 @@ export interface NItemOptions extends NTagOptions {
 
 export class NItem extends NTag {
     constructor(options?: NItemOptions | string);
+    protected init(): void;
     itemId: string | number | null;
     primaryKey: string;
     setItemId(id: string | number | null): this;
@@ -596,12 +700,16 @@ export class NItem extends NTag {
     getPrimaryKey(): string;
     setAutoUpdate(autoUpdate?: boolean): this;
     isAutoUpdate(): boolean;
-    setData(dataOrKey: Record<string, any> | string | null, value?: any): this;
-    getData(key?: string): any;
+    setData(dataOrKey: Record<string, any> | null): this;
+    setData(dataOrKey: string, value: any): this;
+    getData(): Record<string, any> | null;
+    getData(key: string): string | null | undefined;
     updateData(partial: Record<string, any>): this;
+    fetchData?(params?: Record<string, any> | any[] | null): Promise<Record<string, any> | null> | Record<string, any> | null;
     requestData(params?: Record<string, any> | any[] | null): Promise<Record<string, any> | null>;
     matchesData(data: Record<string, any>): boolean;
     displayData(data?: Record<string, any> | null): this;
+    onSyncCheck?(eventId: string | number, payload?: any): void;
     applyLanguage(): this;
     setLoading(loading?: boolean): this;
     isLoading(): boolean;
@@ -616,8 +724,95 @@ export class NItem extends NTag {
     destroy(): void;
 }
 
+export interface NOptionOptions extends NItemOptions {
+    defaultImage?: string | null;
+}
+
+export declare class NOption extends NItem {
+    constructor(options?: NOptionOptions | string);
+
+    getImageTag(): NImage | null;
+    getContentTag(): NTag | null;
+    getTitleTag(): NTag | null;
+    getTextTag(): NTag | null;
+    displayData(data?: Record<string, any> | null): this;
+    getItemValue(): string;
+    getItemTitle(): string;
+    getItemText(): string;
+    destroy(): void;
+}
+
+export interface NCheckOptionOptions extends NOptionOptions {
+    checked?: boolean;
+    checkName?: string;
+    checkValue?: string;
+}
+
+export declare class NCheckOption extends NOption {
+    constructor(options?: NCheckOptionOptions | string);
+
+    getControlTag(): NTag | null;
+    getCheckTag(): NCheckBox | null;
+    setChecked(isChecked?: boolean): this;
+    isChecked(): boolean;
+    toggleChecked(): this;
+    clickItemHandler(event: Event): void;
+    onItemCheck(isChecked: boolean): this;
+    setDisabled(disabled?: boolean): this;
+    destroy(): void;
+}
+
+export interface NRadioOptionOptions extends NOptionOptions {
+    checked?: boolean;
+    radioName?: string;
+    radioValue?: string;
+}
+
+export declare class NRadioOption extends NOption {
+    constructor(options?: NRadioOptionOptions | string);
+
+    getControlTag(): NTag | null;
+    getRadioTag(): NRadioBox | null;
+    setChecked(isChecked?: boolean): this;
+    isChecked(): boolean;
+    clickItemHandler(event: Event): void;
+    onItemRadio(isChecked: boolean): this;
+    setDisabled(disabled?: boolean): this;
+    destroy(): void;
+}
+
+export interface NFileOptionIcons {
+    menu?: string | { type?: 'image' | 'emoji'; value: string; alt?: string; attrs?: Record<string, any> };
+    moveTop?: string | { type?: 'image' | 'emoji'; value: string; alt?: string; attrs?: Record<string, any> };
+    moveBottom?: string | { type?: 'image' | 'emoji'; value: string; alt?: string; attrs?: Record<string, any> };
+    delete?: string | { type?: 'image' | 'emoji'; value: string; alt?: string; attrs?: Record<string, any> };
+}
+
+export interface NFileOptionOptions extends NOptionOptions {
+    icons?: NFileOptionIcons;
+    autoMountPopup?: boolean;
+}
+
+export declare class NFileOption extends NOption {
+    constructor(options?: NFileOptionOptions | string);
+
+    getActionsTag(): NTag | null;
+    getOptionButtonTag(): NButton | null;
+    getPopupTag(): NPopup | null;
+    getMoveToTopButtonTag(): NButton | null;
+    getMoveToBottomButtonTag(): NButton | null;
+    getDeleteButtonTag(): NButton | null;
+    moveToTop(): this;
+    moveToBottom(): this;
+    deleteItem(): this;
+    setDisabled(disabled?: boolean): this;
+    destroy(): void;
+}
+
 export interface NFrameOptions extends NTagOptions {
     title?: string;
+    titleTextId?: string | string[] | null;
+    titleTextParams?: Record<string, any> | null;
     url?: string;
     backUrl?: string;
     overlay?: boolean;
@@ -646,9 +841,13 @@ export class NFrame extends NTag {
 
     constructor(options?: NFrameOptions | string);
 
-    protected _init(): void;
+    protected init(): void;
     setTitle(title: string): this;
     getTitle(): string;
+    setTitleTextId(textId: string | string[] | null, params?: Record<string, any> | null): this;
+    getTitleTextId(): string | string[] | null;
+    getTitleTextParams(): Record<string, any> | null;
+    applyLanguage(): this;
     setUrl(url: string): this;
     getUrl(): string;
     matchesUrl(url: string): boolean;
@@ -673,10 +872,1032 @@ export class NFrame extends NTag {
     onPause(): this;
     onFocus(): this;
     onBlur(): this;
+    requestMain(action: string, params?: Record<string, any>, onUpdate?: ((data: any) => void) | null): Promise<any>;
     destroy(): void;
 
     static canActivate(params?: Record<string, any>): NFrameGuardResult | boolean;
     static create<T extends NFrame = NFrame>(params?: NFrameOptions): T | null;
+}
+
+export interface NDialogOptions extends NFrameOptions {
+    sizeMax?: boolean;
+    modal?: boolean;
+    header?: boolean;
+    headerTitle?: string;
+    headerBackButton?: boolean;
+    footer?: boolean;
+    footerTitle?: string;
+    footerBackButton?: boolean;
+}
+
+export declare class NDialog extends NFrame {
+    static overlay: boolean;
+
+    constructor(options?: NDialogOptions | string);
+
+    getPanelTag(): NTag | null;
+    getBodyTag(): NTag | null;
+    setSizeMaxMode(enabled?: boolean): this;
+    isSizeMaxMode(): boolean;
+    setModal(isModal?: boolean): this;
+    isModal(): boolean;
+    enableHeader(enabled?: boolean): this;
+    getHeaderTag(): NTag | null;
+    enableHeaderBackButton(enabled?: boolean): this;
+    getHeaderBackButtonTag(): NButton | null;
+    onHeaderBackButton(event?: Event): this;
+    enableHeaderTitle(enabled?: boolean): this;
+    getHeaderTitleTag(): NTag | null;
+    setHeaderTitle(text: string): this;
+    enableFooter(enabled?: boolean): this;
+    getFooterTag(): NTag | null;
+    enableFooterBackButton(enabled?: boolean): this;
+    getFooterBackButtonTag(): NButton | null;
+    onFooterBackButton(event?: Event): this;
+    enableFooterTitle(enabled?: boolean): this;
+    getFooterTitleTag(): NTag | null;
+    setFooterTitle(text: string): this;
+    destroy(): void;
+}
+
+export type NAlertType = 'info' | 'warning' | 'error' | 'success';
+
+export interface NAlertOptions extends NDialogOptions {
+    alertType?: NAlertType;
+    message?: string;
+    yes?: string;
+    yesHandler?: (event?: Event) => void;
+    no?: string;
+    noHandler?: (event?: Event) => void;
+    isBack?: boolean;
+    backHandler?: (event?: Event) => void;
+    isModal?: boolean;
+    alertOptions?: NAlertOptions;
+}
+
+export declare class NAlert extends NDialog {
+    static overlay: boolean;
+    static readonly TYPES: {
+        readonly INFO: 'info';
+        readonly WARNING: 'warning';
+        readonly ERROR: 'error';
+        readonly SUCCESS: 'success';
+    };
+    static readonly DEFAULT_ROUTE: string;
+
+    constructor(options?: NAlertOptions | string);
+
+    getMessageTag(): NTag | null;
+    getYesButtonTag(): NButton | null;
+    getNoButtonTag(): NButton | null;
+    setAlertType(type?: NAlertType): this;
+    getAlertType(): NAlertType;
+    configureAlert(alertOptions?: NAlertOptions): this;
+    onActivate(params?: Record<string, any>): this;
+    destroy(): void;
+
+    static canActivate(params?: Record<string, any>): { status: 'allow' };
+    static create(params?: NAlertOptions): NAlert;
+    static alert(ctx: any, options?: NAlertOptions): any;
+    static info(ctx: any, options?: NAlertOptions): any;
+    static warning(ctx: any, options?: NAlertOptions): any;
+    static error(ctx: any, options?: NAlertOptions): any;
+    static success(ctx: any, options?: NAlertOptions): any;
+    static hide(ctx: any): void;
+}
+
+export interface NSignatureDialogOptions extends NDialogOptions {
+    responseFunction?: ((signatureData: string | null) => void) | null;
+    padOptions?: NSignaturePadOptions;
+    value?: string | null;
+    mode?: NSignaturePadMode;
+    color?: string;
+    font?: string;
+}
+
+export declare class NSignatureDialog extends NDialog {
+    static overlay: boolean;
+    static readonly DEFAULT_ROUTE: string;
+
+    constructor(options?: NSignatureDialogOptions | string);
+
+    getSignaturePadTag(): NSignaturePad | null;
+    setResponseFunction(fn: ((signatureData: string | null) => void) | null): this;
+    getResponseFunction(): ((signatureData: string | null) => void) | null;
+    onActivate(params?: Record<string, any>): this;
+    applyLanguage(): this;
+    destroy(): void;
+
+    static canActivate(params?: Record<string, any>): { status: 'allow' };
+    static create(params?: NSignatureDialogOptions): NSignatureDialog;
+}
+
+export type NDateTimePickerType = NDateTimePanelType | 'datetime-local';
+
+export interface NDateTimePickerOptions extends NDialogOptions {
+    type?: NDateTimePickerType;
+    value?: Date | string | null;
+    responseFunction?: ((value: string | null) => void) | null;
+    labels?: { define?: string; cancel?: string };
+    postData?: { type?: NDateTimePickerType; value?: Date | string | null };
+}
+
+export declare class NDateTimePicker extends NDialog {
+    static overlay: boolean;
+    static readonly DEFAULT_ROUTE: string;
+
+    constructor(options?: NDateTimePickerOptions | string);
+
+    getPanelTag(): NDateTimePanel | null;
+    getDefineButtonTag(): NButton | null;
+    getCancelButtonTag(): NButton | null;
+    setPickerType(type?: NDateTimePickerType): this;
+    setResponseFunction(fn: ((value: string | null) => void) | null): this;
+    parseAndSetValue(value?: Date | string | null): this;
+    getValue(): string | null;
+    onDefineClick(event?: Event): this;
+    onCancelClick(event?: Event): this;
+    onActivate(params?: Record<string, any>): this;
+    destroy(): void;
+
+    static canActivate(params?: Record<string, any>): { status: 'allow' };
+    static create(params?: NDateTimePickerOptions): NDateTimePicker;
+    static chooser(ctx: any, params?: Record<string, any>): any;
+    static hide(ctx: any): void;
+}
+
+export interface NImageEditorDialogOptions extends NDialogOptions {
+    responseFunction?: ((result: NImageEditorConfirmData) => void) | null;
+    editorOptions?: NImageEditorOptions;
+    src?: string | null;
+    mimeType?: string;
+    quality?: number;
+    imageWidth?: number;
+    imageHeight?: number;
+}
+
+export declare class NImageEditorDialog extends NDialog {
+    static overlay: boolean;
+    static readonly DEFAULT_ROUTE: string;
+
+    constructor(options?: NImageEditorDialogOptions | string);
+
+    getImageEditorTag(): NImageEditor | null;
+    setResponseFunction(fn: ((result: NImageEditorConfirmData) => void) | null): this;
+    getResponseFunction(): ((result: NImageEditorConfirmData) => void) | null;
+    onActivate(params?: Record<string, any>): this;
+    applyLanguage(): this;
+    destroy(): void;
+
+    static canActivate(params?: Record<string, any>): { status: 'allow' };
+    static create(params?: NImageEditorDialogOptions): NImageEditorDialog;
+}
+
+export type NInputState = 'normal' | 'focus' | 'error' | 'ok';
+
+export interface NInputOptions extends NTagOptions {
+    label?: string;
+    textDisplay?: string;
+    required?: boolean | string;
+    infos?: string;
+    icon?: string;
+    input?: boolean;
+    inputTagName?: 'input' | 'textarea' | 'div' | 'span';
+    inputType?: string;
+    placeholder?: string;
+    hint?: string;
+    value?: any;
+    disabled?: boolean;
+    readonly?: boolean;
+    clearable?: boolean;
+    deleteButton?: boolean;
+    example?: string;
+    error?: string;
+    validationRegex?: RegExp | null;
+    autoValidate?: boolean;
+    datalist?: NDataList | any[] | boolean;
+}
+
+export interface NInputValidationResult {
+    isValid: boolean;
+    code: string;
+    message: string;
+}
+
+export declare class NInput extends NTag {
+    static readonly STATE: {
+        readonly NORMAL: 'normal';
+        readonly FOCUS: 'focus';
+        readonly ERROR: 'error';
+        readonly OK: 'ok';
+    };
+
+    constructor(options?: NInputOptions | string);
+
+    setState(state: NInputState): this;
+    getState(): NInputState;
+    getContainerTag(): NTag | null;
+    enableStyleContainer(enabled?: boolean): this;
+    getStyleContainerTag(): NTag | null;
+    enableHeader(enabled?: boolean): this;
+    getHeaderTag(): NTag | null;
+    enableFooterContent(enabled?: boolean): this;
+    getFooterContentTag(): NTag | null;
+    enableTextDisplay(enabled?: boolean): this;
+    getTextDisplayTag(): NTag | null;
+    setTextDisplay(text: string): this;
+    getTextDisplay(): string | null;
+    enableRequired(enabled?: boolean): this;
+    getRequiredTag(): NTag | null;
+    setRequired(text: string): this;
+    getRequired(): string | null;
+    isRequired(): boolean;
+    enableInfos(enabled?: boolean): this;
+    getInfosTag(): NButton | null;
+    setInfos(text: string): this;
+    getInfos(): string | null;
+    enableIcon(enabled?: boolean): this;
+    onIconClick(): this;
+    getIconTag(): NImage | null;
+    setIcon(src: string): this;
+    getIcon(): string | null;
+    enableInput(enabled?: boolean, tagName?: 'input' | 'textarea' | 'div' | 'span'): this;
+    getInputTag(): NEditText | NTextarea | NEditTag | null;
+    setInputValue(value: any): this;
+    getInputValue(): string;
+    setInputType(type: string): this;
+    getInputType(): string;
+    setPlaceholder(placeholder: string): this;
+    getPlaceholder(): string;
+    setHint(text: string): this;
+    getHint(): string;
+    setTextDisplayAndHint(text: string): this;
+    setEditable(isEditable?: boolean): this;
+    isEditable(): boolean;
+    setEnabled(isEnabled?: boolean): this;
+    isEnabled(): boolean;
+    setDisabled(disabled?: boolean): this;
+    isDisabled(): boolean;
+    requestFocus(): this;
+    addInputButton(options?: NButtonOptions | string, index?: number): NButton;
+    setValue(value: any): this;
+    getValue(): any;
+    getStringValue(): string;
+    getTextValue(): string;
+    getNumberValue(): number;
+    onInputValueChange(value: any): this;
+    onValueChange(value: any): this;
+    setValidationRegex(regex: RegExp | null): this;
+    getValidationRegex(): RegExp | null;
+    enableAutoValidate(enabled?: boolean): this;
+    isAutoValidate(): boolean;
+    validate(): NInputValidationResult;
+    isValid(): boolean;
+    onValidate(result: NInputValidationResult): this;
+    onReturn(event?: Event): this;
+    onFocus(event?: Event): this;
+    onBlur(event?: Event): this;
+    enableDeleteButton(enabled?: boolean): this;
+    getDeleteButtonTag(): NButton | null;
+    onDeleteButtonClick(event?: Event): this;
+    enableExample(enabled?: boolean): this;
+    getExampleTag(): NTag | null;
+    setExample(text: string): this;
+    getExample(): string | null;
+    enableError(enabled?: boolean): this;
+    getErrorTag(): NTag | null;
+    setError(text: string): this;
+    getError(): string | null;
+    enableInputDatalist(enabled?: boolean, datalist?: NDataList | null): this;
+    getInputDataListTag(): NDataList | null;
+    setInputDataList(datalist: any[]): this;
+    requestInputDataList(params?: Record<string, any> | null): Promise<any[]>;
+    addInputDataListItem(value: string, title?: string, image?: string, text?: string): this;
+    getInputDataList(): any[] | null;
+    onItemSelect(item: NItem): this;
+    onInputAutoSearchResult(items: any[]): this;
+    reset(): this;
+    destroy(): void;
+}
+
+export interface NInputTextOptions extends NInputOptions {
+    minLength?: number | null;
+    maxLength?: number | null;
+    minValue?: number | null;
+    maxValue?: number | null;
+}
+
+export declare class NInputText extends NInput {
+    constructor(options?: NInputTextOptions | string);
+
+    onInputValueChange(value: any): this;
+    onValueChange(value: any): this;
+    onItemSelect(item: NItem): this;
+    setMaxLength(max: number | null): this;
+    getMaxLength(): number | null;
+    setMinLength(min: number | null): this;
+    getMinLength(): number | null;
+    setMaxValue(max: number | null): this;
+    getMaxValue(): number | null;
+    setMinValue(min: number | null): this;
+    getMinValue(): number | null;
+    validate(): NInputValidationResult;
+}
+
+export interface NInputNumberOptions extends NInputTextOptions {
+    step?: number;
+    min?: number | null;
+    max?: number | null;
+    moreButton?: boolean;
+    lessButton?: boolean;
+}
+
+export declare class NInputNumber extends NInputText {
+    constructor(options?: NInputNumberOptions | string);
+
+    enableMoreButton(enabled?: boolean, index?: number): this;
+    getMoreButtonTag(): NButton | null;
+    onMoreButtonClick(event?: Event): this;
+    enableLessButton(enabled?: boolean, index?: number): this;
+    getLessButtonTag(): NButton | null;
+    onLessButtonClick(event?: Event): this;
+    setStep(step?: number): this;
+    getStep(): number;
+    setMax(max: number | null): this;
+    getMax(): number | null;
+    setMin(min: number | null): this;
+    getMin(): number | null;
+    destroy(): void;
+}
+
+export interface NInputSelectOptionItem {
+    value: string;
+    title?: string;
+    image?: string;
+    text?: string;
+}
+
+export interface NInputSelectOptions extends NInputOptions {
+    editable?: boolean;
+    options?: Array<string | NInputSelectOptionItem>;
+}
+
+export declare class NInputSelect extends NInput {
+    constructor(options?: NInputSelectOptions | string);
+
+    getArrowButtonTag(): NButton | null;
+    onArrowButtonClick(event?: Event): this;
+    onIconClick(): this;
+    addOption(value: string, title?: string, image?: string, text?: string): this;
+    setValue(value: any): this;
+    validate(): NInputValidationResult;
+    onInputAutoSearchResult(items: any[]): this;
+    onItemSelect(item: NItem): this;
+    onDeleteButtonClick(event?: Event): this;
+    setDisabled(disabled?: boolean): this;
+    destroy(): void;
+}
+
+export interface NInputUnitOptions extends NInputTextOptions {
+    unit?: string;
+    unitDataList?: NDataList | any[] | boolean;
+}
+
+export declare class NInputUnit extends NInputText {
+    constructor(options?: NInputUnitOptions | string);
+
+    getUnitButtonTag(): NButton | null;
+    getUnit(): string;
+    setUnit(unit?: string): this;
+    onUnitButtonClick(event?: Event): this;
+    enableUnitDatalist(enabled?: boolean, datalist?: NDataList | null): this;
+    getUnitDataListTag(): NDataList | null;
+    setUnitDataList(datalist: any[]): this;
+    requestUnitDataList(params?: Record<string, any> | null): Promise<any[]>;
+    getUnitDataList(): any[] | null;
+    onUnitItemSelect(item: NItem): this;
+    onItemSelect(item: NItem): this;
+    setDisabled(disabled?: boolean): this;
+    destroy(): void;
+}
+
+export interface NInputSearchOptions extends NInputTextOptions {
+    searchIcon?: string;
+}
+
+export declare class NInputSearch extends NInputText {
+    constructor(options?: NInputSearchOptions | string);
+
+    getSearchButtonTag(): NButton | null;
+    onSearchButtonClick(event?: Event): this;
+    onSearch(value: string): this;
+    onDeleteButtonClick(event?: Event): this;
+    onReturn(event?: Event): this;
+    setDisabled(disabled?: boolean): this;
+    destroy(): void;
+}
+
+export interface NInputPasswordOptions extends NInputTextOptions {
+    securityIndicator?: boolean;
+    strengthDelay?: number;
+}
+
+export declare class NInputPassword extends NInputText {
+    constructor(options?: NInputPasswordOptions | string);
+
+    getEyeButtonTag(): NButton | null;
+    onEyeButtonClick(event?: Event): this;
+    enableSecurityIndicator(enabled?: boolean): this;
+    updateSecurityIndicator(immediate?: boolean): this;
+    calculatePasswordStrength(): number;
+    onValueChange(value: any): this;
+    reset(): this;
+    setDisabled(disabled?: boolean): this;
+    destroy(): void;
+}
+
+export interface NInputChecksOptions extends NInputOptions {
+    dataList?: any[];
+    checkAll?: boolean;
+    maxHeight?: number | null;
+    minLength?: number | null;
+    maxLength?: number | null;
+}
+
+export declare class NInputChecks extends NInput {
+    constructor(options?: NInputChecksOptions | string);
+
+    getChecksContainerTag(): NTag | null;
+    setScrollContainer(maxHeight?: number | null): this;
+    getCheckDataListTag(): NRequestPanel | null;
+    setChecksDataList(data: any[]): this;
+    enableCheckAllButton(enabled?: boolean): this;
+    getCheckAllButtonTag(): NCheckButton | null;
+    onCheckAll(isChecked: boolean): this;
+    updateValue(): this;
+    onItemCheck(itemAction?: NCheckOption | null): this;
+    toCheckWithData(data: string | any[] | null): this;
+    setValue(value: any[] | string | Record<string, any> | null): this;
+    onInputValueChange(value: string): this;
+    setMaxLength(max: number | null): this;
+    getMaxLength(): number | null;
+    setMinLength(min: number | null): this;
+    getMinLength(): number | null;
+    validate(): NInputValidationResult;
+    destroy(): void;
+}
+
+export interface NInputFileData {
+    file?: File | Blob | string | null;
+    url?: string;
+    name?: string;
+    size?: number;
+    mimeType?: string;
+}
+
+export interface NInputFilesOptions extends NInputOptions {
+    typeFiles?: string;
+    minFile?: number;
+    maxFile?: number;
+    captureMode?: boolean | string;
+    filesContainer?: boolean;
+    chooserButton?: boolean;
+}
+
+export declare class NInputFiles extends NInput {
+    constructor(options?: NInputFilesOptions | string);
+
+    enableFilesContainer(enabled?: boolean): this;
+    getFilesContainerTag(): NTag | null;
+    addItemFile(file: NInputFileData): NFileOption | null;
+    setMaxFile(maxFile: number): this;
+    getMaxFile(): number;
+    setMinFile(minFile: number): this;
+    getMinFile(): number;
+    setTypeFiles(typeFiles?: string): this;
+    getTypeFiles(): string;
+    setCaptureMode(captureMode?: boolean | string): this;
+    getCaptureMode(): boolean | string;
+    enableChooserButton(enabled?: boolean): this;
+    getChooserButtonTag(): NButton | null;
+    onChooserButtonClick(event?: Event): this;
+    showChooser(): this;
+    toCapture(): this;
+    toChooserFiles(): this;
+    loadFiles(files: any[], index?: number): this;
+    getListUrl(): string[];
+    getFile(index?: number): NInputFileData | null;
+    onResponseLoadFile(data: NInputFileData): boolean;
+    onErrorLoadFile(data: any): boolean;
+    setValue(value: any[] | string | null): this;
+    validate(): NInputValidationResult;
+    formatFileSize(bytes: number): string;
+    setDisabled(disabled?: boolean): this;
+    destroy(): void;
+}
+
+export interface NInputAmountFormatOptions {
+    decimalPlaces?: number;
+    thousandSeparator?: string;
+    decimalSeparator?: string;
+    allowNegative?: boolean;
+    maxValue?: number | null;
+    minValue?: number | null;
+    prefix?: string;
+    suffix?: string;
+}
+
+export interface NInputAmountOptions extends NInputUnitOptions {
+    decimalPlaces?: number;
+    thousandSeparator?: string;
+    decimalSeparator?: string;
+    allowNegative?: boolean;
+    prefix?: string;
+    suffix?: string;
+}
+
+export declare class NInputAmount extends NInputUnit {
+    constructor(options?: NInputAmountOptions | string);
+
+    setInputValue(value: any): this;
+    getValue(): any;
+    formatMoneyInput(input: HTMLInputElement, options?: NInputAmountFormatOptions): this;
+    destroy(): void;
+}
+
+export interface NInputDateTimeOptions extends NInputTextOptions {
+    inputType?: 'datetime-local' | 'date' | 'time' | string;
+    calendarIcon?: string;
+}
+
+export declare class NInputDateTime extends NInputText {
+    constructor(options?: NInputDateTimeOptions | string);
+
+    setInputType(type?: 'datetime-local' | 'date' | 'time' | string): this;
+    getCalendarButtonTag(): NButton | null;
+    onCalendarButtonClick(event?: Event): NDateTimePicker | any;
+    setDisabled(disabled?: boolean): this;
+    destroy(): void;
+}
+
+export interface NInputRadioOptions {
+    tagName?: string;
+    label?: string;
+    name?: string;
+    value?: string | number | null;
+    required?: boolean;
+    disabled?: boolean;
+    readonly?: boolean;
+    scrollContainer?: NTag | HTMLElement | null;
+    radios?: Array<{ id?: string | number; value?: string | number; label?: string; text?: string; checked?: boolean; selected?: boolean; disabled?: boolean }>;
+    [key: string]: any;
+}
+
+export declare class NInputRadio extends NInput {
+    constructor(options?: string | NInputRadioOptions);
+    setScrollContainer(container?: NTag | HTMLElement | null): this;
+    getRadiosContainerTag(): NTag | null;
+    getRadioDataListTag(): NRequestPanel | null;
+    setRadiosDataList(items?: Array<any>): this;
+    onItemRadio(itemData?: any): NRadioOption;
+    setValue(value: any): this;
+    destroy(): void;
+}
+
+export interface NInputSelectDateTimeLabels {
+    year?: string;
+    month?: string;
+    day?: string;
+    hour?: string;
+    minute?: string;
+    second?: string;
+    months?: string[];
+}
+
+export interface NInputSelectDateTimeOptions {
+    tagName?: string;
+    label?: string;
+    name?: string;
+    inputType?: 'datetime' | 'datetime-local' | 'date' | 'time' | string;
+    minYear?: number;
+    maxYear?: number;
+    labels?: NInputSelectDateTimeLabels;
+    value?: string | null;
+    required?: boolean;
+    disabled?: boolean;
+    readonly?: boolean;
+    [key: string]: any;
+}
+
+export declare class NInputSelectDateTime extends NInput {
+    static readonly DEFAULT_LABELS: NInputSelectDateTimeLabels;
+    constructor(options?: string | NInputSelectDateTimeOptions);
+    setInputType(type?: 'datetime' | 'datetime-local' | 'date' | 'time' | string): this;
+    getInputType(): string;
+    setLabels(labels?: NInputSelectDateTimeLabels): this;
+    getInputSelectYearTag(): NInputSelect | null;
+    getInputSelectMonthTag(): NInputSelect | null;
+    getInputSelectDayTag(): NInputSelect | null;
+    getInputSelectHourTag(): NInputSelect | null;
+    getInputSelectMinuteTag(): NInputSelect | null;
+    getInputSelectSecondTag(): NInputSelect | null;
+    buildValue(): string | null;
+    applyValue(value: string | null): this;
+    setValue(value: string | null): this;
+    reset(): this;
+    setDisabled(disabled?: boolean): this;
+    requestFocus(): this;
+    destroy(): void;
+}
+
+export interface NInputImageOptions {
+    tagName?: string;
+    label?: string;
+    name?: string;
+    imageHint?: boolean | string;
+    optionButton?: boolean;
+    popupOptions?: boolean;
+    typeFiles?: string;
+    maxFile?: number;
+    value?: Array<any> | string | null;
+    required?: boolean;
+    disabled?: boolean;
+    readonly?: boolean;
+    [key: string]: any;
+}
+
+export declare class NInputImage extends NInputFiles {
+    constructor(options?: string | NInputImageOptions);
+    getImageTag(): NImage | null;
+    getImageContainerTag(): NTag | null;
+    onResponseLoadFile(data: any): boolean;
+    enableImageHint(enabled?: boolean): this;
+    getImageHintTag(): NTag | null;
+    setImageHint(hint: string): this;
+    getImageHint(): string;
+    onImageHintClick(event?: Event): this;
+    enableOptionButton(enabled?: boolean): this;
+    getOptionButtonTag(): NButton | null;
+    onOptionButtonClick(event?: Event): this;
+    enablePopupOptions(enabled?: boolean): this;
+    getPopupOptionsTag(): NPopup | null;
+    getPopupOptionsChooseButtonTag(): NButton | null;
+    getPopupOptionsModifyButtonTag(): NButton | null;
+    getPopupOptionsDeleteButtonTag(): NButton | null;
+    onChooseButtonClick(event?: Event): this;
+    onModifyButtonClick(event?: Event): NImageEditorDialog | any;
+    onDeleteButtonClick(event?: Event): this;
+    setValue(value: Array<any> | string | null): this;
+    setDisabled(disabled?: boolean): this;
+    destroy(): void;
+}
+
+export interface NInputTextAreaOptions {
+    tagName?: string;
+    label?: string;
+    name?: string;
+    rows?: number;
+    cols?: number;
+    wrap?: 'soft' | 'hard' | 'off';
+    minLength?: number;
+    maxLength?: number;
+    value?: string | null;
+    placeholder?: string;
+    required?: boolean;
+    disabled?: boolean;
+    readonly?: boolean;
+    [key: string]: any;
+}
+
+export declare class NInputTextArea extends NInput {
+    constructor(options?: string | NInputTextAreaOptions);
+    onInputValueChange(value: any): this;
+    onValueChange(value: any): this;
+}
+
+export interface NInputVideoOptions {
+    tagName?: string;
+    label?: string;
+    name?: string;
+    videoHint?: boolean | string;
+    optionButton?: boolean;
+    popupOptions?: boolean;
+    controls?: boolean;
+    typeFiles?: string;
+    maxFile?: number;
+    value?: Array<any> | string | null;
+    required?: boolean;
+    disabled?: boolean;
+    readonly?: boolean;
+    [key: string]: any;
+}
+
+export declare class NInputVideo extends NInputFiles {
+    constructor(options?: string | NInputVideoOptions);
+    getVideoTag(): NVideo | null;
+    getVideoContainerTag(): NTag | null;
+    onResponseLoadFile(data: any): boolean;
+    enableVideoHint(enabled?: boolean): this;
+    getVideoHintTag(): NTag | null;
+    setVideoHint(hint: string): this;
+    getVideoHint(): string;
+    onVideoHintClick(event?: Event): this;
+    enableOptionButton(enabled?: boolean): this;
+    getOptionButtonTag(): NButton | null;
+    onOptionButtonClick(event?: Event): this;
+    enablePopupOptions(enabled?: boolean): this;
+    getPopupOptionsTag(): NPopup | null;
+    getPopupOptionsModifyButtonTag(): NButton | null;
+    getPopupOptionsDeleteButtonTag(): NButton | null;
+    onModifyButtonClick(event?: Event): this;
+    onDeleteButtonClick(event?: Event): this;
+    setValue(value: Array<any> | string | null): this;
+    setDisabled(disabled?: boolean): this;
+    destroy(): void;
+}
+
+export interface NInputSignatureOptions extends NInputImageOptions {}
+
+export declare class NInputSignature extends NInputImage {
+    constructor(options?: string | NInputSignatureOptions);
+    enablePopupOptions(enabled?: boolean): this;
+    onModifyButtonClick(event?: Event): NSignatureDialog | any;
+    showChooser(): NSignatureDialog | any;
+    setCaptureMode(captureMode?: boolean | string): this;
+}
+
+export interface NInputPhoneCountry {
+    name: string;
+    code: string;
+    flag: string;
+}
+
+export interface NInputPhoneOptions {
+    tagName?: string;
+    label?: string;
+    name?: string;
+    codePhone?: string;
+    buttonDisplay?: 'code' | 'flag' | 'both' | ((country: NInputPhoneCountry) => string);
+    countries?: Array<NInputPhoneCountry | string>;
+    choosePays?: boolean;
+    codePhoneDataList?: NDataList | Array<any> | boolean;
+    value?: string | null;
+    placeholder?: string;
+    required?: boolean;
+    disabled?: boolean;
+    readonly?: boolean;
+    [key: string]: any;
+}
+
+export declare class NInputPhone extends NInputText {
+    static readonly COUNTRIES: readonly NInputPhoneCountry[];
+    static readonly BUTTON_DISPLAY: {
+        readonly CODE: 'code';
+        readonly FLAG: 'flag';
+        readonly BOTH: 'both';
+    };
+    static getDefaultDataList(countries?: Array<NInputPhoneCountry | string>): Array<{
+        ID: number;
+        ITEM_VALUE: string;
+        ITEM_TITLE: string;
+        ITEM_TEXT: string;
+        COUNTRY: NInputPhoneCountry;
+    }>;
+    constructor(options?: string | NInputPhoneOptions);
+    getCodePhoneButtonTag(): NButton | null;
+    getCodePhone(): string;
+    getSelectedCountry(): NInputPhoneCountry | null;
+    setButtonDisplay(display?: 'code' | 'flag' | 'both' | ((country: NInputPhoneCountry) => string)): this;
+    getButtonDisplay(): 'code' | 'flag' | 'both' | ((country: NInputPhoneCountry) => string);
+    setCodePhone(codePhone: string): this;
+    onCodePhoneButtonClick(event?: Event): this;
+    enableChoosePays(enabled?: boolean): this;
+    isChoosePaysEnabled(): boolean;
+    onChoosePays(data?: any): this;
+    enableCodePhoneDatalist(enabled?: boolean, datalist?: NDataList | null): this;
+    onCodePhoneItemSelect(item: any): this;
+    getCodePhoneDataListTag(): NDataList | null;
+    setCodePhoneDataList(datalist: Array<any>): this;
+    requestCodePhoneDataList(params: Record<string, any>): Promise<any>;
+    getCodePhoneDataList(): Array<any> | null;
+    onInputValueChange(value: any): this;
+    onValueChange(value: any): this;
+    onItemSelect(item: any): this;
+    setValue(value: string | null): this;
+    reset(): this;
+    setDisabled(disabled?: boolean): this;
+    destroy(): void;
+}
+
+export interface NInputTextFormatedOptions {
+    tagName?: string;
+    label?: string;
+    name?: string;
+    placeholder?: string;
+    value?: string | null;
+    required?: boolean;
+    disabled?: boolean;
+    readonly?: boolean;
+    [key: string]: any;
+}
+
+export declare class NInputTextFormated extends NInput {
+    constructor(options?: string | NInputTextFormatedOptions);
+    onInputValueChange(value?: any): this;
+    onValueChange(value: any): this;
+    getTextValue(): string;
+    setPlaceholder(hint: string): this;
+    createToolButton(text: string, title: string, onClick?: (event: Event) => void): NButton;
+    createSeparator(): NTag;
+    execFormat(command: string, value?: string | null): this;
+    updateToolbarState(): this;
+    setButtonActive(btnTag: NButton | null, active: boolean): this;
+    getToolbarButtons(): NButton[];
+    promptLink(): NDialog | null;
+    toggleAlignPopup(): this;
+    setDisabled(disabled?: boolean): this;
+    destroy(): void;
+}
+
+export interface NInputColorOptions {
+    tagName?: string;
+    label?: string;
+    name?: string;
+    colorPanelOptions?: Record<string, any>;
+    popupOptions?: Record<string, any>;
+    placeholder?: string;
+    value?: string | null;
+    required?: boolean;
+    disabled?: boolean;
+    readonly?: boolean;
+    [key: string]: any;
+}
+
+export declare class NInputColor extends NInputText {
+    constructor(options?: string | NInputColorOptions);
+    getSwatchButtonTag(): NButton | null;
+    getColorPopupTag(): NPopup | null;
+    getColorPanelTag(): NColorPanel | null;
+    showColorPopup(): this;
+    hideColorPopup(): this;
+    toggleColorPopup(): this;
+    onInputValueChange(value: any): this;
+    onValueChange(value: any): this;
+    setValue(value: string | null): this;
+    reset(): this;
+    setDisabled(disabled?: boolean): this;
+    destroy(): void;
+}
+
+export interface NExplorerItemDetailOptions extends NTagOptions {
+    autoInit?: boolean;
+    fields?: Array<{ key: string; label?: string; type?: string; format?: (val: any, data: any) => any }> | null;
+    renderer?: ((data: any, panel: NExplorerItemDetailPanel) => void) | null;
+    emptyText?: string;
+    data?: Record<string, any> | null;
+}
+
+export declare class NExplorerItemDetailPanel extends NItem {
+    static readonly FIELD_TYPES: {
+        readonly TEXT: 'text';
+        readonly TEXTAREA: 'textarea';
+        readonly LINK: 'link';
+        readonly LINKS: 'links';
+        readonly IMAGE: 'image';
+        readonly IMAGES: 'images';
+        readonly VIDEO: 'video';
+        readonly CUSTOM: 'custom';
+    };
+    constructor(options?: string | NExplorerItemDetailOptions);
+    protected init(): void;
+    getTitleTag(): NTag | null;
+    getSectionsContainerTag(): NTag | null;
+    setFields(fields?: Array<any> | null): this;
+    getFields(): Array<any> | null;
+    setRenderer(renderer?: ((data: any, panel: NExplorerItemDetailPanel) => void) | null): this;
+    setData(data: Record<string, any> | null): this;
+    addSection(title?: string): { container: NTag; titleTag: NTag; bodyTag: NTag };
+    clearSections(): this;
+    addLine(label: string, valueTag?: NTag | null, section?: any): any;
+    addLineText(label: string, value: any, section?: any): NDetail;
+    addLineTextArea(label: string, value: any, section?: any): NDetail;
+    addLineLink(label: string, text: string, href: string, section?: any): any;
+    addLineLinks(label: string, links?: Array<any>, section?: any): any;
+    addLineImage(label: string, src: string, alt?: string, section?: any): any;
+    addLineImages(label: string, images?: Array<any>, section?: any): any;
+    addLineVideo(label: string, src: string, section?: any): any;
+    displayData(data: Record<string, any> | null): this;
+    destroy(): void;
+}
+
+export { NExplorerItemDetailPanel as NExplorerItemDetail };
+
+export interface NExplorerItemPanelOptions extends NTagOptions {
+    autoInit?: boolean;
+    viewMode?: 'list' | 'details' | 'icons' | 'grid';
+    selectionMode?: 'none' | 'single' | 'multiple';
+    itemRenderer?: ((item: NItem, data: any, panel: NExplorerItemPanel) => void) | null;
+    items?: Array<Record<string, any>>;
+}
+
+export declare class NExplorerItemPanel extends NRequestPanel {
+    static readonly VIEW_MODES: {
+        readonly LIST: 'list';
+        readonly DETAILS: 'details';
+        readonly ICONS: 'icons';
+        readonly GRID: 'grid';
+    };
+    static readonly SELECTION_MODES: {
+        readonly NONE: 'none';
+        readonly SINGLE: 'single';
+        readonly MULTIPLE: 'multiple';
+    };
+    constructor(options?: string | NExplorerItemPanelOptions);
+    protected init(): void;
+    setViewMode(mode?: 'list' | 'details' | 'icons' | 'grid'): this;
+    getViewMode(): 'list' | 'details' | 'icons' | 'grid';
+    setItemRenderer(renderer?: ((item: NItem, data: any, panel: NExplorerItemPanel) => void) | null): this;
+    getItemRenderer(): ((item: NItem, data: any, panel: NExplorerItemPanel) => void) | null;
+    setSelectionMode(mode?: 'none' | 'single' | 'multiple'): this;
+    getSelectionMode(): 'none' | 'single' | 'multiple';
+    selectItem(itemOrId: NItem | string | number, selected?: boolean): this;
+    toggleItemSelection(itemOrId: NItem | string | number): this;
+    selectAll(): this;
+    clearSelection(): this;
+    isItemSelected(itemOrId: NItem | string | number): boolean;
+    getSelectedIds(): Array<string | number>;
+    getSelectedItems(): NItem[];
+    setItemsData(items?: Array<Record<string, any>>): this;
+    getItemsData(): Array<Record<string, any>>;
+    setSort(field?: string | null, direction?: 'asc' | 'desc'): this;
+    getSort(): { field: string | null; direction: 'asc' | 'desc' };
+    setFilters(filters?: Record<string, any> | ((row: any) => boolean) | null): this;
+    getFilters(): Record<string, any> | ((row: any) => boolean) | null;
+    setSearchQuery(query?: string): this;
+    getSearchQuery(): string;
+    refreshView(): this;
+    addItem(data: Record<string, any>): NItem | null;
+    destroy(): void;
+}
+
+export interface NExplorerFrameOptions extends NFrameOptions {
+    viewMode?: 'list' | 'details' | 'icons' | 'grid';
+    selectionMode?: 'none' | 'single' | 'multiple';
+    items?: Array<Record<string, any>>;
+    panelOptions?: Record<string, any>;
+    showSearch?: boolean;
+    showViewSwitcher?: boolean;
+    itemRenderer?: ((item: NItem, data: any, panel: NExplorerItemPanel) => void) | null;
+}
+
+export declare class NExplorerFrame extends NFrame {
+    constructor(options?: string | NExplorerFrameOptions);
+    getPanel(): NExplorerItemPanel | null;
+    setItemPanel(panel: NExplorerItemPanel): this;
+    setViewMode(mode?: 'list' | 'details' | 'icons' | 'grid'): this;
+    getViewMode(): 'list' | 'details' | 'icons' | 'grid';
+    setTitle(title: string): this;
+    updateCounter(): this;
+    setItemsData(items?: Array<Record<string, any>>): this;
+    navigateToDataset(dataset?: { title?: string; items?: Array<Record<string, any>>; params?: any }): this;
+    canGoBackDataset(): boolean;
+    goBackDataset(): boolean;
+    search(query?: string): this;
+    setSort(field?: string | null, direction?: 'asc' | 'desc'): this;
+    enableSortMenu(sortOptions?: Array<{ label: string; field: string; direction?: 'asc' | 'desc' }>): this;
+    setFilters(filters?: Record<string, any> | ((row: any) => boolean) | null): this;
+    enableFilterMenu(filterOptions?: Array<{ label: string; filters: Record<string, any> | ((row: any) => boolean) | null }>): this;
+    getSelectedItems(): NItem[];
+    selectAll(): this;
+    clearSelection(): this;
+    destroy(): void;
+}
+
+export interface NExplorerItemFrameOptions extends NFrameOptions {
+    item?: Record<string, any> | null;
+    items?: Array<Record<string, any>>;
+    currentIndex?: number;
+    detailOptions?: NExplorerItemDetailOptions;
+    showNavigation?: boolean;
+    showBackButton?: boolean;
+}
+
+export declare class NExplorerItemFrame extends NFrame {
+    constructor(options?: string | NExplorerItemFrameOptions);
+    getItem(): NExplorerItemDetailPanel | null;
+    getDetailPanel(): NExplorerItemDetailPanel | null;
+    setItem(itemData: Record<string, any> | NItem | null): this;
+    setItems(items?: Array<Record<string, any>>, index?: number): this;
+    setDetailRenderer(renderer?: ((data: any, panel: NExplorerItemDetailPanel) => void) | null): this;
+    setDetailFields(fields?: Array<any> | null): this;
+    setTitle(title: string): this;
+    hasPrevious(): boolean;
+    hasNext(): boolean;
+    previousItem(): boolean;
+    nextItem(): boolean;
+    onActivate(params?: Record<string, any>): this;
+    close(): this;
+    destroy(): void;
 }
 
 export interface NToastOptions extends NTagOptions {
@@ -696,6 +1917,152 @@ export declare class NToast extends NTag {
     destroy(): void;
 }
 
+export interface NPopupOptions extends NTagOptions {
+    indexedTag?: NTag | null;
+    actionTag?: NTag | null;
+    floatPositionX?: string | number;
+    floatPositionY?: string | number;
+    floatWidth?: number | string;
+    floatHeight?: number | string;
+    scrollDirection?: 'vertical' | 'horizontal' | 'both';
+    autoMount?: boolean;
+}
+
+export declare class NPopup extends NTag {
+    constructor(options?: NPopupOptions | string);
+
+    show(): this;
+    hide(): this;
+    getIndexedTag(): NTag | null;
+    setIndexedTag(tag: NTag | null): this;
+    getActionTag(): NTag | null;
+    setActionTag(tag: NTag | null): this;
+    setFloatPosition(x: string | number, y: string | number): this;
+    getFloatPosition(): { x: string | number | null; y: string | number | null };
+    setFloatPositionX(x: string | number): this;
+    setFloatPositionY(y: string | number): this;
+    getFloatPositionX(): string | number | null;
+    getFloatPositionY(): string | number | null;
+    setFloatSize(width: number | string, height: number | string): this;
+    getFloatSize(): { width: number | string | null; height: number | string | null };
+    setFloatWidth(width: number | string): this;
+    setFloatHeight(height: number | string): this;
+    getFloatWidth(): number | string | null;
+    getFloatHeight(): number | string | null;
+    setFloatMargin(startX?: number, startY?: number, endX?: number, endY?: number): this;
+    getFloatMargin(): { startX: number; startY: number; endX: number; endY: number };
+    setScrollDirection(direction?: 'vertical' | 'horizontal' | 'both'): this;
+    applyFloatPosition(): this;
+    destroy(): void;
+}
+
+export interface NRequestPanelOptions extends NTagOptions {
+    limit?: number;
+    primaryKey?: string;
+    defaultRequestParams?: Record<string, any> | null;
+    itemClass?: typeof NItem;
+    updatable?: boolean;
+    syncParams?: Record<string, any> | string | null;
+}
+
+export declare class NRequestPanel extends NTag {
+    constructor(options?: NRequestPanelOptions | string);
+
+    getContainerItem(): NTag;
+    getLimit(): number;
+    setLimit(limit: number): this;
+    isLoading(): boolean;
+    setLoading(loading?: boolean): this;
+    getTextSearch(): string;
+    setTextSearch(textSearch: string | null): this;
+    isFirstUpdate(): boolean;
+    setFirstUpdate(firstUpdate: boolean): this;
+    isUpdated(): boolean;
+    setUpdated(updated: boolean): this;
+    setUpdatable(updatable: boolean): this;
+    isUpdatable(): boolean;
+    setCountAll(countAll: number): this;
+    getCountAll(): number;
+    getPrimaryKey(): string;
+    setPrimaryKey(primaryKey: string): this;
+    setDefaultRequestParams(params: Record<string, any> | null): this;
+    getDefaultRequestParams(): Record<string, any>;
+    generateRequestParams(params?: Record<string, any> | null): Record<string, any>;
+    setDefaultItemClass(itemClass: typeof NItem): this;
+    getDefaultItemClass(): typeof NItem;
+    requestDataList(params?: Record<string, any> | null): Promise<Record<string, any> | null>;
+    setDataList(dataList: any[]): this;
+    addDataList(dataList: any[]): this;
+    addDataListRequest(dataList: any[]): this;
+    getDataList(): Array<Record<string, any>>;
+    restorePanel(): this;
+    resetPanel(): this;
+    search(textSearch?: string, isLocal?: boolean | null, dataKeys?: string[] | null, onlineDataKeys?: string[] | null): Promise<NItem[]>;
+    verifyPendingSearch(): Promise<boolean>;
+    showItems(): NItem[];
+    hideItems(): this;
+    addItem(data: Record<string, any>, index?: number | null): NItem;
+    updateItem(item: NItem, data: Record<string, any>, index?: number | null): this;
+    protected createItem(data: Record<string, any>): NItem;
+    getItemAt(index: number): NTag | null;
+    getItemById(id: string | number): NItem | null;
+    getItemByData(data: Record<string, any>): NItem | null;
+    forEachItem(fn: (item: NItem) => boolean | void): this;
+    getItemIndex(item: NTag): number;
+    getItemCount(): number;
+    removeItemAt(index: number): this;
+    removeItemById(id: string | number): this;
+    removeAllItems(): this;
+    applyLanguage(): this;
+    getLastEventId(): number | string | null;
+    getSyncParams(): Record<string, any> | string | null;
+    setSyncParams(params: Record<string, any> | string | null): this;
+    onEventChange(lastEventId: number | string, data?: Record<string, any>): this;
+    isScrollMore(x: number | null, y: number | null, scrollTag: NTag): boolean;
+    onScrollMore(x: number | null, y: number | null, scrollTag: NTag): this;
+    enableScrollMore(targetTag: NTag | NWindow, type?: 0 | 1 | 2): this;
+    destroy(): void;
+}
+
+export type NDetailType = 'line' | 'line-double' | 'line-equal';
+
+export interface NDetailOptions extends NTagOptions {
+    type?: NDetailType | 1 | 2 | 3;
+    autoChangeToLineDouble?: boolean;
+    title?: string;
+    titleTextId?: string | string[] | null;
+    titleTextParams?: Record<string, any> | null;
+    value?: string;
+    valueTextId?: string | string[] | null;
+    valueTextParams?: Record<string, any> | null;
+}
+
+export declare class NDetail extends NTag {
+    static readonly TYPES: {
+        readonly LINE: 'line';
+        readonly LINE_DOUBLE: 'line-double';
+        readonly LINE_EQUAL: 'line-equal';
+    };
+
+    constructor(options?: NDetailOptions | string);
+
+    setType(type: NDetailType | 1 | 2 | 3, autoChangeToLineDouble?: boolean): this;
+    getType(): NDetailType;
+    isAutoChangeToLineDouble(): boolean;
+    getTitleTag(): NTag | null;
+    getValueTag(): NTag | null;
+    setTitle(title: string | number | null): this;
+    getTitle(): string;
+    setTitleTextId(textId: string | string[] | null, params?: Record<string, any> | null): this;
+    getTitleTextId(): string | string[] | null;
+    setValue(value: string | number | null): this;
+    getValue(): string;
+    setValueTextId(textId: string | string[] | null, params?: Record<string, any> | null): this;
+    getValueTextId(): string | string[] | null;
+    applyLanguage(): this;
+    destroy(): void;
+}
+
 export interface NProgressOptions extends NTagOptions {
     fixed?: boolean;
 }
@@ -707,9 +2074,223 @@ export declare class NProgress extends NTag {
     static set(value: number | null, message?: string): void;
     static hide(): void;
 
+    getTextTag(): NTag | null;
+    getBarTag(): NTag | null;
     showProgress(message?: string, value?: number | null): this;
     setProgress(value: number | null, message?: string): this;
     hideProgress(): this;
+    destroy(): void;
+}
+
+export interface NColorPanelPreset {
+    r: number;
+    g: number;
+    b: number;
+    hex?: string;
+    testid?: string;
+}
+
+export interface NColorPanelOptions extends NTagOptions {
+    value?: string;
+    presets?: Array<string | NColorPanelPreset>;
+}
+
+export declare class NColorPanel extends NTag {
+    constructor(options?: NColorPanelOptions | string);
+
+    getPresetButtonTags(): NButton[];
+    getSatValAreaTag(): NTag | null;
+    getHueSliderTag(): NTag | null;
+    getColorPreviewTag(): NTag | null;
+    getHexInputTag(): NEditText | null;
+    onSatValMove(evt: PointerEvent | MouseEvent | { clientX: number; clientY: number }): this;
+    onHueMove(evt: PointerEvent | MouseEvent | { clientY: number }): this;
+    updateColorFromHsv(): this;
+    selectPreset(r: number, g: number, b: number): this;
+    setValue(val: string, toChange?: boolean): this;
+    getValue(): string;
+    onValueChange(value: string): this;
+    hsvToRgb(h: number, s: number, v: number): { r: number; g: number; b: number };
+    rgbToHsv(r: number, g: number, b: number): { h: number; s: number; v: number };
+    rgbToHex(r: number, g: number, b: number): string;
+    hexToRgb(hex: string): { r: number; g: number; b: number } | null;
+    getContrastColor(r: number, g: number, b: number): '#000000' | '#ffffff';
+    destroy(): void;
+}
+
+export type NSignaturePadMode = 'draw' | 'type' | 'upload';
+
+export interface NSignaturePadColor {
+    id?: string;
+    label: string;
+    color: string;
+}
+
+export interface NSignaturePadFont {
+    id?: string;
+    label: string;
+    font: string;
+}
+
+export interface NSignaturePadOptions extends NTagOptions {
+    mode?: NSignaturePadMode;
+    color?: string;
+    font?: string;
+    colors?: NSignaturePadColor[];
+    fonts?: NSignaturePadFont[];
+    value?: string | null;
+    labels?: Record<string, string>;
+}
+
+export declare class NSignaturePad extends NTag {
+    static readonly MODES: { readonly DRAW: 'draw'; readonly TYPE: 'type'; readonly UPLOAD: 'upload' };
+    static readonly COLORS: ReadonlyArray<NSignaturePadColor>;
+    static readonly FONTS: ReadonlyArray<NSignaturePadFont>;
+
+    constructor(options?: NSignaturePadOptions | string);
+
+    setMode(mode: NSignaturePadMode): this;
+    getMode(): NSignaturePadMode;
+    toggleFontDropdown(open?: boolean): this;
+    setColor(color: string): this;
+    getColor(): string;
+    updateColorPaletteUI(): this;
+    setFont(font: string): this;
+    getFont(): string;
+    updateCanvasResolution(): this;
+    renderCanvas(): this;
+    handleFile(file: File): this;
+    clearCanvas(): this;
+    clearUpload(): this;
+    reset(): this;
+    hasContent(): boolean;
+    updateValidationState(): this;
+    getSignatureDataUrl(): string | null;
+    getTrimmedCanvasDataUrl(canvas: HTMLCanvasElement | null): string | null;
+    renderTextToDataUrl(text: string, font: string, color: string): string | null;
+    getValue(): string | null;
+    setValue(value: string | null): this;
+    onConfirm(signatureData: string): this;
+    onClose(): this;
+    destroy(): void;
+}
+
+export type NDateTimePanelType = 'date' | 'time' | 'datetime';
+export type NDateTimePanelDateMode = 'day' | 'month' | 'year';
+export type NDateTimePanelTimeMode = 'hour' | 'minute' | 'second';
+
+export interface NDateTimePanelOptions extends NTagOptions {
+    type?: NDateTimePanelType;
+    value?: Date | string | null;
+}
+
+export declare class NDateTimePanel extends NTag {
+    static readonly TYPES: { readonly DATE: 'date'; readonly TIME: 'time'; readonly DATETIME: 'datetime' };
+    static readonly DATE_MODES: { readonly DAY: 'day'; readonly MONTH: 'month'; readonly YEAR: 'year' };
+    static readonly TIME_MODES: { readonly HOUR: 'hour'; readonly MINUTE: 'minute'; readonly SECOND: 'second' };
+
+    constructor(options?: NDateTimePanelOptions | string);
+
+    setType(type: NDateTimePanelType): this;
+    getType(): NDateTimePanelType;
+    getDateSectionTag(): NTag | null;
+    getTimeSectionTag(): NTag | null;
+    onPrevClick(): this;
+    onNextClick(): this;
+    onDateDisplayClick(): this;
+    onDayClick(day: number): this;
+    onMonthClick(month: number): this;
+    onYearClick(year: number): this;
+    updateDateDisplay(): this;
+    onLabelClick(mode: NDateTimePanelTimeMode): this;
+    onHourClick(hour: number): this;
+    onMinuteClick(minute: number, keepMode?: boolean): this;
+    onSecondClick(second: number, keepMode?: boolean): this;
+    updateTimeDisplay(): this;
+    updateDisplay(): this;
+    formatDate(date: Date | string | number): string;
+    formatTime(date: Date | string | number): string;
+    setValue(value: Date | string | null): this;
+    getDateValue(): string | null;
+    getTimeValue(): string | null;
+    getValue(): string | null;
+    destroy(): void;
+}
+
+export interface NImageEditorOptions extends NTagOptions {
+    src?: string | null;
+    minZoom?: number;
+    maxZoom?: number;
+    quality?: number;
+    mimeType?: string;
+    imageWidth?: number;
+    imageHeight?: number;
+    labels?: Record<string, string>;
+}
+
+export interface NImageEditorConfirmData {
+    base64: string | null;
+    file?: File | null;
+}
+
+export declare class NImageEditor extends NTag {
+    constructor(options?: NImageEditorOptions | string);
+
+    chooseImage(): this;
+    getFilePickerTag(): NFilePicker | null;
+    setImageSrc(src: string | null): this;
+    getImageSrc(): string | null;
+    updateCanvasSize(): this;
+    resetTransform(): this;
+    rotate(deltaDeg?: number): this;
+    getRotation(): number;
+    setZoom(zoom: number): this;
+    getZoom(): number;
+    render(): this;
+    setMimeType(mimeType?: string): this;
+    getMimeType(): string;
+    setImageWidth(width: number): this;
+    getImageWidth(): number;
+    setImageHeight(height: number): this;
+    getImageHeight(): number;
+    setQuality(quality?: number): this;
+    getQuality(): number;
+    getCroppedDataUrl(mimeType?: string, quality?: number): string | null;
+    onConfirm(data: NImageEditorConfirmData | string | null): this;
+    open(src?: string | null): this;
+    destroy(): void;
+}
+
+export interface NDataListOptions extends NPopupOptions {
+    itemClass?: new (...args: any[]) => NItem;
+    defaultRequestParams?: Record<string, any> | null;
+    syncParams?: Record<string, any> | string | null;
+    dataList?: Array<any>;
+}
+
+export declare class NDataList extends NPopup {
+    constructor(options?: NDataListOptions | string);
+
+    getPanelTag(): NRequestPanel | null;
+    show(withSearch?: boolean): this;
+    setDataList(dataList: Array<any>): this;
+    getDataList(): Array<any>;
+    setDefaultRequestParams(params: Record<string, any> | null): this;
+    getDefaultRequestParams(): Record<string, any>;
+    setDefaultItemClass(itemClass: new (...args: any[]) => NItem): this;
+    getDefaultItemClass(): (new (...args: any[]) => NItem) | null;
+    requestDataList(params?: Record<string, any> | null): Promise<Array<any>>;
+    search(value?: string, isLocal?: boolean | null, dataKeys?: string[] | null, onlineDataKeys?: string[] | null): Promise<Array<any>>;
+    addItem(data: Record<string, any> | NItem): NItem | null;
+    getItemAt(index: number): NItem | null;
+    removeItem(item: NItem | Record<string, any> | number | string): this;
+    clearItems(): this;
+    getItemCount(): number;
+    onItemSelect(item: NItem): this;
+    setPrimaryKey(primaryKey: string): this;
+    getPrimaryKey(): string;
+    setSyncParams(params: Record<string, any> | string | null): this;
+    getSyncParams(): Record<string, any> | string | null;
     destroy(): void;
 }
 
@@ -724,10 +2305,13 @@ export type NWindowFrameEntry =
     | [NWindowRoutes, typeof NFrame, (boolean | NWindowRegisterOptions)?]
     | { routes?: NWindowRoutes; route?: NWindowRoutes; url?: NWindowRoutes; FrameClass?: typeof NFrame; frame?: typeof NFrame; overlay?: boolean; includes?: boolean };
 
-export interface NWindowOptions extends NTagOptions {
-    config?: Record<string, any>;
-    withWorker?: boolean;
-    withService?: boolean;
+export interface NWindowOptions extends NObjectOptions {
+    id?: string;
+    classes?: string | string[];
+    attrs?: Record<string, any>;
+    theme?: string;
+    styleName?: string;
+    style?: Record<string, string>;
     frames?: Array<NWindowFrameEntry> | Record<string, typeof NFrame | [typeof NFrame, (boolean | NWindowRegisterOptions)?] | { FrameClass?: typeof NFrame; frame?: typeof NFrame; routes?: NWindowRoutes; route?: NWindowRoutes; overlay?: boolean; includes?: boolean }>;
 }
 
@@ -741,19 +2325,15 @@ export interface NWindowNavigateParams extends Record<string, any> {
     target?: string;
 }
 
-export declare class NWindow extends NTag {
+export declare class NWindow extends NObject {
     constructor(options?: NWindowOptions);
 
     static instance(): NWindow | null;
 
-    protected _init(): void;
-    initLanguage(options?: Record<string, any> | null, workerIsInit?: boolean): this;
-    initWorker(options?: Record<string, any> | null): Promise<boolean>;
-    initDatabase(options?: Record<string, any> | null, workerIsInit?: boolean): Promise<boolean>;
-    initService(options?: Record<string, any> | null): Promise<boolean>;
-    getService(): any | null;
-    initServiceWorker(options?: Record<string, any> | null): Promise<boolean>;
-    getServiceWorker(): any | null;
+    readonly container: NTag | null;
+    readonly element: HTMLElement | null;
+    ready(): Promise<void>;
+    protected init(): void;
 
     getBaseUrl(): string;
     getFrames(): NFrame[];
@@ -783,8 +2363,16 @@ export declare class NWindow extends NTag {
     onPause(): this;
     onFocus(): this;
     onBlur(): this;
+    applyLanguage(): this;
+    setLanguage(lang: string, params?: Record<string, any>): Promise<boolean>;
+    requestMain(action: string, params?: Record<string, any>, onUpdate?: ((data: any) => void) | null): Promise<any>;
 
     on(event: string, callback: (data: any) => any): this;
     off(event?: string, callback?: (data: any) => any): this;
     destroy(): void;
+
+    static setGlobalTheme(theme: NThemeName | null): typeof NWindow;
+    static getGlobalTheme(): 'light' | 'dark' | null;
+    static setGlobalStyle(styleName: NStyleName | string | null): typeof NWindow;
+    static getGlobalStyle(): string | null;
 }

@@ -1,9 +1,8 @@
 /**
  * @file NProgress.js
- * @package @nlib/js-frontend
- * @description Composant de barre et superposition de progression (`NProgress`) héritant de `NTag`.
- * Peut être monté dans n'importe quel conteneur (`NFrame`, panneau, `div`) pour bloquer les interactions
- * pendant un traitement, ou utilisé globalement via l'API statique (`NProgress.show`, `NProgress.set`, `NProgress.hide`).
+ * @module @nlib/js-frontend/dom/components/panels/NProgress
+ * @description Composant de barre et superposition de progression de NLib.
+ * @see NTag
  */
 
 import { NTag } from '../../elements/NTag.js';
@@ -87,7 +86,7 @@ export class NProgress extends NTag {
                 role: 'progressbar',
                 'aria-valuemin': '0',
                 'aria-valuemax': '100',
-                'aria-busy': 'true',
+                'aria-busy': 'false',
                 ...opts.attrs
             },
             style: opts.style,
@@ -172,6 +171,36 @@ export class NProgress extends NTag {
     // =========================================================================
 
     /**
+     * Retourne la balise affichant le libellé de progression (`p.n-progress__text`).
+     *
+     * @returns {NTag|null}
+     *
+     * @example <caption>Exemple 1 : Accéder au libellé</caption>
+     * const textTag = progress.getTextTag();
+     *
+     * @example <caption>Exemple 2 : Associer une clé de traduction</caption>
+     * progress.getTextTag()?.setTextId('loading.please_wait');
+     */
+    getTextTag() {
+        return this.#textTag;
+    }
+
+    /**
+     * Retourne la balise de la barre de remplissage (`div.n-progress__bar`).
+     *
+     * @returns {NTag|null}
+     *
+     * @example <caption>Exemple 1 : Accéder à la barre</caption>
+     * const barTag = progress.getBarTag();
+     *
+     * @example <caption>Exemple 2 : Vérifier le mode indéterminé</caption>
+     * console.log(progress.getBarTag()?.hasClass('n-progress__bar--indeterminate'));
+     */
+    getBarTag() {
+        return this.#barTag;
+    }
+
+    /**
      * Met à jour le libellé et le pourcentage, garantit le positionnement du parent et affiche la superposition.
      *
      * @param {string} [message=''] - Texte descriptif optionnel.
@@ -185,12 +214,16 @@ export class NProgress extends NTag {
      * progress.showProgress('Analyse', 10);
      */
     showProgress(message = '', value = null) {
+        if (this.isDestroyed) {
+            return this;
+        }
         const parent = this.element?.parentElement;
         if (parent && !this.hasClass('n-progress--fixed') && typeof getComputedStyle === 'function') {
             if (getComputedStyle(parent).position === 'static') {
                 parent.style.position = 'relative';
             }
         }
+        this.setAttr('aria-busy', 'true');
         this.setProgress(value, message);
         this.show();
         return this;
@@ -210,6 +243,9 @@ export class NProgress extends NTag {
      * progress.setProgress(null, 'En attente du serveur...');
      */
     setProgress(value, message) {
+        if (this.isDestroyed) {
+            return this;
+        }
         if (message !== undefined && this.#textTag) {
             this.#textTag.setText(message ? String(message) : '');
         }
@@ -242,6 +278,10 @@ export class NProgress extends NTag {
      * progress.hideProgress().removeClass('is-busy');
      */
     hideProgress() {
+        if (this.isDestroyed) {
+            return this;
+        }
+        this.setAttr('aria-busy', 'false');
         this.hide();
         return this;
     }
@@ -268,3 +308,5 @@ export class NProgress extends NTag {
         super.destroy();
     }
 }
+
+export default NProgress;

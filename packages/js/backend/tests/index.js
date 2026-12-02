@@ -146,7 +146,7 @@ import './system/NSys.test.js';
 import './utils/NUtil.test.js';
 import './utils/NCrypto.test.js';
 import './utils/NStr.test.js';
-import './utils/NNum.test.js';
+import './utils/NNumber.test.js';
 import './utils/NDate.test.js';
 import './utils/NAmount.test.js';
 import './utils/NEmail.test.js';
@@ -154,11 +154,11 @@ import './utils/NPhone.test.js';
 import './utils/NUrl.test.js';
 import './utils/NJson.test.js';
 import './utils/NPass.test.js';
-import './utils/NArr.test.js';
+import './utils/NArray.test.js';
 
 // 7. database/
 import './database/NSql.test.js';
-import './database/NIndexedDB.test.js';
+import './database/NIDB.test.js';
 import './database/NStorage.test.js';
 
 // 8. filesystem/
@@ -169,7 +169,7 @@ import './filesystem/NDir.test.js';
 import './cache/NCache.test.js';
 
 // 10. requests/
-import './requests/NNet.test.js';
+import './requests/NNetwork.test.js';
 import './requests/NTableRequest.test.js';
 import './requests/NRequestManager.test.js';
 import './requests/NService.test.js';
@@ -177,8 +177,7 @@ import './requests/NDataSynchronizer.test.js';
 
 // 11. worker/
 import './worker/NWorker.test.js';
-import './worker/NWorkMgr.test.js';
-import './worker/NServiceWorker.test.js';
+import './worker/NSW.test.js';
 
 // 12. language/
 import './language/NLang.test.js';

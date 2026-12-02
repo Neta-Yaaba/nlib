@@ -15,7 +15,7 @@ export { NLog } from './log/NLog.js';
 // Utils
 export { NUtil } from './utils/NUtil.js';
 export { NStr } from './utils/NStr.js';
-export { NNum } from './utils/NNum.js';
+export { NNumber } from './utils/NNumber.js';
 export { NDate } from './utils/NDate.js';
 export { NAmount } from './utils/NAmount.js';
 export { NEmail } from './utils/NEmail.js';
@@ -24,7 +24,7 @@ export { NCrypto } from './utils/NCrypto.js';
 export { NUrl } from './utils/NUrl.js';
 export { NJson } from './utils/NJson.js';
 export { NPass } from './utils/NPass.js';
-export { NArr } from './utils/NArr.js';
+export { NArray } from './utils/NArray.js';
 
 // Config, système & environnement
 export { NConfig } from './config/NConfig.js';
@@ -33,18 +33,17 @@ export { NEnv } from './environment/NEnv.js';
 
 // Workers
 export { NWorker } from './worker/NWorker.js';
-export { NWorkMgr } from './worker/NWorkMgr.js';
-export { NServiceWorker } from './worker/NServiceWorker.js';
+export { NSW } from './worker/NSW.js';
 
 // Requêtes réseau & tables
-export { NNet } from './requests/NNet.js';
+export { NNetwork } from './requests/NNetwork.js';
 export { NTableRequest } from './requests/NTableRequest.js';
 export { NRequestManager } from './requests/NRequestManager.js';
 export { NService } from './requests/NService.js';
 export { NDataSynchronizer } from './requests/NDataSynchronizer.js';
 
 // Stockage & bases de données
-export { NIndexedDB } from './database/NIndexedDB.js';
+export { NIDB } from './database/NIDB.js';
 export { NSql } from './database/NSql.js';
 export { NStorage } from './database/NStorage.js';
 

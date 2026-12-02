@@ -1,0 +1,116 @@
+/**
+ * @file NInput.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NInput` (`.n-input`).
+ */
+
+.n-input {
+    display: block;
+    width: 100%;
+}
+
+.n-input__container {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-1);
+}
+
+.n-input__header {
+    display: flex;
+    align-items: center;
+    gap: var(--n-space-1);
+}
+
+.n-input__label {
+    font-size: var(--n-text-sm);
+    font-weight: var(--n-weight-medium);
+    color: var(--n-text);
+}
+
+.n-input__required {
+    color: var(--n-danger);
+    font-weight: var(--n-weight-semibold);
+}
+
+.n-input__infos {
+    margin-left: auto;
+    padding: 0 var(--n-space-2);
+    border-radius: var(--n-radius-full);
+    font-size: var(--n-text-xs);
+}
+
+.n-input__box {
+    display: flex;
+    align-items: center;
+    gap: var(--n-space-2);
+    padding: 0 var(--n-space-2);
+    background: var(--n-surface);
+    border: var(--n-border);
+    border-radius: var(--n-control-radius);
+    transition:
+        border-color var(--n-duration-fast) var(--n-ease-default),
+        box-shadow var(--n-duration-fast) var(--n-ease-default);
+}
+
+.n-input__box--focus {
+    border-color: var(--n-border-focus);
+}
+
+.n-input__box--error,
+.n-input--invalid .n-input__box {
+    border-color: var(--n-danger);
+}
+
+.n-input__box--ok {
+    border-color: var(--n-success);
+}
+
+.n-input__icon {
+    width: 1.25rem;
+    height: 1.25rem;
+    object-fit: contain;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+.n-input__control {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    outline: none;
+    box-shadow: none;
+}
+
+.n-input__clear,
+.n-input__addon-btn {
+    flex-shrink: 0;
+    border: none;
+    background: transparent;
+    padding: var(--n-space-1);
+}
+
+.n-input__footer {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-1);
+}
+
+.n-input__example {
+    font-size: var(--n-text-xs);
+    color: var(--n-text-muted);
+}
+
+.n-input__error {
+    font-size: var(--n-text-xs);
+    color: var(--n-danger);
+}
+
+.n-input--disabled .n-input__box {
+    opacity: 0.6;
+    pointer-events: none;
+}
+
+.n-input--readonly .n-input__box {
+    background: var(--n-surface-muted);
+}

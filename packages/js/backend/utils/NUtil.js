@@ -1,22 +1,16 @@
 /**
  * @file NUtil.js
- * @package @nlib/js-backend
- * @description Utilitaires transversaux statiques de NLib (génération UUID v4 et identifiants courts,
- * vérification de types, temporisation datetime-driven `setTimeout` / `clearTimeout`, `sleep`,
- * `debounce`, `throttle`, `retry`).
+ * @module @nlib/js-backend/utils/NUtil
+ * @description Classe utilitaire statique regroupant les méthodes transversales (UUID, inspection de types, temporisation et réessais).
  */
 
-import { NEvent } from '../core/NEvent.js';
-import { NObject } from '../core/NObject.js';
 import { NStr } from './NStr.js';
 import { NCrypto } from './NCrypto.js';
 import { NJson } from './NJson.js';
-import { NLog } from '../log/NLog.js';
 
 /**
  * @class NUtil
- * @description Classe statique regroupant les méthodes utilitaires transversales de NLib
- * (identifiants uniques, inspection de types, temporisation et résilience).
+ * @classdesc Utilitaire statique transversal pour les identifiants uniques, la vérification de types, la temporisation et la résilience.
  *
  * @example <caption>Exemple 1 : Générer des identifiants et inspecter des types</caption>
  * console.log(NUtil.uuid());             // ex: 'f47ac10b-58cc-4372-a567-0e02b2c3d479'
@@ -40,9 +34,10 @@ export class NUtil {
     // =========================================================================
 
     /**
-     * Génère un identifiant unique universel au format standard UUID v4
-     * (`xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx`).
+     * Génère un identifiant unique universel au format UUID v4.
      *
+     * @static
+     * @method uuid
      * @returns {string} Chaîne UUID v4 en minuscules.
      *
      * @example <caption>Exemple 1 : Générer un UUID v4</caption>
@@ -57,8 +52,8 @@ export class NUtil {
             return globalThis.crypto.randomUUID();
         }
         const bytes = NCrypto.randomBytes(16);
-        bytes[6] = (bytes[6] & 0x0f) | 0x40; // Version 4
-        bytes[8] = (bytes[8] & 0x3f) | 0x80; // Variant RFC 4122
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
         const hex = Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
         return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
     }
@@ -66,6 +61,8 @@ export class NUtil {
     /**
      * Vérifie si une chaîne de caractères est un UUID valide (versions 1 à 5).
      *
+     * @static
+     * @method isUuid
      * @param {any} value - Valeur à tester.
      * @returns {boolean} `true` si la chaîne est un UUID valide, sinon `false`.
      *
@@ -83,11 +80,12 @@ export class NUtil {
     }
 
     /**
-     * Génère un identifiant court unique horodaté (avec préfixe optionnel), idéal pour les clés
-     * locales, identifiants de transactions ou de composants.
+     * Génère un identifiant court unique horodaté avec préfixe optionnel.
      *
-     * @param {string} [prefix=''] - Préfixe optionnel (ex: `'usr_'`, `'tx_'`).
-     * @param {number} [randomLength=8] - Nombre de caractères aléatoires après l'horodatage Base36.
+     * @static
+     * @method uid
+     * @param {string} [prefix=''] - Préfixe optionnel.
+     * @param {number} [randomLength=8] - Nombre de caractères aléatoires après l'horodatage.
      * @returns {string} Identifiant court unique.
      *
      * @example <caption>Exemple 1 : Générer un ID court avec préfixe</caption>
@@ -109,10 +107,12 @@ export class NUtil {
     /**
      * Vérifie si une valeur est définie (ni `null`, ni `undefined`).
      *
+     * @static
+     * @method isDefined
      * @param {any} value - Valeur à tester.
      * @returns {boolean} `true` si la valeur n'est ni `null` ni `undefined`.
      *
-     * @example <caption>Exemple 1 : Valeurs définies (y compris 0, false et '')</caption>
+     * @example <caption>Exemple 1 : Valeurs définies</caption>
      * console.log(NUtil.isDefined(0));     // true
      * console.log(NUtil.isDefined(false)); // true
      *
@@ -125,25 +125,21 @@ export class NUtil {
     }
 
     /**
-     * Vérifie de manière universelle si une valeur quelconque est vide :
-     * - `null`, `undefined`, `NaN` -> `true`
-     * - `string` vide ou composée uniquement d'espaces -> `true`
-     * - `Array` de longueur `0` -> `true`
-     * - `Map` ou `Set` de taille `0` -> `true`
-     * - `Object` simple sans clés propres -> `true`
+     * Vérifie si une valeur est vide (`null`, `undefined`, `NaN`, chaîne blanche, tableau/Map/Set/objet vide).
      *
+     * @static
+     * @method isEmpty
      * @param {any} value - Valeur à tester.
-     * @returns {boolean} `true` si la valeur est considérée comme vide, sinon `false`.
+     * @returns {boolean} `true` si la valeur est vide, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Tester différents types vides</caption>
+     * @example <caption>Exemple 1 : Valeurs vides</caption>
      * console.log(NUtil.isEmpty('   ')); // true
      * console.log(NUtil.isEmpty([]));    // true
      * console.log(NUtil.isEmpty({}));    // true
      *
-     * @example <caption>Exemple 2 : Tester des valeurs non vides</caption>
-     * console.log(NUtil.isEmpty(0));        // false
-     * console.log(NUtil.isEmpty('NLib'));   // false
-     * console.log(NUtil.isEmpty([1]));      // false
+     * @example <caption>Exemple 2 : Valeurs non vides</caption>
+     * console.log(NUtil.isEmpty(0));      // false
+     * console.log(NUtil.isEmpty('NLib')); // false
      */
     static isEmpty(value) {
         if (value === null || value === undefined) {
@@ -170,6 +166,8 @@ export class NUtil {
     /**
      * Vérifie si une valeur est un booléen (`true` ou `false`).
      *
+     * @static
+     * @method isBoolean
      * @param {any} value - Valeur à tester.
      * @returns {boolean} `true` si `typeof value === 'boolean'`.
      *
@@ -185,9 +183,10 @@ export class NUtil {
     }
 
     /**
-     * Convertit intelligemment une valeur (`true`, `1`, `'1'`, `'true'`, `'yes'`, `'oui'`, `'on'`)
-     * en booléen `true` ou `false`.
+     * Convertit une valeur (`true`, `1`, `'1'`, `'true'`, `'yes'`, `'oui'`, `'on'`, `'vrai'`) en booléen.
      *
+     * @static
+     * @method toBoolean
      * @param {any} value - Valeur à convertir.
      * @param {boolean} [fallback=false] - Valeur par défaut si non reconnue.
      * @returns {boolean} Booléen converti.
@@ -223,6 +222,8 @@ export class NUtil {
     /**
      * Vérifie si une valeur est une fonction exécutable.
      *
+     * @static
+     * @method isFunction
      * @param {any} value - Valeur à tester.
      * @returns {boolean} `true` si `typeof value === 'function'`.
      *
@@ -237,8 +238,10 @@ export class NUtil {
     }
 
     /**
-     * Vérifie si une valeur est une `Promise` (ou un objet *thenable* possédant `.then()`).
+     * Vérifie si une valeur est une `Promise` ou un objet *thenable*.
      *
+     * @static
+     * @method isPromise
      * @param {any} value - Valeur à tester.
      * @returns {boolean} `true` si la valeur est une promesse.
      *
@@ -253,20 +256,21 @@ export class NUtil {
     }
 
     /**
-     * Retourne le type précis et normalisé en minuscules d'une valeur JavaScript
-     * (`'null'`, `'undefined'`, `'array'`, `'date'`, `'regexp'`, `'map'`, `'set'`, `'promise'`, `'error'`, `'object'`, `'string'`, `'number'`, `'boolean'`, `'function'`).
+     * Retourne le nom du type normalisé en minuscules d'une valeur JavaScript.
      *
+     * @static
+     * @method getType
      * @param {any} value - Valeur à inspecter.
      * @returns {string} Nom du type en minuscules.
      *
-     * @example <caption>Exemple 1 : Types distingués avec précision</caption>
+     * @example <caption>Exemple 1 : Types composés</caption>
      * console.log(NUtil.getType(null));       // 'null'
      * console.log(NUtil.getType([1, 2]));     // 'array'
      * console.log(NUtil.getType(new Date())); // 'date'
      *
      * @example <caption>Exemple 2 : Objets et primitives</caption>
-     * console.log(NUtil.getType({ a: 1 }));   // 'object'
-     * console.log(NUtil.getType('NLib'));     // 'string'
+     * console.log(NUtil.getType({ a: 1 })); // 'object'
+     * console.log(NUtil.getType('NLib'));   // 'string'
      */
     static getType(value) {
         if (value === null) return 'null';
@@ -279,41 +283,25 @@ export class NUtil {
     // =========================================================================
 
     /**
-     * Planifie l'exécution d'un callback synchronisée sur l'horloge réelle (`Date.now()`),
-     * indépendamment des fluctuations de la vitesse du processeur, des ralentissements du système,
-     * du throttling des onglets de navigateur en arrière-plan ou des mises en veille.
+     * Planifie l'exécution d'un callback synchronisée sur l'horloge réelle (`Date.now()`).
      *
-     * Le mécanisme calcule le timestamp cible réel (`targetTime = Date.now() + delay`) et recalibre
-     * en continu le délai restant par découpage dynamique. Ainsi, un délai de 60 secondes (1 minute)
-     * s'exécute exactement après 1 minute de temps réel (datetime), même en cas de mise en veille
-     * temporaire de l'ordinateur ou de surcharge importante du CPU.
-     *
+     * @static
+     * @method setTimeout
      * @param {Function} callback - Fonction à exécuter lorsque le délai est écoulé.
-     * @param {number|Date|string} [delayOrTarget=0] - Délai en millisecondes ou date cible (objet `Date` ou chaîne ISO).
-     * @param {...any} args - Arguments optionnels transmis au callback lors de son exécution.
+     * @param {number|Date|string} [delayOrTarget=0] - Délai en millisecondes ou date cible (`Date` ou chaîne ISO).
+     * @param {...any} args - Arguments transmis au callback lors de son exécution.
      * @returns {Object} Descripteur de timer doté des méthodes `.cancel()` et `.clear()`.
      *
-     * @example <caption>Exemple 1 : Délai d'une minute (60 000 ms) synchronisé sur l'heure réelle</caption>
-     * const timer = NUtil.setTimeout(() => {
-     *     console.log('1 minute réelle écoulée');
-     * }, 60000);
+     * @example <caption>Exemple 1 : Délai d'une minute</caption>
+     * const timer = NUtil.setTimeout(() => console.log('1 minute écoulée'), 60000);
      *
-     * @example <caption>Exemple 2 : Date cible absolue avec transmission d'arguments</caption>
+     * @example <caption>Exemple 2 : Date cible et annulation</caption>
      * const targetDate = new Date(Date.now() + 5000);
-     * NUtil.setTimeout((user, role) => {
-     *     console.log(`Notification envoyée à ${user} (${role})`);
-     * }, targetDate, 'Alice', 'admin');
-     *
-     * @example <caption>Exemple 3 : Annuler un timer avant son échéance</caption>
-     * const timer = NUtil.setTimeout(() => console.log('Ne s\'exécutera pas'), 30000);
-     * timer.cancel(); // ou NUtil.clearTimeout(timer);
+     * const timer = NUtil.setTimeout((user) => console.log(user), targetDate, 'Alice');
+     * timer.cancel();
      */
     static setTimeout(callback, delayOrTarget = 0, ...args) {
         if (typeof callback !== 'function') {
-            NLog.error('NUtil.setTimeout: Le paramètre callback doit être une fonction', {
-                code: 'ERR_INVALID_ARGUMENT',
-                callback
-            });
             return {
                 id: 0,
                 targetTime: 0,
@@ -329,8 +317,14 @@ export class NUtil {
         let requestedDelay = 0;
 
         if (delayOrTarget instanceof Date) {
-            targetTime = delayOrTarget.getTime();
-            requestedDelay = Math.max(0, targetTime - now);
+            const ts = delayOrTarget.getTime();
+            if (Number.isFinite(ts)) {
+                targetTime = ts;
+                requestedDelay = Math.max(0, targetTime - now);
+            } else {
+                requestedDelay = 0;
+                targetTime = now;
+            }
         } else if (typeof delayOrTarget === 'string') {
             const parsed = Date.parse(delayOrTarget);
             if (!Number.isNaN(parsed)) {
@@ -341,7 +335,7 @@ export class NUtil {
                 requestedDelay = Number.isNaN(num) ? 0 : Math.max(0, num);
                 targetTime = now + requestedDelay;
             }
-        } else if (typeof delayOrTarget === 'number' && !Number.isNaN(delayOrTarget)) {
+        } else if (typeof delayOrTarget === 'number' && Number.isFinite(delayOrTarget)) {
             requestedDelay = Math.max(0, delayOrTarget);
             targetTime = now + requestedDelay;
         } else {
@@ -368,24 +362,16 @@ export class NUtil {
             const current = Date.now();
             const remaining = targetTime - current;
 
-            // Si le temps réel (datetime horloge) est atteint ou dépassé
             if (remaining <= 0) {
                 cleanup();
                 try {
                     callback(...args);
-                } catch (err) {
-                    NLog.error('NUtil.setTimeout: Erreur lors de l\'exécution du callback', {
-                        timerId,
-                        targetTime,
-                        error: err?.message || String(err)
-                    });
+                } catch {
+                    // Ignorer les erreurs levées par le callback utilisateur
                 }
                 return;
             }
 
-            // Découpage dynamique par tranches (au plus 1000 ms) pour recalibrer en continu
-            // l'échéance par rapport à Date.now(), évitant toute dérive due au throttling de l'onglet,
-            // à la charge CPU ou à la mise en veille de la machine.
             const nextStep = remaining > 1000 ? Math.min(1000, remaining) : remaining;
             nativeTimeoutId = setTimeout(tick, nextStep);
         };
@@ -417,14 +403,16 @@ export class NUtil {
     /**
      * Annule un timer planifié par `NUtil.setTimeout`.
      *
+     * @static
+     * @method clearTimeout
      * @param {Object|number} timerOrId - Objet timer retourné par `NUtil.setTimeout` ou son identifiant numérique.
-     * @returns {boolean} `true` si le timer était actif et a été annulé, `false` sinon.
+     * @returns {boolean} `true` si le timer était actif et a été annulé, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Annuler un timer à l'aide de l'objet timer</caption>
+     * @example <caption>Exemple 1 : Annuler via l'objet timer</caption>
      * const timer = NUtil.setTimeout(() => console.log('Action'), 60000);
      * NUtil.clearTimeout(timer);
      *
-     * @example <caption>Exemple 2 : Annuler un timer à partir de son identifiant numérique</caption>
+     * @example <caption>Exemple 2 : Annuler via son identifiant</caption>
      * const timer = NUtil.setTimeout(() => {}, 10000);
      * NUtil.clearTimeout(timer.id);
      */
@@ -452,18 +440,17 @@ export class NUtil {
 
     /**
      * Met en pause l'exécution asynchrone pendant `ms` millisecondes.
-     * S'appuie sur `NUtil.setTimeout` synchronisé sur l'horloge réelle (`Date.now()`)
-     * pour garantir que la durée de pause réelle écoulée corresponde exactement au temps demandé,
-     * même en cas de baisse de fréquence CPU ou de mise en veille.
      *
+     * @static
+     * @method sleep
      * @param {number} [ms=0] - Durée de la pause en millisecondes.
-     * @returns {Promise<void>} Promesse résolue après le délai réel.
+     * @returns {Promise<void>} Promesse résolue après le délai écoulé.
      *
      * @example <caption>Exemple 1 : Attendre 200 ms</caption>
      * await NUtil.sleep(200);
      *
-     * @example <caption>Exemple 2 : Attendre 1 minute (60 000 ms réelles)</caption>
-     * await NUtil.sleep(60000);
+     * @example <caption>Exemple 2 : Attendre 1 seconde</caption>
+     * await NUtil.sleep(1000);
      */
     static sleep(ms = 0) {
         return new Promise((resolve) => {
@@ -472,9 +459,10 @@ export class NUtil {
     }
 
     /**
-     * Crée une fonction *debounced* qui retarde l'exécution de `fn` jusqu'à ce qu'un délai de `waitMs`
-     * millisecondes se soit écoulé depuis le dernier appel.
+     * Crée une fonction *debounced* qui retarde l'exécution de `fn` après `waitMs` ms d'inactivité.
      *
+     * @static
+     * @method debounce
      * @param {Function} fn - Fonction à retarder.
      * @param {number} [waitMs=300] - Délai d'inactivité en millisecondes.
      * @returns {Function} Fonction debounced dotée d'une méthode `.cancel()`.
@@ -489,6 +477,11 @@ export class NUtil {
      * task.cancel();
      */
     static debounce(fn, waitMs = 300) {
+        if (typeof fn !== 'function') {
+            const noop = () => { };
+            noop.cancel = () => { };
+            return noop;
+        }
         let timerId = null;
         const delay = Math.max(0, Math.trunc(Number(waitMs) || 0));
 
@@ -513,13 +506,15 @@ export class NUtil {
     }
 
     /**
-     * Crée une fonction *throttled* qui n'exécute `fn` qu'au maximum une fois toutes les `limitMs` millisecondes.
+     * Crée une fonction *throttled* qui limite l'exécution de `fn` à une fois toutes les `limitMs` ms.
      *
+     * @static
+     * @method throttle
      * @param {Function} fn - Fonction à limiter.
      * @param {number} [limitMs=200] - Intervalle minimal entre deux exécutions en millisecondes.
      * @returns {Function} Fonction limitée.
      *
-     * @example <caption>Exemple 1 : Limiter la fréquence d'un gestionnaire d'événement</caption>
+     * @example <caption>Exemple 1 : Limiter la fréquence d'un gestionnaire</caption>
      * const onScroll = NUtil.throttle(() => console.log('scroll'), 100);
      * onScroll();
      *
@@ -528,6 +523,9 @@ export class NUtil {
      * logPos(10, 20);
      */
     static throttle(fn, limitMs = 200) {
+        if (typeof fn !== 'function') {
+            return () => undefined;
+        }
         let lastCall = 0;
         const interval = Math.max(0, Math.trunc(Number(limitMs) || 0));
 
@@ -541,34 +539,33 @@ export class NUtil {
     }
 
     /**
-     * Exécute une fonction asynchrone `fn` et réessaie automatiquement en cas d'échec
-     * jusqu'à `attempts` tentatives avec un délai `delayMs` entre chaque essai.
-     * En cas d'échec total, consigne l'erreur via `NLog.error` et retourne `options.fallback`
-     * si défini, ou un objet d'erreur standard `{ success: false, code, error, attempts }`.
+     * Exécute une fonction asynchrone `fn` avec réessais automatiques en cas d'échec.
      *
+     * @static
+     * @async
+     * @method retry
      * @param {Function} fn - Fonction asynchrone `(attemptIndex) => Promise<any>`.
-     * @param {Object} [options={}] - Options de réessai.
+     * @param {Object|string} [options={}] - Options de réessai (objet ou JSON).
      * @param {number} [options.attempts=3] - Nombre maximal de tentatives.
      * @param {number} [options.delayMs=300] - Délai initial entre deux tentatives en ms.
      * @param {boolean} [options.exponential=false] - Si `true`, double le délai à chaque échec.
      * @param {any} [options.fallback] - Valeur de repli retournée si toutes les tentatives échouent.
-     * @returns {Promise<any>} Résultat de `fn` dès qu'elle réussit, ou repli / objet d'erreur standard.
+     * @returns {Promise<any>} Résultat de `fn`, valeur `fallback` ou `{ success: false, code, error, attempts }`.
      *
-     * @example <caption>Exemple 1 : Réessayer une opération réseau jusqu'à 3 fois</caption>
+     * @example <caption>Exemple 1 : Réessayer jusqu'à 3 fois</caption>
      * const res = await NUtil.retry(async () => 'succès', { attempts: 3, delayMs: 100 });
      * console.log(res); // 'succès'
      *
      * @example <caption>Exemple 2 : Backoff exponentiel avec valeur de repli</caption>
-     * const data = await NUtil.retry(async (attempt) => attempt, { attempts: 2, exponential: true, fallback: null });
+     * const data = await NUtil.retry(async () => { throw new Error('KO'); }, { attempts: 2, exponential: true, fallback: null });
      */
     static async retry(fn, options = {}) {
+        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const hasFallback = Object.prototype.hasOwnProperty.call(opts, 'fallback');
+
         if (typeof fn !== 'function') {
-            NLog.error('NUtil.retry: Le paramètre fn doit être une fonction', {
-                code: 'ERR_INVALID_ARGUMENT',
-                fn
-            });
-            if ('fallback' in (options || {})) {
-                return options.fallback;
+            if (hasFallback) {
+                return opts.fallback;
             }
             return {
                 success: false,
@@ -578,9 +575,9 @@ export class NUtil {
             };
         }
 
-        const maxAttempts = Math.max(1, Math.trunc(options?.attempts ?? 3));
-        const baseDelay = Math.max(0, Math.trunc(options?.delayMs ?? 300));
-        const exponential = options?.exponential ?? false;
+        const maxAttempts = Math.max(1, Math.trunc(opts.attempts ?? 3));
+        const baseDelay = Math.max(0, Math.trunc(opts.delayMs ?? 300));
+        const exponential = opts.exponential ?? false;
 
         let lastError = null;
         for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -588,11 +585,6 @@ export class NUtil {
                 return await fn(attempt);
             } catch (err) {
                 lastError = err;
-                NLog.warn('NUtil.retry: Échec de la tentative', {
-                    attempt,
-                    maxAttempts,
-                    error: err?.message || String(err)
-                });
                 if (attempt < maxAttempts && baseDelay > 0) {
                     const wait = exponential ? baseDelay * (2 ** (attempt - 1)) : baseDelay;
                     await NUtil.sleep(wait);
@@ -600,14 +592,8 @@ export class NUtil {
             }
         }
 
-        NLog.error('NUtil.retry: Épuisement de toutes les tentatives', {
-            code: 'ERR_RETRY_EXHAUSTED',
-            attempts: maxAttempts,
-            error: lastError?.message || String(lastError)
-        });
-
-        if ('fallback' in (options || {})) {
-            return options.fallback;
+        if (hasFallback) {
+            return opts.fallback;
         }
 
         return {
@@ -618,8 +604,5 @@ export class NUtil {
         };
     }
 }
-
-NEvent.registerUtil(NUtil);
-NObject.registerUtil(NUtil);
 
 export default NUtil;

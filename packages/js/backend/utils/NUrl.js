@@ -1,28 +1,27 @@
 /**
  * @file NUrl.js
- * @package @nlib/js-backend
+ * @module @nlib/js-backend/utils/NUrl
  * @description Classe utilitaire statique pour la validation, la décomposition, la construction,
- * la normalisation, la manipulation des paramètres de requête (Query String), des chemins (paths)
- * et des ancres (hash) d'URL dans l'écosystème NLib.
+ * la normalisation, la manipulation des paramètres de requête et l'obfuscation d'identifiants d'URL.
  */
 
-import { NLog } from '../log/NLog.js';
+import { NJson } from './NJson.js';
 
 /**
  * @class NUrl
- * @description Utilitaire statique de gestion et traitement des URLs et paramètres de requête.
+ * @classdesc Utilitaire statique de gestion et traitement des URLs et paramètres de requête.
  *
- * @example <caption>Exemple 1 : Validation, analyse et normalisation d'URL</caption>
+ * @example <caption>Exemple 1 : Validation, analyse et extraction</caption>
  * console.log(NUrl.isValid('https://api.nlib.dev/v1/users?page=2')); // true
  * console.log(NUrl.isHttps('https://api.nlib.dev'));                 // true
  * console.log(NUrl.getDomain('https://api.nlib.dev:8080/v1'));       // 'api.nlib.dev'
  *
- * @example <caption>Exemple 2 : Manipulation des paramètres de requête (Query String)</caption>
+ * @example <caption>Exemple 2 : Manipulation des paramètres de requête</caption>
  * const url = NUrl.setQueryParams('https://nlib.dev/search', { q: 'sqlite', page: 1 });
  * console.log(url); // 'https://nlib.dev/search?q=sqlite&page=1'
  * console.log(NUrl.getQueryParam(url, 'q')); // 'sqlite'
  *
- * @example <caption>Exemple 3 : Jointure de segments de chemin et construction complète</caption>
+ * @example <caption>Exemple 3 : Jointure de segments de chemin</caption>
  * console.log(NUrl.join('https://api.nlib.dev/', '/v1/', '/users/42/'));
  * // 'https://api.nlib.dev/v1/users/42'
  */
@@ -33,17 +32,20 @@ export class NUrl {
     // =========================================================================
 
     /**
-     * Tente d'instancier un objet `URL` natif (avec base factice si l'URL est relative).
+     * Instancie un objet `URL` natif (avec base factice si l'URL est relative).
      *
+     * @static
+     * @private
+     * @method #toUrlInstance
      * @param {string} url - Chaîne URL à analyser.
      * @param {string} [base=''] - URL de base optionnelle.
      * @returns {{ instance: URL, isRelative: boolean }|null} Objet contenant l'instance `URL` ou `null`.
      *
      * @example <caption>Exemple 1 : URL absolue</caption>
-     * // Interne : #toUrlInstance('https://nlib.dev/api') -> { instance: URL, isRelative: false }
+     * // this.#toUrlInstance('https://nlib.dev/api') -> { instance: URL, isRelative: false }
      *
      * @example <caption>Exemple 2 : URL relative</caption>
-     * // Interne : #toUrlInstance('/api/users?id=1') -> { instance: URL, isRelative: true }
+     * // this.#toUrlInstance('/api/users?id=1') -> { instance: URL, isRelative: true }
      */
     static #toUrlInstance(url, base = '') {
         if (typeof url !== 'string') {
@@ -74,17 +76,20 @@ export class NUrl {
     }
 
     /**
-     * Formate l'instance `URL` en chaîne finale en tenant compte du caractère relatif ou absolu.
+     * Formate l'instance `URL` en chaîne en conservant son caractère relatif ou absolu.
      *
-     * @param {URL} instance - Instance `URL` modifiée.
+     * @static
+     * @private
+     * @method #formatUrlInstance
+     * @param {URL} instance - Instance `URL`.
      * @param {boolean} isRelative - Indique si l'URL d'origine était relative.
      * @returns {string} Chaîne URL reconstruite.
      *
      * @example <caption>Exemple 1 : Reconstruction absolue</caption>
-     * // Interne : #formatUrlInstance(urlObj, false) -> 'https://nlib.dev/path?a=1'
+     * // this.#formatUrlInstance(urlObj, false) -> 'https://nlib.dev/path?a=1'
      *
      * @example <caption>Exemple 2 : Reconstruction relative</caption>
-     * // Interne : #formatUrlInstance(urlObj, true) -> '/path?a=1'
+     * // this.#formatUrlInstance(urlObj, true) -> '/path?a=1'
      */
     static #formatUrlInstance(instance, isRelative) {
         if (!isRelative) {
@@ -98,28 +103,31 @@ export class NUrl {
     // =========================================================================
 
     /**
-     * Vérifie si la chaîne fournie est une URL valide.
+     * Vérifie si la valeur fournie est une URL valide.
      *
+     * @static
+     * @method isValid
      * @param {any} url - Valeur à tester.
-     * @param {Object} [options={}] - Options de validation.
-     * @param {string[]} [options.allowedProtocols=['http:', 'https:']] - Protocoles autorisés (ex: `['http:', 'https:', 'ws:', 'wss:']`).
-     * @param {boolean} [options.allowRelative=false] - Si `true`, accepte également les chemins relatifs (`/api/v1`).
+     * @param {Object|string} [options={}] - Options de validation (objet ou JSON).
+     * @param {string[]} [options.allowedProtocols=['http:', 'https:']] - Protocoles autorisés.
+     * @param {boolean} [options.allowRelative=false] - Si `true`, accepte également les chemins relatifs.
      * @param {boolean} [options.requireTld=true] - Si `true`, exige un TLD (ou `'localhost'` / adresse IP) sur le nom d'hôte.
      * @returns {boolean} `true` si l'URL est valide selon les critères, sinon `false`.
      *
      * @example <caption>Exemple 1 : URLs HTTP/HTTPS valides</caption>
-     * console.log(NUrl.isValid('https://nlib.dev/docs'));      // true
-     * console.log(NUrl.isValid('http://localhost:3000/api'));  // true
+     * console.log(NUrl.isValid('https://nlib.dev/docs'));     // true
+     * console.log(NUrl.isValid('http://localhost:3000/api')); // true
      *
-     * @example <caption>Exemple 2 : URLs relatives ou protocole non autorisé</caption>
-     * console.log(NUrl.isValid('/api/users'));                               // false
-     * console.log(NUrl.isValid('/api/users', { allowRelative: true }));      // true
+     * @example <caption>Exemple 2 : URL relative avec allowRelative</caption>
+     * console.log(NUrl.isValid('/api/users'));                          // false
+     * console.log(NUrl.isValid('/api/users', { allowRelative: true })); // true
      */
     static isValid(url, options = {}) {
         if (typeof url !== 'string' || url.trim().length === 0) {
             return false;
         }
-        const allowRelative = options?.allowRelative ?? false;
+        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const allowRelative = opts.allowRelative ?? false;
         const resolved = NUrl.#toUrlInstance(url);
         if (!resolved) {
             return false;
@@ -128,15 +136,20 @@ export class NUrl {
             return allowRelative;
         }
 
-        const allowedProtocols = Array.isArray(options?.allowedProtocols)
-            ? options.allowedProtocols.map((p) => (p.endsWith(':') ? p.toLowerCase() : `${p.toLowerCase()}:`))
+        const allowedProtocols = Array.isArray(opts.allowedProtocols)
+            ? opts.allowedProtocols
+                .filter((p) => typeof p === 'string' && p.trim().length > 0)
+                .map((p) => {
+                    const lower = p.trim().toLowerCase();
+                    return lower.endsWith(':') ? lower : `${lower}:`;
+                })
             : ['http:', 'https:'];
 
         if (allowedProtocols.length > 0 && !allowedProtocols.includes(resolved.instance.protocol.toLowerCase())) {
             return false;
         }
 
-        const requireTld = options?.requireTld ?? true;
+        const requireTld = opts.requireTld ?? true;
         if (requireTld) {
             const host = resolved.instance.hostname.toLowerCase();
             const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
@@ -151,8 +164,10 @@ export class NUrl {
     }
 
     /**
-     * Vérifie si une URL utilise le protocole sécurisé `https:` (ou `wss:`).
+     * Vérifie si une URL utilise un protocole sécurisé (`https:` ou `wss:`).
      *
+     * @static
+     * @method isHttps
      * @param {string} url - URL à tester.
      * @returns {boolean} `true` si le protocole est `https:` ou `wss:`, sinon `false`.
      *
@@ -172,8 +187,10 @@ export class NUrl {
     }
 
     /**
-     * Vérifie si l'URL est absolue (commence par un schéma comme `https://`, `http://`, `file://`, etc.).
+     * Vérifie si l'URL est absolue (commence par un schéma avec `://`).
      *
+     * @static
+     * @method isAbsolute
      * @param {string} url - URL à tester.
      * @returns {boolean} `true` si l'URL est absolue, sinon `false`.
      *
@@ -193,6 +210,8 @@ export class NUrl {
     /**
      * Vérifie si l'URL est relative (ne contient pas de schéma/protocole).
      *
+     * @static
+     * @method isRelative
      * @param {string} url - URL à tester.
      * @returns {boolean} `true` si l'URL est relative, sinon `false`.
      *
@@ -210,8 +229,10 @@ export class NUrl {
     }
 
     /**
-     * Vérifie si deux URLs partagent exactement la même origine (`protocol + hostname + port`).
+     * Vérifie si deux URLs partagent la même origine (`protocol + hostname + port`).
      *
+     * @static
+     * @method isSameOrigin
      * @param {string} urlA - Première URL.
      * @param {string} urlB - Seconde URL.
      * @returns {boolean} `true` si les deux URLs ont la même origine, sinon `false`.
@@ -219,7 +240,7 @@ export class NUrl {
      * @example <caption>Exemple 1 : Même origine</caption>
      * console.log(NUrl.isSameOrigin('https://nlib.dev/a', 'https://nlib.dev/b?x=1')); // true
      *
-     * @example <caption>Exemple 2 : Origines différentes (sous-domaine ou port différent)</caption>
+     * @example <caption>Exemple 2 : Origines différentes</caption>
      * console.log(NUrl.isSameOrigin('https://nlib.dev', 'https://api.nlib.dev')); // false
      */
     static isSameOrigin(urlA, urlB) {
@@ -232,12 +253,13 @@ export class NUrl {
     }
 
     /**
-     * Compare deux URLs après normalisation (tri alphabétique des paramètres de requête,
-     * suppression optionnelle du slash final et de l'ancre `#hash`).
+     * Compare deux URLs après normalisation.
      *
+     * @static
+     * @method equals
      * @param {string} urlA - Première URL.
      * @param {string} urlB - Seconde URL.
-     * @param {Object} [options={}] - Options de normalisation (`stripHash`, `stripTrailingSlash`, `sortQuery`).
+     * @param {Object|string} [options={}] - Options de normalisation (`stripHash`, `stripTrailingSlash`, `stripQuery`, `sortQuery`).
      * @returns {boolean} `true` si les deux URLs sont équivalentes, sinon `false`.
      *
      * @example <caption>Exemple 1 : Paramètres de requête dans un ordre différent</caption>
@@ -267,9 +289,10 @@ export class NUrl {
     // =========================================================================
 
     /**
-     * Décompose une URL en un objet structuré contenant tous ses composants,
-     * ou retourne `null` si l'URL est invalide.
+     * Décompose une URL en un objet structuré contenant ses composants, ou retourne `null` si invalide.
      *
+     * @static
+     * @method parse
      * @param {string} url - URL à analyser.
      * @returns {{
      *   href: string,
@@ -289,12 +312,7 @@ export class NUrl {
      *
      * @example <caption>Exemple 1 : Décomposer une URL complète</caption>
      * const info = NUrl.parse('https://api.nlib.dev:8443/v1/users?role=admin#top');
-     * console.log(info.protocol); // 'https'
-     * console.log(info.hostname); // 'api.nlib.dev'
-     * console.log(info.port);     // '8443'
-     * console.log(info.pathname); // '/v1/users'
-     * console.log(info.query);    // { role: 'admin' }
-     * console.log(info.hash);     // 'top'
+     * console.log(info.protocol, info.hostname, info.port); // 'https' 'api.nlib.dev' '8443'
      *
      * @example <caption>Exemple 2 : Décomposer une URL relative</caption>
      * const rel = NUrl.parse('/articles?page=3');
@@ -324,8 +342,10 @@ export class NUrl {
     }
 
     /**
-     * Extrait le protocole sans les deux-points (ex: `'https'`, `'http'`), ou `''` si relatif/invalide.
+     * Extrait le protocole sans les deux-points (`'https'`, `'http'`), ou `''` si relatif ou invalide.
      *
+     * @static
+     * @method getProtocol
      * @param {string} url - URL cible.
      * @returns {string} Protocole en minuscules ou `''`.
      *
@@ -342,6 +362,8 @@ export class NUrl {
     /**
      * Extrait le nom de domaine (`hostname`, sans le port) d'une URL.
      *
+     * @static
+     * @method getDomain
      * @param {string} url - URL cible.
      * @param {boolean} [stripWww=false] - Si `true`, retire le préfixe `'www.'`.
      * @returns {string} Nom de domaine ou `''` si invalide.
@@ -361,8 +383,10 @@ export class NUrl {
     }
 
     /**
-     * Extrait le chemin (`pathname`) d'une URL (ex: `'/v1/users'`).
+     * Extrait le chemin (`pathname`) d'une URL.
      *
+     * @static
+     * @method getPath
      * @param {string} url - URL cible.
      * @returns {string} Chemin de l'URL ou `''` si invalide.
      *
@@ -377,8 +401,10 @@ export class NUrl {
     }
 
     /**
-     * Découpe le chemin (`pathname`) d'une URL en un tableau de segments propres (sans slashs vides).
+     * Découpe le chemin (`pathname`) d'une URL en un tableau de segments décodés.
      *
+     * @static
+     * @method getPathSegments
      * @param {string} url - URL ou chemin à découper.
      * @returns {string[]} Tableau des segments du chemin.
      *
@@ -386,7 +412,7 @@ export class NUrl {
      * console.log(NUrl.getPathSegments('https://nlib.dev/api/v1/users/42/'));
      * // ['api', 'v1', 'users', '42']
      *
-     * @example <caption>Exemple 2 : URL racine retourne un tableau vide</caption>
+     * @example <caption>Exemple 2 : URL racine</caption>
      * console.log(NUrl.getPathSegments('https://nlib.dev/')); // []
      */
     static getPathSegments(url) {
@@ -397,12 +423,20 @@ export class NUrl {
         return pathname
             .split('/')
             .filter((seg) => seg.length > 0)
-            .map((seg) => decodeURIComponent(seg));
+            .map((seg) => {
+                try {
+                    return decodeURIComponent(seg);
+                } catch {
+                    return seg;
+                }
+            });
     }
 
     /**
      * Extrait l'ancre (`hash` sans le `'#'`) d'une URL.
      *
+     * @static
+     * @method getHash
      * @param {string} url - URL cible.
      * @returns {string} Valeur du hash ou `''`.
      *
@@ -421,9 +455,10 @@ export class NUrl {
     // =========================================================================
 
     /**
-     * Convertit une chaîne de requête (`'?a=1&b=2'` ou une URL complète) en un objet clé-valeur.
-     * Si une même clé apparaît plusieurs fois (`'?tag=js&tag=php'`), sa valeur devient un tableau `['js', 'php']`.
+     * Convertit une chaîne de requête ou une URL complète en objet clé-valeur.
      *
+     * @static
+     * @method parseQueryString
      * @param {string} queryOrUrl - Chaîne de requête ou URL complète.
      * @returns {Object<string, string|string[]>} Objet contenant les paramètres décodés.
      *
@@ -468,10 +503,11 @@ export class NUrl {
     }
 
     /**
-     * Sérialise un objet de paramètres en une chaîne de requête URL encodée (sans `'?'` initial par défaut).
-     * Ignore les valeurs `undefined` et `null`. Supporte les tableaux de valeurs.
+     * Sérialise un objet de paramètres en chaîne de requête URL encodée.
      *
-     * @param {Object<string, any>} params - Objet contenant les paramètres.
+     * @static
+     * @method stringifyQueryParams
+     * @param {Object<string, any>|string} params - Objet ou chaîne JSON contenant les paramètres.
      * @param {boolean} [prefixQuestionMark=false] - Si `true`, préfixe la chaîne non vide par `'?'`.
      * @returns {string} Chaîne de requête encodée.
      *
@@ -484,14 +520,15 @@ export class NUrl {
      * // '?active=true'
      */
     static stringifyQueryParams(params, prefixQuestionMark = false) {
-        if (!params || typeof params !== 'object') {
+        const obj = NJson.isPlainObject(params) ? params : NJson.parse(params, null);
+        if (!NJson.isPlainObject(obj)) {
             return '';
         }
         const searchParams = new URLSearchParams();
-        const keys = Object.keys(params);
+        const keys = Object.keys(obj);
         for (let i = 0; i < keys.length; i++) {
             const key = keys[i];
-            const val = params[key];
+            const val = obj[key];
             if (val === undefined || val === null) {
                 continue;
             }
@@ -515,6 +552,8 @@ export class NUrl {
     /**
      * Récupère la valeur d'un paramètre de requête spécifique dans une URL.
      *
+     * @static
+     * @method getQueryParam
      * @param {string} url - URL cible.
      * @param {string} paramName - Nom du paramètre à récupérer.
      * @param {any} [fallback=null] - Valeur retournée si le paramètre est absent.
@@ -535,11 +574,12 @@ export class NUrl {
     }
 
     /**
-     * Ajoute ou met à jour un ou plusieurs paramètres de requête dans une URL.
-     * Si une valeur vaut `null` ou `undefined`, le paramètre correspondant est supprimé.
+     * Ajoute, met à jour ou supprime (`null`/`undefined`) des paramètres de requête dans une URL.
      *
+     * @static
+     * @method setQueryParams
      * @param {string} url - URL initiale (absolue ou relative).
-     * @param {Object<string, any>} params - Dictionnaire des paramètres à définir.
+     * @param {Object<string, any>|string} params - Dictionnaire ou chaîne JSON des paramètres à définir.
      * @returns {string} Nouvelle URL avec les paramètres mis à jour.
      *
      * @example <caption>Exemple 1 : Ajouter et modifier des paramètres</caption>
@@ -552,15 +592,16 @@ export class NUrl {
      */
     static setQueryParams(url, params) {
         const resolved = NUrl.#toUrlInstance(url);
-        if (!resolved || !params || typeof params !== 'object') {
+        const obj = NJson.isPlainObject(params) ? params : NJson.parse(params, null);
+        if (!resolved || !NJson.isPlainObject(obj)) {
             return typeof url === 'string' ? url : '';
         }
         const { instance, isRelative } = resolved;
-        const keys = Object.keys(params);
+        const keys = Object.keys(obj);
 
         for (let i = 0; i < keys.length; i++) {
             const key = keys[i];
-            const val = params[key];
+            const val = obj[key];
             instance.searchParams.delete(key);
             if (val === undefined || val === null) {
                 continue;
@@ -582,6 +623,8 @@ export class NUrl {
     /**
      * Supprime un ou plusieurs paramètres de requête d'une URL.
      *
+     * @static
+     * @method removeQueryParams
      * @param {string} url - URL initiale.
      * @param {string|string[]} paramNames - Nom du paramètre (ou tableau de noms) à supprimer.
      * @returns {string} URL nettoyée des paramètres indiqués.
@@ -614,11 +657,12 @@ export class NUrl {
     // =========================================================================
 
     /**
-     * Assemble proprement une URL de base et plusieurs segments de chemin en évitant les doubles
-     * barres obliques (`//`) ou les barres manquantes.
+     * Assemble une URL de base et des segments de chemin en normalisant les séparateurs `/`.
      *
+     * @static
+     * @method join
      * @param {...string} segments - Base URL et segments de chemin à joindre.
-     * @returns {string} URL ou chemin joint proprement.
+     * @returns {string} URL ou chemin joint.
      *
      * @example <caption>Exemple 1 : Joindre une base et plusieurs segments</caption>
      * console.log(NUrl.join('https://api.nlib.dev/', '/v1/', '/users/', 'profile'));
@@ -674,13 +718,15 @@ export class NUrl {
     /**
      * Construit une URL complète à partir d'un objet de configuration.
      *
-     * @param {Object} parts - Composants de l'URL à construire.
-     * @param {string} [parts.base] - URL de base (ex: `'https://api.nlib.dev'`).
+     * @static
+     * @method build
+     * @param {Object|string} [parts={}] - Composants de l'URL à construire (objet ou JSON).
+     * @param {string} [parts.base] - URL de base.
      * @param {string} [parts.protocol='https'] - Protocole si `base` n'est pas fourni.
      * @param {string} [parts.hostname=''] - Nom d'hôte si `base` n'est pas fourni.
      * @param {number|string} [parts.port=''] - Port éventuel.
      * @param {string|string[]} [parts.path=''] - Chemin ou tableau de segments de chemin.
-     * @param {Object<string, any>} [parts.query={}] - Paramètres de requête.
+     * @param {Object<string, any>|string} [parts.query={}] - Paramètres de requête.
      * @param {string} [parts.hash=''] - Ancre (`#hash`).
      * @returns {string} URL complète construite.
      *
@@ -703,33 +749,37 @@ export class NUrl {
      * // 'http://localhost:8080/health'
      */
     static build(parts = {}) {
-        if (!parts || typeof parts !== 'object') {
+        const cfg = NJson.isPlainObject(parts) ? parts : NJson.parse(parts, null);
+        if (!NJson.isPlainObject(cfg)) {
             return '';
         }
 
         let baseStr = '';
-        if (typeof parts.base === 'string' && parts.base.trim().length > 0) {
-            baseStr = parts.base.trim();
-        } else if (typeof parts.hostname === 'string' && parts.hostname.trim().length > 0) {
-            const proto = (parts.protocol || 'https').replace(/:\/?\/?$/, '');
-            const host = parts.hostname.trim();
-            const port = parts.port ? `:${parts.port}` : '';
+        if (typeof cfg.base === 'string' && cfg.base.trim().length > 0) {
+            baseStr = cfg.base.trim();
+        } else if (typeof cfg.hostname === 'string' && cfg.hostname.trim().length > 0) {
+            const proto = (cfg.protocol || 'https').replace(/:\/?\/?$/, '');
+            const host = cfg.hostname.trim();
+            const port = cfg.port ? `:${cfg.port}` : '';
             baseStr = `${proto}://${host}${port}`;
         }
 
-        const pathSegments = Array.isArray(parts.path) ? parts.path : [parts.path || ''];
+        const pathSegments = Array.isArray(cfg.path) ? cfg.path : [cfg.path || ''];
         let fullUrl = baseStr ? NUrl.join(baseStr, ...pathSegments) : NUrl.join(...pathSegments);
 
         if (!fullUrl) {
             return '';
         }
 
-        if (parts.query && typeof parts.query === 'object') {
-            fullUrl = NUrl.setQueryParams(fullUrl, parts.query);
+        if (cfg.query) {
+            const queryObj = NJson.isPlainObject(cfg.query) ? cfg.query : NJson.parse(cfg.query, null);
+            if (NJson.isPlainObject(queryObj)) {
+                fullUrl = NUrl.setQueryParams(fullUrl, queryObj);
+            }
         }
 
-        if (typeof parts.hash === 'string' && parts.hash.trim().length > 0) {
-            const cleanHash = parts.hash.trim().replace(/^#/, '');
+        if (typeof cfg.hash === 'string' && cfg.hash.trim().length > 0) {
+            const cleanHash = cfg.hash.trim().replace(/^#/, '');
             fullUrl = `${fullUrl.split('#')[0]}#${cleanHash}`;
         }
 
@@ -737,11 +787,12 @@ export class NUrl {
     }
 
     /**
-     * Normalise une URL (domaine en minuscules, suppression du slash final superflu,
-     * tri alphabétique des paramètres de requête et suppression optionnelle du hash ou des paramètres).
+     * Normalise une URL (casse du domaine, slash final, tri des paramètres de requête, suppression optionnelle du hash ou de la query).
      *
+     * @static
+     * @method normalize
      * @param {string} url - URL à normaliser.
-     * @param {Object} [options={}] - Options de normalisation.
+     * @param {Object|string} [options={}] - Options de normalisation (objet ou JSON).
      * @param {boolean} [options.stripTrailingSlash=true] - Si `true`, retire le `'/'` final du chemin (hors racine `'/'`).
      * @param {boolean} [options.stripHash=false] - Si `true`, retire l'ancre `#...`.
      * @param {boolean} [options.stripQuery=false] - Si `true`, retire tous les paramètres `?a=1...`.
@@ -765,10 +816,11 @@ export class NUrl {
             return '';
         }
         const { instance, isRelative } = resolved;
-        const stripTrailingSlash = options?.stripTrailingSlash ?? true;
-        const stripHash = options?.stripHash ?? false;
-        const stripQuery = options?.stripQuery ?? false;
-        const sortQuery = options?.sortQuery ?? true;
+        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const stripTrailingSlash = opts.stripTrailingSlash ?? true;
+        const stripHash = opts.stripHash ?? false;
+        const stripQuery = opts.stripQuery ?? false;
+        const sortQuery = opts.sortQuery ?? true;
 
         if (stripTrailingSlash && instance.pathname.length > 1) {
             instance.pathname = instance.pathname.replace(/\/+$/, '');
@@ -790,16 +842,17 @@ export class NUrl {
     // =========================================================================
 
     /**
-     * Encode une chaîne de caractères (ou composant d'URL) au format RFC 3986
-     * (`encodeURIComponent` renforcé qui encode également `!`, `'`, `(`, `)`, `*`).
+     * Encode une chaîne de caractères (ou composant d'URL) au format RFC 3986.
      *
+     * @static
+     * @method encode
      * @param {string|number} value - Texte ou valeur à encoder pour l'URL.
-     * @returns {string} Chaîne encodée sûre pour une URL.
+     * @returns {string} Chaîne encodée.
      *
      * @example <caption>Exemple 1 : Encoder un paramètre contenant des caractères spéciaux</caption>
      * console.log(NUrl.encode('a&b=c?d/e')); // 'a%26b%3Dc%3Fd%2Fe'
      *
-     * @example <caption>Exemple 2 : Encoder des parenthèses et apostrophes (RFC 3986)</caption>
+     * @example <caption>Exemple 2 : Encoder des parenthèses et apostrophes</caption>
      * console.log(NUrl.encode("l'été (2026)")); // 'l%27%C3%A9t%C3%A9%20%282026%29'
      */
     static encode(value) {
@@ -813,10 +866,12 @@ export class NUrl {
     }
 
     /**
-     * Décode une chaîne encodée pour l'URL (gère aussi les `'+'` issus des formulaires `application/x-www-form-urlencoded`).
+     * Décode une chaîne encodée pour l'URL (gère aussi `'+'` issu des formulaires).
      *
+     * @static
+     * @method decode
      * @param {string} encodedValue - Chaîne encodée à décoder.
-     * @returns {string} Chaîne décodée en clair.
+     * @returns {string} Chaîne décodée.
      *
      * @example <caption>Exemple 1 : Décoder un composant d'URL</caption>
      * console.log(NUrl.decode('a%26b%3Dc%3Fd%2Fe')); // 'a&b=c?d/e'
@@ -830,25 +885,24 @@ export class NUrl {
         }
         try {
             return decodeURIComponent(encodedValue.replace(/\+/g, '%20'));
-        } catch (error) {
-            NLog.warn('NUrl.decode: Échec du décodage URI', { error, encodedValue });
+        } catch {
             return encodedValue;
         }
     }
 
     /**
-     * Encode une chaîne de texte en Base64URL (RFC 4648 §5 : remplace `'+'` par `'-'`, `'/'` par `'_'`
-     * et supprime le remplissage `'='`) afin qu'elle puisse être passée directement dans un chemin
-     * ou paramètre d'URL sans caractères spéciaux.
+     * Encode une chaîne de texte en Base64URL (RFC 4648 §5).
      *
+     * @static
+     * @method encodeBase64Url
      * @param {string|number} text - Texte ou valeur à encoder en Base64URL.
-     * @returns {string} Jeton Base64URL sûr pour les URLs.
+     * @returns {string} Jeton Base64URL.
      *
-     * @example <caption>Exemple 1 : Encoder un texte ou JSON pour une URL</caption>
+     * @example <caption>Exemple 1 : Encoder un texte pour une URL</caption>
      * const token = NUrl.encodeBase64Url('user:42|role:admin');
      * console.log(token); // 'dXNlcjo0Mnxyb2xlOmFkbWlu'
      *
-     * @example <caption>Exemple 2 : Décoder ensuite avec decodeBase64Url</caption>
+     * @example <caption>Exemple 2 : Encoder puis décoder</caption>
      * const token = NUrl.encodeBase64Url('https://nlib.dev/?a=1&b=2');
      * console.log(NUrl.decodeBase64Url(token)); // 'https://nlib.dev/?a=1&b=2'
      */
@@ -868,15 +922,17 @@ export class NUrl {
     }
 
     /**
-     * Décode une chaîne Base64URL (RFC 4648 §5) en texte UTF-8 clair.
+     * Décode une chaîne Base64URL (RFC 4648 §5) en texte UTF-8.
      *
+     * @static
+     * @method decodeBase64Url
      * @param {string} base64Url - Jeton Base64URL à décoder.
      * @returns {string} Texte décodé, ou `''` si le jeton est invalide.
      *
      * @example <caption>Exemple 1 : Décoder un jeton Base64URL</caption>
      * console.log(NUrl.decodeBase64Url('dXNlcjo0Mnxyb2xlOmFkbWlu')); // 'user:42|role:admin'
      *
-     * @example <caption>Exemple 2 : Jeton invalide retourne une chaîne vide</caption>
+     * @example <caption>Exemple 2 : Jeton invalide</caption>
      * console.log(NUrl.decodeBase64Url('***invalide***')); // ''
      */
     static decodeBase64Url(base64Url) {
@@ -894,24 +950,23 @@ export class NUrl {
                 bytes[i] = binary.charCodeAt(i);
             }
             return new TextDecoder().decode(bytes);
-        } catch (error) {
-            NLog.warn('NUrl.decodeBase64Url: Format Base64URL invalide', { error, base64Url });
+        } catch {
             return '';
         }
     }
 
     /**
-     * Masque / obfusque un identifiant de table (ex: `1`, `42`, `'cmd_99'`) ou un texte court
-     * sous forme de jeton alphanumérique Base64URL signé et mélangé par une clé (`salt`),
-     * afin que les IDs séquentiels de base de données ne soient pas visibles ni devinables dans les URLs.
+     * Obfusque un identifiant ou texte sous forme de jeton Base64URL avec somme de contrôle liée à une clé (`salt`).
      *
-     * @param {number|string} idOrValue - Identifiant de table (ex: `42`) ou texte à masquer.
-     * @param {string} [salt='nlib-url-key'] - Clé secrète de mélange (doit être la même au décodage).
-     * @returns {string} Jeton obfusqué sûr pour les URLs (sans `'+'`, `'/'` ni `'='`), ou `''` si invalide.
+     * @static
+     * @method encodeId
+     * @param {number|string} idOrValue - Identifiant ou texte à masquer.
+     * @param {string} [salt='nlib-url-key'] - Clé secrète de mélange.
+     * @returns {string} Jeton obfusqué, ou `''` si invalide.
      *
-     * @example <caption>Exemple 1 : Masquer un ID de table SQLite/SQL pour une route URL</caption>
+     * @example <caption>Exemple 1 : Masquer un ID numérique</caption>
      * const maskedId = NUrl.encodeId(42, 'mon-secret');
-     * console.log(maskedId); // ex: 'E1x9fG0=' -> 'E1x9fG0' (aucun chiffre '42' visible)
+     * console.log(NUrl.decodeId(maskedId, 'mon-secret', true)); // 42
      *
      * @example <caption>Exemple 2 : Masquer une clé composite</caption>
      * const token = NUrl.encodeId('facture:2026:105', 'mon-secret');
@@ -925,7 +980,6 @@ export class NUrl {
         const keyStr = typeof salt === 'string' && salt.length > 0 ? salt : 'nlib-url-key';
         const keyBytes = new TextEncoder().encode(keyStr);
 
-        // Calcul d'une somme de contrôle 16-bit (checksum) liée au sel et à la valeur
         let checksum = 0x5a3c;
         for (let i = 0; i < keyBytes.length; i++) {
             checksum = ((checksum << 5) - checksum + keyBytes[i]) & 0xffff;
@@ -935,13 +989,11 @@ export class NUrl {
             checksum = ((checksum << 5) - checksum + payloadBytes[i]) & 0xffff;
         }
 
-        // Construction : [checksumHigh, checksumLow, ...payloadBytes]
         const combined = new Uint8Array(2 + payloadBytes.length);
         combined[0] = (checksum >>> 8) & 0xff;
         combined[1] = checksum & 0xff;
         combined.set(payloadBytes, 2);
 
-        // Mélange XOR déterministe avec les octets de la clé et la position
         for (let i = 0; i < combined.length; i++) {
             const k = keyBytes[i % keyBytes.length] ^ ((i * 31 + 17) & 0xff);
             combined[i] = combined[i] ^ k;
@@ -958,19 +1010,20 @@ export class NUrl {
     }
 
     /**
-     * Décode et vérifie l'intégrité d'un identifiant ou texte préalablement obfusqué avec `encodeId()`.
-     * Si le jeton a été altéré dans l'URL ou si le `salt` ne correspond pas, retourne `null`.
+     * Décode et vérifie l'intégrité d'un identifiant ou texte obfusqué avec `encodeId()`.
      *
+     * @static
+     * @method decodeId
      * @param {string} token - Jeton obfusqué extrait de l'URL.
      * @param {string} [salt='nlib-url-key'] - Clé secrète utilisée lors de l'appel à `encodeId()`.
      * @param {boolean} [asNumber=false] - Si `true`, convertit le résultat en `number` s'il est numérique.
-     * @returns {string|number|null} Valeur originale décodée, ou `null` si le jeton est invalide/falsifié.
+     * @returns {string|number|null} Valeur originale décodée, ou `null` si invalide ou altéré.
      *
      * @example <caption>Exemple 1 : Décoder un ID numérique en nombre</caption>
      * const token = NUrl.encodeId(42, 'mon-secret');
      * console.log(NUrl.decodeId(token, 'mon-secret', true)); // 42
      *
-     * @example <caption>Exemple 2 : Jeton modifié ou mauvais secret retourne null</caption>
+     * @example <caption>Exemple 2 : Mauvais secret</caption>
      * const token = NUrl.encodeId(42, 'mon-secret');
      * console.log(NUrl.decodeId(token, 'autre-secret')); // null
      */
@@ -996,7 +1049,6 @@ export class NUrl {
             const keyStr = typeof salt === 'string' && salt.length > 0 ? salt : 'nlib-url-key';
             const keyBytes = new TextEncoder().encode(keyStr);
 
-            // Inversion du mélange XOR
             for (let i = 0; i < combined.length; i++) {
                 const k = keyBytes[i % keyBytes.length] ^ ((i * 31 + 17) & 0xff);
                 combined[i] = combined[i] ^ k;
@@ -1005,7 +1057,6 @@ export class NUrl {
             const extractedChecksum = (combined[0] << 8) | combined[1];
             const payloadBytes = combined.slice(2);
 
-            // Vérification de la somme de contrôle (intégrité)
             let expectedChecksum = 0x5a3c;
             for (let i = 0; i < keyBytes.length; i++) {
                 expectedChecksum = ((expectedChecksum << 5) - expectedChecksum + keyBytes[i]) & 0xffff;
@@ -1024,8 +1075,7 @@ export class NUrl {
                 return Number.isFinite(num) ? num : null;
             }
             return decodedStr;
-        } catch (error) {
-            NLog.warn('NUrl.unmaskId: Échec du démasquage ou format invalide', { error, token });
+        } catch {
             return null;
         }
     }

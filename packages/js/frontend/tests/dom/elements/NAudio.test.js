@@ -1,4 +1,4 @@
-﻿import { describe, it, assert } from '../../index.js';
+import { describe, it, assert } from '../../index.js';
 import { NAudio, NMedia, NTag } from '../../../index.js';
 
 describe('NAudio (dom/elements/NAudio.js)', () => {
@@ -17,6 +17,7 @@ describe('NAudio (dom/elements/NAudio.js)', () => {
 
         assert.equal(audio instanceof NTag, true);
         assert.equal(audio.tagName, 'audio');
+        assert.equal(audio.hasClass('n-audio'), true);
         assert.equal(audio.src, '');
         assert.equal(audio.hasAttr('controls'), true);
         assert.equal(audio.hasAttr('loop'), true);

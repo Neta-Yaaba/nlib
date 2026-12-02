@@ -24,6 +24,9 @@ describe('NRadioBox (dom/elements/NRadioBox.js)', () => {
         radio.setDisabled(true);
         assert.equal(radio.isDisabled(), true);
 
+        radio.setText('enterprise');
+        assert.equal(radio.getValue(), 'enterprise');
+
         radio.destroy();
     });
 });

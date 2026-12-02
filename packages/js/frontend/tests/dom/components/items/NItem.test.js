@@ -34,7 +34,16 @@ describe('NItem (dom/components/items/NItem.js)', () => {
         assert.equal(item.matchesData({ ID: 129 }), true);
         assert.equal(item.matchesData({ ID: 999 }), false);
 
+        // setPrimaryKey ignore les chaînes vides ou blanches
+        item.setPrimaryKey('   ');
+        assert.equal(item.getPrimaryKey(), 'ID');
+
+        // setData ignore un tableau (non plain object) pour les données métier
+        item.setData([]);
+        assert.deepEqual(item.getData(), { ID: 129, title: 'Modifié', stock: 5 });
+
         item.destroy();
+        assert.equal(item.displayData({ title: 'Ignoré' }), item);
     });
 
     it('gère les états visuels, requestData() et notifyChange()', async () => {
@@ -65,5 +74,45 @@ describe('NItem (dom/components/items/NItem.js)', () => {
         assert.deepEqual(changes, [42]);
 
         item.destroy();
+        assert.equal(await item.requestData({ id: 8 }), null);
+    });
+
+    it('gère les accesseurs itemId/primaryKey, init(), applyLanguage() et notifyChange() différé', async () => {
+        const events = [];
+        class LifecycleItem extends NItem {
+            init() {
+                events.push('init');
+            }
+            displayData(data) {
+                events.push(`display:${data?.title || ''}`);
+                return super.displayData(data);
+            }
+        }
+
+        const item = new LifecycleItem({ data: { title: 'Sans ID', tag: 'alpha' } });
+        await Promise.resolve();
+
+        assert.equal(events.includes('init'), true);
+        assert.equal(item.matchesData({ tag: 'alpha' }), true);
+        assert.equal(item.matchesData({ tag: 'beta' }), false);
+
+        item.itemId = 99;
+        item.primaryKey = 'code';
+        assert.equal(item.itemId, 99);
+        assert.equal(item.primaryKey, 'code');
+
+        // applyLanguage() ré-appelle displayData() après la première initialisation
+        item.applyLanguage();
+        const beforeCount = events.length;
+        item.applyLanguage();
+        assert.equal(events.length > beforeCount, true);
+
+        // notifyChange différé lorsque l'élément est masqué
+        item.hide();
+        item.notifyChange(101, { action: 'sync' });
+        assert.equal(item.getLastEventId(), null);
+
+        item.destroy();
+        assert.equal(item.isDestroyed, true);
     });
 });

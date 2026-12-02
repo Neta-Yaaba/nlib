@@ -1,9 +1,10 @@
 /**
  * @file NMedia.js
- * @package @nlib/js-frontend
- * @description Classe de base média (`HTMLMediaElement`) héritant de `NTag` pour `NAudio` et `NVideo`.
- * Centralise la gestion des sources, de la lecture (`play`, `pause`, `stop`, `seek`),
- * du volume, de la vitesse de lecture et de l'état `isReady()`.
+ * @module @nlib/js-frontend/dom/elements/NMedia
+ * @description Classe de base des éléments média de NLib (`<audio>` et `<video>`) gérant les sources et la lecture.
+ * @see NTag
+ * @see NAudio
+ * @see NVideo
  */
 
 import { NTag } from './NTag.js';
@@ -11,7 +12,11 @@ import { NTag } from './NTag.js';
 /**
  * @class NMedia
  * @extends NTag
- * @description Classe de base commune aux balises média `<audio>` et `<video>`.
+ * @classdesc Classe de base commune aux balises média `<audio>` et `<video>`.
+ *
+ * @see NTag
+ * @see NAudio
+ * @see NVideo
  *
  * @example <caption>Exemple 1 : Instanciation directe</caption>
  * const media = new NMedia({ tagName: 'audio', src: '/sound.mp3', controls: true });
@@ -25,7 +30,20 @@ import { NTag } from './NTag.js';
  */
 export class NMedia extends NTag {
 
+    // =========================================================================
+    // Constantes statiques privées
+    // =========================================================================
+
+    /**
+     * Ensemble des balises HTML autorisées pour une instance `NMedia`.
+     * @type {Set<string>}
+     * @private
+     */
     static #ALLOWED_TAGS = new Set(['audio', 'video']);
+
+    // =========================================================================
+    // Constructeur
+    // =========================================================================
 
     /**
      * Crée une nouvelle instance `NMedia`.
@@ -102,6 +120,10 @@ export class NMedia extends NTag {
             this.setPlaybackRate(opts.playbackRate);
         }
     }
+
+    // =========================================================================
+    // Getters & Setters
+    // =========================================================================
 
     /**
      * Retourne l'attribut `src` du média.
@@ -233,6 +255,10 @@ export class NMedia extends NTag {
     set playbackRate(value) {
         this.setPlaybackRate(value);
     }
+
+    // =========================================================================
+    // Méthodes publiques — Sources et configuration
+    // =========================================================================
 
     /**
      * Définit l'URL source (`src`) du média et supprime les éventuels enfants `<source>` existants
@@ -436,6 +462,10 @@ export class NMedia extends NTag {
         return this;
     }
 
+    // =========================================================================
+    // Méthodes publiques — Lecture et état
+    // =========================================================================
+
     /**
      * Déplace la tête de lecture à une position donnée en secondes.
      *
@@ -605,6 +635,10 @@ export class NMedia extends NTag {
     isMuted() {
         return Boolean(this.element?.muted);
     }
+
+    // =========================================================================
+    // Méthodes publiques — Cycle de vie
+    // =========================================================================
 
     /**
      * Met la lecture en pause, libère les ressources et détruit l'instance `NMedia`.

@@ -1,18 +1,22 @@
 /**
  * @file NFrame.js
- * @package @nlib/js-frontend
- * @description Classe de base des vues et pages applicatives (`NFrame`) héritant de `NTag`.
- * Gère le titre, le lien de navigation, le mode flottant, la position de défilement,
- * les zones d'alerte d'état, le pull-to-refresh et le cycle de vie au sein de `NWindow`.
+ * @module @nlib/js-frontend/dom/components/frames/NFrame
+ * @description Composant page de NLib gérant les vues applicatives, la navigation, les alertes et le défilement.
+ * @see NTag
+ * @see NWindow
  */
 
+import { NLang, NStr, NUtil } from '../../../../backend/index.js';
 import { NTag } from '../../elements/NTag.js';
 import { NImage } from '../../elements/NImage.js';
 
 /**
  * @class NFrame
  * @extends NTag
- * @description Représente une page ou vue conteneur gérée par `NWindow`.
+ * @classdesc Représente une page ou vue conteneur gérée par `NWindow`.
+ *
+ * @see NTag
+ * @see NWindow
  *
  * @example <caption>Exemple 1 : Créer une page simple avec titre et URL</caption>
  * const page = new NFrame({
@@ -23,7 +27,7 @@ import { NImage } from '../../elements/NImage.js';
  *
  * @example <caption>Exemple 2 : Créer une sous-classe de page personnalisée</caption>
  * class ProfileFrame extends NFrame {
- *     _init() {
+ *     init() {
  *         this.setTitle('Profil');
  *         this.append(new NTag({ tagName: 'h1', text: 'Mon profil' }));
  *     }
@@ -48,6 +52,27 @@ export class NFrame extends NTag {
      * @private
      */
     #title = '';
+
+    /**
+     * Clé de traduction `NLang` associée au titre de la frame.
+     * @type {string|string[]|null}
+     * @private
+     */
+    #titleTextId = null;
+
+    /**
+     * Paramètres dynamiques associés à `#titleTextId`.
+     * @type {Object<string, any>|null}
+     * @private
+     */
+    #titleTextParams = null;
+
+    /**
+     * Indique que la mise à jour du titre provient d'`applyLanguage()`.
+     * @type {boolean}
+     * @private
+     */
+    #applyingTitleLanguage = false;
 
     /**
      * URL associée à la frame.
@@ -123,6 +148,8 @@ export class NFrame extends NTag {
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
      * @param {string} [options.tagName='div'] - Nom de la balise HTML racine.
      * @param {string} [options.title=''] - Titre de la frame.
+     * @param {string|string[]|null} [options.titleTextId] - Clé de traduction `NLang` pour le titre de la frame.
+     * @param {Object<string, any>|null} [options.titleTextParams] - Paramètres dynamiques du titre traduit.
      * @param {string} [options.url=''] - URL associée à la frame.
      * @param {string} [options.backUrl=''] - URL de retour arrière.
      * @param {boolean} [options.overlay=false] - Active le mode superposition (`overlay`).
@@ -141,6 +168,8 @@ export class NFrame extends NTag {
 
         const {
             title = '',
+            titleTextId = null,
+            titleTextParams = null,
             url = '',
             backUrl = '',
             overlay = Boolean(new.target.overlay),
@@ -152,7 +181,9 @@ export class NFrame extends NTag {
 
         this.addClass('n-frame');
 
-        if (title) {
+        if (titleTextId !== null && titleTextId !== undefined) {
+            this.setTitleTextId(titleTextId, titleTextParams);
+        } else if (title) {
             this.setTitle(title);
         }
         if (url) {
@@ -166,6 +197,9 @@ export class NFrame extends NTag {
         if (pullToRefresh) {
             this.setPullToRefresh(true);
         }
+        queueMicrotask(() => {
+            this.init();
+        });
     }
 
     /**
@@ -175,22 +209,22 @@ export class NFrame extends NTag {
      * @protected
      * @returns {void}
      *
-     * @example <caption>Exemple 1 : Redéfinir _init() dans une sous-classe</caption>
+     * @example <caption>Exemple 1 : Redéfinir init() dans une sous-classe</caption>
      * class DashboardFrame extends NFrame {
-     *     _init() {
+     *     init() {
      *         this.setTitle('Tableau de bord');
      *     }
      * }
      *
-     * @example <caption>Exemple 2 : Appeler super._init() lors d'un héritage</caption>
+     * @example <caption>Exemple 2 : Appeler super.init() lors d'un héritage</caption>
      * class AdminDashboardFrame extends DashboardFrame {
-     *     _init() {
-     *         super._init();
+     *     init() {
+     *         super.init();
      *         this.addClass('admin-view');
      *     }
      * }
      */
-    _init() {
+    init() {
         // Point d'extension protégé pour les sous-classes
     }
 
@@ -214,11 +248,108 @@ export class NFrame extends NTag {
         if (this.isDestroyed) {
             return this;
         }
+        if (!this.#applyingTitleLanguage && (this.#titleTextId !== null || this.#titleTextParams !== null)) {
+            this.#titleTextId = null;
+            this.#titleTextParams = null;
+            this.#syncTitleLangClass();
+        }
         this.#title = (title === null || title === undefined) ? '' : String(title);
         const win = this.getWindow();
         if (win && typeof win.getCurrentFrame === 'function' && win.getCurrentFrame() === this) {
             if (typeof document !== 'undefined') {
                 document.title = this.#title;
+            }
+        }
+        return this;
+    }
+
+    /**
+     * Associe une clé de traduction `NLang` et ses paramètres au titre de la frame (`#title` et `document.title`).
+     *
+     * @param {string|string[]|null} textId - Clé de traduction ou `null` pour dissocier.
+     * @param {Object<string, any>|null} [params=null] - Paramètres dynamiques transmis à `NLang.get()`.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Traduire le titre de la page</caption>
+     * frame.setTitleTextId('pages.profile', { user: 'Madi' });
+     *
+     * @example <caption>Exemple 2 : Dissocier la clé de traduction</caption>
+     * frame.setTitleTextId(null);
+     */
+    setTitleTextId(textId, params = null) {
+        if (this.isDestroyed) {
+            return this;
+        }
+        const isValid = Array.isArray(textId)
+            ? textId.length > 0
+            : (typeof textId === 'string' && textId.trim().length > 0);
+        if (!isValid) {
+            this.#titleTextId = null;
+            this.#titleTextParams = null;
+            this.#syncTitleLangClass();
+            return this;
+        }
+        this.#titleTextId = Array.isArray(textId) ? [...textId] : textId.trim();
+        this.#titleTextParams = params && typeof params === 'object' ? { ...params } : null;
+        this.#syncTitleLangClass();
+        return this.applyLanguage();
+    }
+
+    /**
+     * Retourne la clé de traduction associée au titre de la frame, ou `null`.
+     *
+     * @returns {string|string[]|null}
+     *
+     * @example <caption>Exemple 1 : Lire la clé du titre</caption>
+     * frame.setTitleTextId('pages.home');
+     * console.log(frame.getTitleTextId()); // 'pages.home'
+     *
+     * @example <caption>Exemple 2 : Frame sans clé de titre</caption>
+     * console.log(new NFrame().getTitleTextId()); // null
+     */
+    getTitleTextId() {
+        return this.#titleTextId;
+    }
+
+    /**
+     * Retourne une copie des paramètres de traduction associés au titre de la frame, ou `null`.
+     *
+     * @returns {Object<string, any>|null}
+     *
+     * @example <caption>Exemple 1 : Lire les paramètres du titre</caption>
+     * frame.setTitleTextId('pages.profile', { user: 'Madi' });
+     * console.log(frame.getTitleTextParams()); // { user: 'Madi' }
+     *
+     * @example <caption>Exemple 2 : Frame sans paramètres</caption>
+     * console.log(new NFrame().getTitleTextParams()); // null
+     */
+    getTitleTextParams() {
+        return this.#titleTextParams ? { ...this.#titleTextParams } : null;
+    }
+
+    /**
+     * Applique la langue courante sur les éléments hérités de `NTag` et sur le titre de la frame (`#title`).
+     *
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Réappliquer les traductions</caption>
+     * frame.setTitleTextId('pages.home').applyLanguage();
+     *
+     * @example <caption>Exemple 2 : Chaîner après changement de langue</caption>
+     * NLang.setLanguage('en');
+     * frame.applyLanguage();
+     */
+    applyLanguage() {
+        if (this.isDestroyed) {
+            return this;
+        }
+        super.applyLanguage();
+        if (this.#titleTextId !== null) {
+            this.#applyingTitleLanguage = true;
+            try {
+                this.setTitle(NLang.get(this.#titleTextId, this.#titleTextParams ?? {}));
+            } finally {
+                this.#applyingTitleLanguage = false;
             }
         }
         return this;
@@ -294,7 +425,7 @@ export class NFrame extends NTag {
      * }
      */
     matchesUrl(url) {
-        return this.#url === String(url ?? '');
+        return NStr.equals(this.#url, String(url ?? ''));
     }
 
     /**
@@ -342,7 +473,8 @@ export class NFrame extends NTag {
      *
      * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
      * class FormFrame extends NFrame {
-     *     canGoBack() { return !this.getState('dirty', false); }
+     *     #dirty = false;
+     *     canGoBack() { return !this.#dirty; }
      * }
      */
     canGoBack() {
@@ -515,8 +647,9 @@ export class NFrame extends NTag {
             this.initAlert();
         }
         if (this.#alertIcon) {
-            if (typeof icon === 'string' && icon.trim()) {
-                this.#alertIcon.setSrc(icon.trim()).show();
+            const cleanIcon = NStr.isString(icon) ? NStr.trim(icon) : '';
+            if (!NStr.isEmpty(cleanIcon)) {
+                this.#alertIcon.setSrc(cleanIcon).show();
             } else {
                 this.#alertIcon.setSrc(null).hide();
             }
@@ -562,13 +695,13 @@ export class NFrame extends NTag {
      */
     verifyAlert(data, emptyMessage = '') {
         if (!emptyMessage) {
-            emptyMessage = this.lang.get('no_data');
+            emptyMessage = NLang.get('no_data');
         }
         if (data && typeof data === 'object' && !Array.isArray(data) && data.error) {
             this.showAlert(String(data.message || data.error), data.icon ?? null);
             return true;
         }
-        if (this.util?.isEmpty?.(data)) {
+        if (NUtil.isEmpty(data)) {
             this.showAlert(emptyMessage);
             return true;
         }
@@ -696,7 +829,7 @@ export class NFrame extends NTag {
      * @example <caption>Exemple 1 : Écouter la mise en arrière-plan</caption>
      * frame.on('deactivate', () => console.log('Page masquée'));
      *
-     * @example 2 : Appel direct</caption>
+     * @example <caption>Exemple 2 : Appel direct</caption>
      * frame.onDeactivate();
      */
     onDeactivate(params = {}) {
@@ -791,10 +924,32 @@ export class NFrame extends NTag {
         if (this.isDestroyed) {
             return;
         }
+        this.#titleTextId = null;
+        this.#titleTextParams = null;
         this.#alertZone = null;
         this.#alertIcon = null;
         this.#alertText = null;
         super.destroy();
+    }
+
+    // =========================================================================
+    // Méthodes privées (Helpers internes)
+    // =========================================================================
+
+    /**
+     * Synchronise la classe `'n-lang'` sur la frame selon `#titleTextId` et `getTextId()`.
+     * @private
+     *
+     * @example <caption>Exemple 1 : Activer la classe lors de l'ajout d'une clé de titre</caption>
+     * this.#syncTitleLangClass();
+     *
+     * @example <caption>Exemple 2 : Mettre à jour après suppression de la clé</caption>
+     * this.#titleTextId = null;
+     * this.#syncTitleLangClass();
+     */
+    #syncTitleLangClass() {
+        const hasLang = this.#titleTextId !== null || this.getTextId() !== null;
+        this.toggleClass('n-lang', hasLang);
     }
 
     // =========================================================================

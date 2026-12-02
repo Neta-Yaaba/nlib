@@ -1,9 +1,21 @@
+/**
+ * @file NItem.js
+ * @module @nlib/js-frontend/dom/components/items/NItem
+ * @description Composant de base des éléments de liste de NLib gérant identifiant métier, données, états visuels et synchronisation.
+ * @see NTag
+ */
+
+import { NJson, NStr } from '../../../../backend/index.js';
 import { NTag } from '../../elements/NTag.js';
 
 /**
  * @class NItem
  * @extends NTag
- * @description Composant d'élément de liste (`.n-item`) gérant l'identifiant métier, les données, les états visuels et la synchronisation de visibilité.
+ * @classdesc Composant d'élément de liste (`.n-item`) gérant l'identifiant métier, les données, les états visuels et la synchronisation de visibilité.
+ *
+ * @see NTag
+ * @fires NItem#displaydata
+ * @fires NItem#change
  *
  * @example <caption>Exemple 1 : Créer un élément de liste avec données</caption>
  * const item = new NItem({ primaryKey: 'id', data: { id: 129, name: 'Produit A' } });
@@ -13,6 +25,10 @@ import { NTag } from '../../elements/NTag.js';
  * item.updateData({ title: 'Modifié' });
  */
 export class NItem extends NTag {
+
+    // =========================================================================
+    // Propriétés privées
+    // =========================================================================
 
     /**
      * Identifiant métier de l'élément.
@@ -69,6 +85,10 @@ export class NItem extends NTag {
      * @private
      */
     #hasInitializedLanguage = false;
+
+    // =========================================================================
+    // Constructeur
+    // =========================================================================
 
     /**
      * Crée une nouvelle instance `NItem`.
@@ -133,10 +153,43 @@ export class NItem extends NTag {
         if (data !== undefined) {
             this.setData(data);
         }
+        queueMicrotask(() => {
+            this.init();
+        });
     }
 
     /**
+     * Point d'extension protégé exécuté en micro-tâche après la construction pour initialiser le contenu DOM dans les sous-classes.
+     *
+     * @protected
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Construire la structure interne d'un item</caption>
+     * class ProductItem extends NItem {
+     *     init() {
+     *         this.addClass('product-item');
+     *     }
+     * }
+     *
+     * @example <caption>Exemple 2 : Appeler super.init() dans une sous-classe</caption>
+     * class FeaturedProductItem extends ProductItem {
+     *     init() {
+     *         super.init();
+     *         this.addClass('featured');
+     *     }
+     * }
+     */
+    init() {
+
+    }
+
+    // =========================================================================
+    // Getters & Setters
+    // =========================================================================
+
+    /**
      * Identifiant métier de l'élément.
+     * @readonly
      * @type {string|number|null}
      *
      * @example <caption>Exemple 1 : Lire l'identifiant métier</caption>
@@ -149,6 +202,17 @@ export class NItem extends NTag {
         return this.getItemId();
     }
 
+    /**
+     * Définit l'identifiant métier de l'élément via `setItemId()`.
+     *
+     * @param {string|number|null} value - Nouvel identifiant métier.
+     *
+     * @example <caption>Exemple 1 : Assigner un identifiant numérique</caption>
+     * item.itemId = 42;
+     *
+     * @example <caption>Exemple 2 : Réinitialiser l'identifiant</caption>
+     * item.itemId = null;
+     */
     set itemId(value) {
         this.setItemId(value);
     }
@@ -167,9 +231,24 @@ export class NItem extends NTag {
         return this.getPrimaryKey();
     }
 
+    /**
+     * Définit le nom de la clé primaire via `setPrimaryKey()`.
+     *
+     * @param {string} key - Nom de la clé primaire.
+     *
+     * @example <caption>Exemple 1 : Configurer la clé primaire</caption>
+     * item.primaryKey = 'ID';
+     *
+     * @example <caption>Exemple 2 : Utiliser une clé UUID</caption>
+     * item.primaryKey = 'uuid';
+     */
     set primaryKey(key) {
         this.setPrimaryKey(key);
     }
+
+    // =========================================================================
+    // Méthodes publiques — Identité & Données
+    // =========================================================================
 
     /**
      * Définit l'identifiant métier de l'élément.
@@ -216,8 +295,8 @@ export class NItem extends NTag {
      * item.setPrimaryKey('id');
      */
     setPrimaryKey(key) {
-        if (typeof key === 'string' && key.trim()) {
-            this.#primaryKey = key.trim();
+        if (NStr.isString(key) && !NStr.isEmpty(NStr.trim(key))) {
+            this.#primaryKey = NStr.trim(key);
         }
         return this;
     }
@@ -285,7 +364,7 @@ export class NItem extends NTag {
      * item.setData('index', 3);
      */
     setData(dataOrKey, value = undefined) {
-        if (value === undefined && (dataOrKey === null || typeof dataOrKey === 'object')) {
+        if (value === undefined && (dataOrKey === null || NJson.isPlainObject(dataOrKey))) {
             this.#itemData = dataOrKey ? { ...dataOrKey } : null;
             if (this.#itemData) {
                 const extractedId = this.#extractId(this.#itemData);
@@ -331,7 +410,7 @@ export class NItem extends NTag {
      * item.updateData({ price: 25, stock: 12 });
      */
     updateData(partial) {
-        if (!partial || typeof partial !== 'object') {
+        if (!NJson.isPlainObject(partial)) {
             return this;
         }
         if (!this.#itemData) {
@@ -362,23 +441,32 @@ export class NItem extends NTag {
      * }
      */
     async requestData(params = null) {
+        if (this.isDestroyed) {
+            return null;
+        }
         this.setLoading(true);
         try {
             let resolved = null;
             if (typeof this.fetchData === 'function') {
                 resolved = await this.fetchData(params);
-            } else if (params && typeof params === 'object' && !Array.isArray(params)) {
+            } else if (NJson.isPlainObject(params)) {
                 resolved = params;
             }
 
-            if (resolved && typeof resolved === 'object') {
+            if (this.isDestroyed) {
+                return null;
+            }
+
+            if (NJson.isPlainObject(resolved)) {
                 this.setData(resolved);
                 return resolved;
             }
             this.setData(null);
             return null;
         } finally {
-            this.setLoading(false);
+            if (!this.isDestroyed) {
+                this.setLoading(false);
+            }
         }
     }
 
@@ -396,7 +484,7 @@ export class NItem extends NTag {
      * console.log(item.matchesData({ id: 42, name: 'A' })); // true
      */
     matchesData(data) {
-        if (!data || typeof data !== 'object') {
+        if (!NJson.isPlainObject(data)) {
             return false;
         }
         const incomingId = this.#extractId(data);
@@ -431,6 +519,9 @@ export class NItem extends NTag {
      * }
      */
     displayData(data = this.#itemData) {
+        if (this.isDestroyed) {
+            return this;
+        }
         this.setLoading(false);
         this.emit('displaydata', { item: this, data });
         return this;
@@ -445,7 +536,8 @@ export class NItem extends NTag {
      * item.applyLanguage();
      *
      * @example <caption>Exemple 2 : Changement dynamique de langue</caption>
-     * item.setLanguage('en');
+     * NLang.setLanguage('en');
+     * item.applyLanguage();
      */
     applyLanguage() {
         super.applyLanguage();
@@ -455,6 +547,10 @@ export class NItem extends NTag {
         this.#hasInitializedLanguage = true;
         return this;
     }
+
+    // =========================================================================
+    // Méthodes publiques — États visuels
+    // =========================================================================
 
     /**
      * Active ou désactive l'état visuel de chargement (`.n-item--loading`).
@@ -557,6 +653,10 @@ export class NItem extends NTag {
     isDisabled() {
         return this.hasClass('n-item--disabled');
     }
+
+    // =========================================================================
+    // Méthodes publiques — Synchronisation & Cycle de vie
+    // =========================================================================
 
     /**
      * Définit les paramètres de synchronisation associés à l'élément.
@@ -686,7 +786,7 @@ export class NItem extends NTag {
      * this.#extractId({ ID: 9 }); // 9
      */
     #extractId(data) {
-        if (!data || typeof data !== 'object') {
+        if (!NJson.isPlainObject(data)) {
             return null;
         }
         const val = data[this.#primaryKey] ?? data.id ?? data.ID;

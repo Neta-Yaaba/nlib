@@ -1,0 +1,14 @@
+/**
+ * @file NDataList.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NDataList` (`.n-datalist`).
+ */
+
+.n-datalist {
+    padding: var(--n-space-1);
+    overflow-y: auto;
+}
+
+.n-datalist__panel {
+    width: 100%;
+}

@@ -1,24 +1,15 @@
 /**
  * @file NCrypto.js
- * @package @nlib/js-backend
- * @description Classe utilitaire statique de cryptographie basée sur l'API Web Crypto (`globalThis.crypto.subtle`)
- * dans l'écosystème NLib :
- * - Génération d'octets aléatoires cryptographiquement sûrs (`randomBytes`) et encodage Base64 / UTF-8 (`bytesToBase64`, `base64ToBytes`, `encodeBase64`, `decodeBase64`),
- * - Hachage SHA-256 (`sha256`),
- * - Gestion de clés asymétriques RSA-OAEP (`generateKeyPair`, `exportPublicKeyToPem`, `importPublicKeyFromPem`),
- * - Chiffrement et déchiffrement hybride RSA-OAEP + AES-256-CBC (`encrypt`, `decrypt`),
- * - Chiffrement et déchiffrement symétrique AES-256-CBC (`encryptSymmetric`, `decryptSymmetric`),
- * - Chiffrement et déchiffrement local AES-256-GCM avec clé persistée dans IndexedDB (`encryptLocal`, `decryptLocal`).
+ * @module @nlib/js-backend/utils/NCrypto
+ * @description Classe utilitaire statique pour le hachage, l'encodage Base64 et le chiffrement Web Crypto.
  */
 
 import { NLog } from '../log/NLog.js';
-import { NUtil } from './NUtil.js';
-import { NIndexedDB } from '../database/NIndexedDB.js';
+import { NJson } from './NJson.js';
 
 /**
  * @class NCrypto
- * @description Fournit les opérations cryptographiques statiques Web Crypto pour le hachage SHA-256,
- * l'encodage Base64 et le chiffrement symétrique, asymétrique, hybride et local dans NLib.
+ * @classdesc Utilitaire statique d'opérations cryptographiques, de hachage et d'encodage Base64.
  *
  * @example <caption>Exemple 1 : Hachage SHA-256 et encodage Base64</caption>
  * const hash = await NCrypto.sha256('nlib-secret');
@@ -30,7 +21,7 @@ import { NIndexedDB } from '../database/NIndexedDB.js';
  * const plain = await NCrypto.decryptSymmetric(payload, 'MaCleSecrete');
  * console.log(plain); // 'Données sensibles'
  *
- * @example <caption>Exemple 3 : Chiffrement asymétrique / hybride RSA-OAEP</caption>
+ * @example <caption>Exemple 3 : Chiffrement asymétrique RSA-OAEP</caption>
  * const keyPair = await NCrypto.generateKeyPair({ modulusLength: 2048, hash: 'SHA-256' });
  * if (keyPair) {
  *     const encrypted = await NCrypto.encrypt({ id: 42 }, keyPair.publicKey);
@@ -52,19 +43,20 @@ export class NCrypto {
     // =========================================================================
 
     /**
-     * Vérifie si l'API Web Crypto (`crypto.subtle` et `crypto.getRandomValues`) est disponible
-     * dans l'environnement d'exécution courant (navigateur, Web Worker ou Node.js récent).
+     * Vérifie si l'API Web Crypto est disponible dans l'environnement courant.
      *
-     * @returns {boolean} `true` si Web Crypto est pleinement disponible, sinon `false`.
+     * @static
+     * @method isWebCryptoAvailable
+     * @returns {boolean} `true` si Web Crypto est disponible, sinon `false`.
      *
      * @example <caption>Exemple 1 : Vérifier le support Web Crypto</caption>
      * if (NCrypto.isWebCryptoAvailable()) {
      *     console.log('Web Crypto prêt.');
      * }
      *
-     * @example <caption>Exemple 2 : Repli conditionnel avant une opération</caption>
+     * @example <caption>Exemple 2 : Stocker l'état de disponibilité</caption>
      * const canEncrypt = NCrypto.isWebCryptoAvailable();
-     * console.log(canEncrypt); // true dans un navigateur/contexte sécurisé
+     * console.log(canEncrypt);
      */
     static isWebCryptoAvailable() {
         return (
@@ -75,17 +67,18 @@ export class NCrypto {
     }
 
     /**
-     * Génère un tableau d'octets aléatoires cryptographiquement sûrs.
-     * Gère automatiquement le découpage par blocs de 65 536 octets imposé par `crypto.getRandomValues`.
+     * Génère un tableau d'octets aléatoires.
      *
-     * @param {number} [length=16] - Nombre d'octets aléatoires à générer (entier positif >= 1).
-     * @returns {Uint8Array} Tableau d'octets aléatoires, ou `Uint8Array(0)` si Web Crypto est indisponible ou la longueur invalide.
+     * @static
+     * @method randomBytes
+     * @param {number} [length=16] - Nombre d'octets à générer.
+     * @returns {Uint8Array} Tableau d'octets aléatoires, ou tableau vide en cas d'erreur.
      *
-     * @example <caption>Exemple 1 : Générer un IV de 16 octets</caption>
+     * @example <caption>Exemple 1 : Générer un vecteur de 16 octets</caption>
      * const iv = NCrypto.randomBytes(16);
      * console.log(iv.length); // 16
      *
-     * @example <caption>Exemple 2 : Générer un sel de 32 octets en Base64</caption>
+     * @example <caption>Exemple 2 : Générer un sel encodé en Base64</caption>
      * const salt = NCrypto.bytesToBase64(NCrypto.randomBytes(32));
      */
     static randomBytes(length = 16) {
@@ -116,15 +109,17 @@ export class NCrypto {
     }
 
     /**
-     * Convertit un tampon binaire (`Uint8Array` ou `ArrayBuffer`) en chaîne encodée en Base64.
+     * Convertit un tampon binaire en chaîne Base64.
      *
+     * @static
+     * @method bytesToBase64
      * @param {Uint8Array|ArrayBuffer} bytes - Données binaires à encoder.
-     * @returns {string} Chaîne Base64 correspondante, ou `''` si l'entrée est invalide ou vide.
+     * @returns {string} Chaîne Base64, ou `''` si l'entrée est invalide.
      *
-     * @example <caption>Exemple 1 : Encoder un Uint8Array en Base64</caption>
+     * @example <caption>Exemple 1 : Encoder un Uint8Array</caption>
      * console.log(NCrypto.bytesToBase64(new Uint8Array([78, 76, 105, 98]))); // 'TkxpYg=='
      *
-     * @example <caption>Exemple 2 : Encoder un ArrayBuffer en Base64</caption>
+     * @example <caption>Exemple 2 : Encoder un ArrayBuffer</caption>
      * const buffer = new Uint8Array([1, 2, 3, 4]).buffer;
      * console.log(NCrypto.bytesToBase64(buffer)); // 'AQIDBA=='
      */
@@ -150,16 +145,18 @@ export class NCrypto {
     }
 
     /**
-     * Décode une chaîne Base64 en tableau d'octets (`Uint8Array`).
+     * Décode une chaîne Base64 en tableau d'octets.
      *
+     * @static
+     * @method base64ToBytes
      * @param {string} base64 - Chaîne Base64 à décoder.
-     * @returns {Uint8Array} Tableau d'octets décodé, ou `Uint8Array(0)` si l'entrée est vide ou invalide.
+     * @returns {Uint8Array} Tableau d'octets décodé, ou tableau vide si invalide.
      *
-     * @example <caption>Exemple 1 : Décoder une chaîne Base64 en octets</caption>
+     * @example <caption>Exemple 1 : Décoder une chaîne Base64</caption>
      * const bytes = NCrypto.base64ToBytes('TkxpYg==');
      * console.log(Array.from(bytes)); // [78, 76, 105, 98]
      *
-     * @example <caption>Exemple 2 : Gestion d'une chaîne Base64 invalide</caption>
+     * @example <caption>Exemple 2 : Entrée invalide</caption>
      * const empty = NCrypto.base64ToBytes('###invalide###');
      * console.log(empty.length); // 0
      */
@@ -183,15 +180,17 @@ export class NCrypto {
     }
 
     /**
-     * Encode une chaîne de texte UTF-8 en Base64.
+     * Encode une chaîne UTF-8 en Base64.
      *
-     * @param {string} text - Texte en clair à encoder.
-     * @returns {string} Texte encodé en Base64, ou `''` si l'entrée n'est pas une chaîne non vide.
+     * @static
+     * @method encodeBase64
+     * @param {string} text - Texte à encoder.
+     * @returns {string} Chaîne Base64, ou `''` si l'entrée est invalide.
      *
-     * @example <caption>Exemple 1 : Encodage UTF-8 vers Base64</caption>
+     * @example <caption>Exemple 1 : Encodage UTF-8</caption>
      * console.log(NCrypto.encodeBase64('NLib 🔒'));
      *
-     * @example <caption>Exemple 2 : Encodage d'une chaîne accentuée</caption>
+     * @example <caption>Exemple 2 : Chaîne accentuée</caption>
      * console.log(NCrypto.encodeBase64('Sécurité')); // 'U8OpY3VyaXTDqQ=='
      */
     static encodeBase64(text) {
@@ -205,16 +204,18 @@ export class NCrypto {
     }
 
     /**
-     * Décode une chaîne Base64 en texte UTF-8 valide.
+     * Décode une chaîne Base64 en texte UTF-8.
      *
+     * @static
+     * @method decodeBase64
      * @param {string} base64 - Chaîne Base64 à décoder.
-     * @returns {string} Texte UTF-8 décodé, ou `''` si le format Base64 ou UTF-8 est invalide.
+     * @returns {string} Texte décodé, ou `''` si le décodage échoue.
      *
-     * @example <caption>Exemple 1 : Décodage Base64 vers UTF-8</caption>
+     * @example <caption>Exemple 1 : Décodage vers UTF-8</caption>
      * const encoded = NCrypto.encodeBase64('Bonjour');
      * console.log(NCrypto.decodeBase64(encoded)); // 'Bonjour'
      *
-     * @example <caption>Exemple 2 : Entrée invalide retournant une chaîne vide</caption>
+     * @example <caption>Exemple 2 : Entrée invalide</caption>
      * console.log(NCrypto.decodeBase64('invalide!')); // ''
      */
     static decodeBase64(base64) {
@@ -236,18 +237,20 @@ export class NCrypto {
     // =========================================================================
 
     /**
-     * Calcule l'empreinte cryptographique SHA-256 d'une donnée (chaîne ou `Uint8Array`)
-     * via Web Crypto.
+     * Calcule l'empreinte SHA-256 d'une donnée.
      *
-     * @param {string|Uint8Array|any} data - Donnée à hacher (convertie en chaîne UTF-8 si ce n'est pas un `Uint8Array`).
+     * @static
+     * @async
+     * @method sha256
+     * @param {string|Uint8Array|any} data - Donnée à hacher.
      * @param {'hex'|'base64'|'bytes'} [outputFormat='hex'] - Format de sortie souhaité.
-     * @returns {Promise<string|Uint8Array>} Empreinte au format demandé, ou `''` / `Uint8Array(0)` en cas d'indisponibilité ou d'erreur.
+     * @returns {Promise<string|Uint8Array>} Empreinte au format demandé, ou valeur vide en cas d'erreur.
      *
      * @example <caption>Exemple 1 : Empreinte hexadécimale</caption>
      * const hex = await NCrypto.sha256('nlib');
      * console.log(hex.length); // 64
      *
-     * @example <caption>Exemple 2 : Empreinte binaire (Uint8Array)</caption>
+     * @example <caption>Exemple 2 : Empreinte binaire</caption>
      * const bytes = await NCrypto.sha256('nlib', 'bytes');
      * console.log(bytes.length); // 32
      */
@@ -290,14 +293,17 @@ export class NCrypto {
     // =========================================================================
 
     /**
-     * Génère une paire de clés asymétriques RSA-OAEP (`publicKey` et `privateKey`) exportable.
+     * Génère une paire de clés asymétriques RSA-OAEP.
      *
-     * @param {Object} [options={}] - Options de génération de la paire de clés.
-     * @param {2048|3072|4096} [options.modulusLength=4096] - Taille du module RSA en bits (`2048`, `3072` ou `4096`).
-     * @param {'SHA-1'|'SHA-256'} [options.hash='SHA-1'] - Algorithme de hachage associé à RSA-OAEP.
-     * @returns {Promise<CryptoKeyPair|null>} Paire de clés `{ publicKey, privateKey }`, ou `null` en cas d'erreur ou de paramètre invalide.
+     * @static
+     * @async
+     * @method generateKeyPair
+     * @param {Object|string} [options={}] - Options de génération.
+     * @param {2048|3072|4096} [options.modulusLength=4096] - Taille du module RSA en bits.
+     * @param {'SHA-1'|'SHA-256'} [options.hash='SHA-1'] - Algorithme de hachage associé.
+     * @returns {Promise<CryptoKeyPair|null>} Paire de clés `{ publicKey, privateKey }`, ou `null` en cas d'erreur.
      *
-     * @example <caption>Exemple 1 : Génération avec les paramètres par défaut (4096 bits, SHA-1)</caption>
+     * @example <caption>Exemple 1 : Génération avec les paramètres par défaut</caption>
      * const pair = await NCrypto.generateKeyPair();
      *
      * @example <caption>Exemple 2 : Génération 2048 bits avec SHA-256</caption>
@@ -309,9 +315,9 @@ export class NCrypto {
             return null;
         }
 
-        const opts = (options && typeof options === 'object') ? options : {};
-        const modulusLength = opts.modulusLength ?? 4096;
-        const hash = opts.hash ?? 'SHA-1';
+        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const modulusLength = NJson.getNumber(opts, 'modulusLength', 4096);
+        const hash = NJson.getString(opts, 'hash', 'SHA-1');
 
         if (![2048, 3072, 4096].includes(modulusLength)) {
             NLog.warn('NCrypto.generateKeyPair: Taille RSA non autorisée.', { modulusLength });
@@ -341,19 +347,22 @@ export class NCrypto {
     }
 
     /**
-     * Exporte une clé publique `CryptoKey` au format PEM SPKI (`-----BEGIN PUBLIC KEY-----`).
+     * Exporte une clé publique `CryptoKey` au format PEM SPKI.
      *
-     * @param {CryptoKey} publicKey - Clé publique Web Crypto à exporter.
-     * @returns {Promise<string>} Clé formatée au standard PEM, ou `''` en cas d'échec.
+     * @static
+     * @async
+     * @method exportPublicKeyToPem
+     * @param {CryptoKey} publicKey - Clé publique à exporter.
+     * @returns {Promise<string>} Clé formatée en PEM, ou `''` en cas d'échec.
      *
-     * @example <caption>Exemple 1 : Exporter une clé publique en PEM</caption>
+     * @example <caption>Exemple 1 : Exporter une clé publique</caption>
      * const pair = await NCrypto.generateKeyPair({ modulusLength: 2048 });
      * if (pair) {
      *     const pem = await NCrypto.exportPublicKeyToPem(pair.publicKey);
      *     console.log(pem);
      * }
      *
-     * @example <caption>Exemple 2 : Gestion d'une clé absente ou invalide</caption>
+     * @example <caption>Exemple 2 : Clé invalide</caption>
      * const pem = await NCrypto.exportPublicKeyToPem(null);
      * console.log(pem); // ''
      */
@@ -379,16 +388,18 @@ export class NCrypto {
     }
 
     /**
-     * Importe une clé publique RSA-OAEP (SHA-1 pour compatibilité PHP OAEP)
-     * depuis une chaîne PEM au format SPKI.
+     * Importe une clé publique RSA-OAEP depuis une chaîne PEM SPKI.
      *
-     * @param {string} pemKey - Clé publique au format PEM (`-----BEGIN PUBLIC KEY-----...-----END PUBLIC KEY-----`).
-     * @returns {Promise<CryptoKey|null>} Clé publique `CryptoKey` prête pour le chiffrement, ou `null` si invalide.
+     * @static
+     * @async
+     * @method importPublicKeyFromPem
+     * @param {string} pemKey - Clé publique au format PEM.
+     * @returns {Promise<CryptoKey|null>} Clé publique importée, ou `null` si invalide.
      *
      * @example <caption>Exemple 1 : Importer une clé publique PEM</caption>
      * const pubKey = await NCrypto.importPublicKeyFromPem(pemString);
      *
-     * @example <caption>Exemple 2 : Importer la clé publique du serveur et vérifier sa validité</caption>
+     * @example <caption>Exemple 2 : Importer puis chiffrer</caption>
      * const serverKey = await NCrypto.importPublicKeyFromPem(serverPem);
      * if (serverKey) {
      *     const encrypted = await NCrypto.encrypt('Ping', serverKey);
@@ -432,20 +443,20 @@ export class NCrypto {
     // =========================================================================
 
     /**
-     * Chiffre une donnée (chaîne ou objet sérialisable en JSON) à l'aide d'une clé publique RSA (`CryptoKey`).
-     * - Si la taille <= 190 octets, utilise le chiffrement asymétrique direct (`type: 'asymmetric'`).
-     * - Au-delà, génère une clé éphémère AES-256-CBC pour chiffrer les données et chiffre cette clé
-     *   avec RSA-OAEP (`type: 'hybrid'`).
+     * Chiffre une donnée à l'aide d'une clé publique RSA.
      *
+     * @static
+     * @async
+     * @method encrypt
      * @param {any} data - Donnée à chiffrer.
-     * @param {CryptoKey|null} [publicKey=null] - Clé publique RSA `CryptoKey` (issue de `generateKeyPair()` ou `importPublicKeyFromPem()`).
-     * @returns {Promise<Object>} Charge chiffrée (`{ type, data }` ou `{ type, key, iv, data }`), ou `{}` en cas d'entrée vide ou d'erreur.
+     * @param {CryptoKey|null} [publicKey=null] - Clé publique RSA.
+     * @returns {Promise<Object>} Charge chiffrée (`{ type, data }` ou `{ type, key, iv, data }`), ou `{}` en cas d'erreur.
      *
-     * @example <caption>Exemple 1 : Chiffrer un message court (mode asymétrique)</caption>
+     * @example <caption>Exemple 1 : Chiffrer un message court</caption>
      * const payload = await NCrypto.encrypt('Message confidentiel', keyPair.publicKey);
      * console.log(payload.type); // 'asymmetric'
      *
-     * @example <caption>Exemple 2 : Chiffrer un objet volumineux (mode hybride RSA + AES)</caption>
+     * @example <caption>Exemple 2 : Chiffrer un objet volumineux</caption>
      * const largeObj = { token: 'x'.repeat(300), items: [1, 2, 3] };
      * const payload = await NCrypto.encrypt(largeObj, keyPair.publicKey);
      * console.log(payload.type); // 'hybrid'
@@ -463,7 +474,7 @@ export class NCrypto {
         try {
             const plainText = typeof data === 'string'
                 ? data
-                : JSON.stringify(data);
+                : NJson.stringify(data);
 
             const bytes = new TextEncoder().encode(plainText);
 
@@ -521,17 +532,19 @@ export class NCrypto {
     }
 
     /**
-     * Déchiffre une charge produite par `encrypt()` (mode `'asymmetric'` ou `'hybrid'`)
-     * à l'aide de la clé privée RSA (`CryptoKey`) correspondante.
+     * Déchiffre une charge produite par `encrypt()` à l'aide d'une clé privée RSA.
      *
-     * @param {Object|string} encryptedPayload - Objet ou chaîne JSON contenant la charge chiffrée.
-     * @param {CryptoKey|null} [privateKey=null] - Clé privée RSA `CryptoKey` issue de `generateKeyPair()`.
-     * @returns {Promise<string>} Texte en clair déchiffré, ou `''` en cas d'échec ou de données invalides.
+     * @static
+     * @async
+     * @method decrypt
+     * @param {Object|string} encryptedPayload - Charge chiffrée sous forme d'objet ou de chaîne JSON.
+     * @param {CryptoKey|null} [privateKey=null] - Clé privée RSA.
+     * @returns {Promise<string>} Texte déchiffré, ou `''` en cas d'échec.
      *
-     * @example <caption>Exemple 1 : Déchiffrer un objet chiffré reçu</caption>
+     * @example <caption>Exemple 1 : Déchiffrer un objet</caption>
      * const clearText = await NCrypto.decrypt(payload, keyPair.privateKey);
      *
-     * @example <caption>Exemple 2 : Déchiffrer une charge sérialisée en JSON</caption>
+     * @example <caption>Exemple 2 : Déchiffrer une chaîne JSON</caption>
      * const jsonPayload = JSON.stringify(payload);
      * const clearText = await NCrypto.decrypt(jsonPayload, keyPair.privateKey);
      */
@@ -543,11 +556,7 @@ export class NCrypto {
         let payload = encryptedPayload;
 
         if (typeof payload === 'string') {
-            try {
-                payload = JSON.parse(payload);
-            } catch {
-                return '';
-            }
+            payload = NJson.parse(payload, null);
         }
 
         if (!payload || typeof payload !== 'object' || !payload.data) {
@@ -610,16 +619,19 @@ export class NCrypto {
     // =========================================================================
 
     /**
-     * Chiffre une donnée en AES-256-CBC à partir d'une clé secrète dérivée par SHA-256.
+     * Chiffre une donnée en AES-256-CBC à partir d'une clé secrète.
      *
-     * @param {any} data - Donnée à chiffrer (convertie en chaîne UTF-8).
-     * @param {string} secretKey - Secret partagé servant à dériver la clé AES-256.
-     * @returns {Promise<{type: string, iv: string, data: string}|null>} Objet chiffré, ou `null` si les paramètres sont invalides ou en cas d'erreur.
+     * @static
+     * @async
+     * @method encryptSymmetric
+     * @param {any} data - Donnée à chiffrer.
+     * @param {string} secretKey - Clé secrète partagée.
+     * @returns {Promise<{ type: string, iv: string, data: string }|null>} Charge chiffrée, ou `null` en cas d'erreur.
      *
-     * @example <caption>Exemple 1 : Chiffrement symétrique d'une chaîne</caption>
+     * @example <caption>Exemple 1 : Chiffrer une chaîne</caption>
      * const res = await NCrypto.encryptSymmetric('Secret', 'MotDePasseFort');
      *
-     * @example <caption>Exemple 2 : Chiffrement symétrique d'un JSON sérialisé</caption>
+     * @example <caption>Exemple 2 : Chiffrer un JSON sérialisé</caption>
      * const res = await NCrypto.encryptSymmetric(JSON.stringify({ id: 10 }), 'ClePartagee');
      * console.log(res?.type); // 'aes-256-cbc'
      */
@@ -674,11 +686,14 @@ export class NCrypto {
     /**
      * Déchiffre une charge produite par `encryptSymmetric()`.
      *
-     * @param {Object|string} payload - Objet `{ type: 'aes-256-cbc', iv, data }` ou sa représentation JSON.
-     * @param {string} secretKey - Secret partagé identique à celui utilisé pour le chiffrement.
-     * @returns {Promise<string>} Texte en clair déchiffré, ou `''` si le déchiffrement échoue.
+     * @static
+     * @async
+     * @method decryptSymmetric
+     * @param {Object|string} payload - Charge chiffrée sous forme d'objet ou de chaîne JSON.
+     * @param {string} secretKey - Clé secrète partagée.
+     * @returns {Promise<string>} Texte déchiffré, ou `''` en cas d'échec.
      *
-     * @example <caption>Exemple 1 : Déchiffrement depuis l'objet retourné par encryptSymmetric</caption>
+     * @example <caption>Exemple 1 : Déchiffrement depuis un objet</caption>
      * const plain = await NCrypto.decryptSymmetric(encryptedObj, 'MotDePasseFort');
      *
      * @example <caption>Exemple 2 : Déchiffrement depuis une chaîne JSON</caption>
@@ -697,11 +712,7 @@ export class NCrypto {
         let parsed = payload;
 
         if (typeof payload === 'string') {
-            try {
-                parsed = JSON.parse(payload);
-            } catch {
-                return '';
-            }
+            parsed = NJson.parse(payload, null);
         }
 
         if (!parsed || typeof parsed !== 'object' || parsed.type !== 'aes-256-cbc' || !parsed.iv || !parsed.data) {
@@ -743,18 +754,18 @@ export class NCrypto {
     // =========================================================================
 
     /**
-     * Chiffre localement une donnée (chaîne ou objet sérialisable en JSON) en AES-256-GCM
-     * à l'aide d'une clé locale non exportable conservée dans IndexedDB (`NIndexedDB.instance`)
-     * et d'un IV aléatoire de 96 bits.
-     * Le résultat Base64 préfixe l'octet de version (`0x04`), l'IV de 12 octets et le texte chiffré authentifié.
+     * Chiffre localement une donnée en AES-256-GCM.
      *
+     * @static
+     * @async
+     * @method encryptLocal
      * @param {any} data - Donnée à chiffrer localement.
-     * @returns {Promise<string>} Chaîne Base64 versionnée (`0x04`), ou `''` en cas d'entrée vide, d'indisponibilité ou d'erreur.
+     * @returns {Promise<string>} Chaîne Base64 chiffrée, ou `''` en cas d'erreur.
      *
-     * @example <caption>Exemple 1 : Chiffrer un objet localement sans fournir de clé</caption>
+     * @example <caption>Exemple 1 : Chiffrer un objet localement</caption>
      * const token = await NCrypto.encryptLocal({ userId: 7, role: 'admin' });
      *
-     * @example <caption>Exemple 2 : Chiffrer une chaîne de texte pour le stockage local</caption>
+     * @example <caption>Exemple 2 : Chiffrer une chaîne</caption>
      * const cipher = await NCrypto.encryptLocal('Préférences confidentielles');
      */
     static async encryptLocal(data) {
@@ -770,7 +781,7 @@ export class NCrypto {
         try {
             const plainText = typeof data === 'string'
                 ? data
-                : JSON.stringify(data);
+                : NJson.stringify(data);
 
             const bytes = new TextEncoder().encode(plainText);
 
@@ -813,19 +824,21 @@ export class NCrypto {
     }
 
     /**
-     * Déchiffre une donnée produite par `encryptLocal()` en vérifiant la version (`0x04`)
-     * et l'authentification GCM.
+     * Déchiffre une donnée produite par `encryptLocal()`.
      *
-     * @param {string} encryptedData - Chaîne Base64 générée par `encryptLocal()`.
-     * @returns {Promise<string>} Chaîne en clair déchiffrée, ou `''` si la donnée est invalide ou l'authentification échoue.
+     * @static
+     * @async
+     * @method decryptLocal
+     * @param {string} encryptedData - Chaîne Base64 chiffrée.
+     * @returns {Promise<string>} Texte déchiffré, ou `''` en cas d'erreur.
      *
-     * @example <caption>Exemple 1 : Déchiffrer un objet JSON stocké localement</caption>
+     * @example <caption>Exemple 1 : Déchiffrer un objet JSON</caption>
      * const raw = await NCrypto.decryptLocal(token);
      * const obj = raw ? JSON.parse(raw) : null;
      *
-     * @example <caption>Exemple 2 : Déchiffrer une chaîne simple</caption>
+     * @example <caption>Exemple 2 : Déchiffrer une chaîne</caption>
      * const text = await NCrypto.decryptLocal(cipher);
-     * console.log(text); // 'Préférences confidentielles'
+     * console.log(text);
      */
     static async decryptLocal(encryptedData) {
         if (typeof encryptedData !== 'string' || !encryptedData) {
@@ -927,7 +940,8 @@ export class NCrypto {
 
         NCrypto.#localKeyPromise = (async () => {
             try {
-                const existingRes = await NIndexedDB.instance.get('ntable', 'n_local_key');
+                const { NIDB } = await import('../database/NIDB.js');
+                const existingRes = await NIDB.get('n_local_key');
                 if (!existingRes || !existingRes.ok) {
                     NLog.error(
                         'NCrypto.#generateLocalKey: Impossible de lire la clé locale depuis IndexedDB.',
@@ -955,7 +969,7 @@ export class NCrypto {
                     ['encrypt', 'decrypt']
                 );
 
-                const putRes = await NIndexedDB.instance.put('ntable', newKey, 'n_local_key');
+                const putRes = await NIDB.put('n_local_key', newKey);
                 if (!putRes || !putRes.ok) {
                     NLog.error(
                         'NCrypto.#generateLocalKey: Échec de persistance de la clé locale dans IndexedDB.',

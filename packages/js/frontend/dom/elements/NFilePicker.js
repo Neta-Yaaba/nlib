@@ -1,9 +1,18 @@
+/**
+ * @file NFilePicker.js
+ * @module @nlib/js-frontend/dom/elements/NFilePicker
+ * @description Composant sélecteur de fichiers de NLib basé sur `<input type="file">`.
+ * @see NTag
+ */
+
 import { NTag } from './NTag.js';
 
 /**
  * @class NFilePicker
  * @extends NTag
- * @description Élément natif `<input type="file">` (`.n-filepicker`) héritant de `NTag`.
+ * @classdesc Sélecteur de fichiers HTML5 avec filtrage par type, sélection multiple et validation.
+ *
+ * @see NTag
  *
  * @example <caption>Exemple 1 : Sélecteur d'images</caption>
  * const picker = new NFilePicker({ name: 'avatar', accept: 'image/*' });
@@ -12,6 +21,10 @@ import { NTag } from './NTag.js';
  * const docs = new NFilePicker({ accept: '.pdf', multiple: true });
  */
 export class NFilePicker extends NTag {
+
+    // =========================================================================
+    // Constructeur
+    // =========================================================================
 
     /**
      * Crée une nouvelle instance `NFilePicker`.
@@ -46,23 +59,41 @@ export class NFilePicker extends NTag {
         if (opts.autofocus) this.setAttr('autofocus', true);
     }
 
+    // =========================================================================
+    // Getters & Setters
+    // =========================================================================
+
     /**
-     * Nom du champ (`name`).
-     * @type {string}
+     * Retourne le nom du champ (`name`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le nom</caption>
      * console.log(fb.name);
      *
-     * @example <caption>Exemple 2 : Modifier le nom</caption>
-     * fb.name = 'documents';
+     * @example <caption>Exemple 2 : Champ sans nom</caption>
+     * console.log(new NFilePicker().name); // ''
      */
     get name() {
         return this.element?.name ?? '';
     }
 
+    /**
+     * Définit le nom du champ (`name`).
+     * @param {string|null} value - Nom du champ.
+     *
+     * @example <caption>Exemple 1 : Modifier le nom</caption>
+     * fb.name = 'documents';
+     *
+     * @example <caption>Exemple 2 : Supprimer le nom</caption>
+     * fb.name = null;
+     */
     set name(value) {
         this.setName(value);
     }
+
+    // =========================================================================
+    // Méthodes publiques — Configuration et fichiers
+    // =========================================================================
 
     /**
      * Définit ou retire l'attribut `name`.
@@ -136,6 +167,27 @@ export class NFilePicker extends NTag {
     getFiles() {
         return this.element?.files ? Array.from(this.element.files) : [];
     }
+
+    /**
+     * Retourne l'instance courante inchangée pour la balise `<input type="file">`.
+     *
+     * @param {*} _text - Paramètre ignoré.
+     * @returns {this} L'instance courante.
+     *
+     * @example <caption>Exemple 1 : Chaînage sur NFilePicker</caption>
+     * fb.setText('ignored').setAccept('image/*');
+     *
+     * @example <caption>Exemple 2 : Conservation des fichiers sélectionnés</caption>
+     * fb.setText('test');
+     * console.log(fb.getFiles().length);
+     */
+    setText(_text) {
+        return this;
+    }
+
+    // =========================================================================
+    // Méthodes publiques — État et validation
+    // =========================================================================
 
     /**
      * Active ou désactive le sélecteur de fichiers.

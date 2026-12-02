@@ -1,0 +1,83 @@
+/**
+ * @file NInputTextFormated.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NInputTextFormated` (`.n-inputtextformated`).
+ */
+
+.n-inputtextformated .n-input__box {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0;
+}
+
+.n-inputtextformated__editor {
+    width: 100%;
+    min-height: 6rem;
+    padding: var(--n-space-2);
+    outline: none;
+    overflow-y: auto;
+}
+
+.n-inputtextformated__editor:empty::before {
+    content: attr(data-placeholder);
+    color: var(--n-text-subtle);
+    pointer-events: none;
+}
+
+.n-inputtextformated__divider {
+    height: var(--n-border-width);
+    background: var(--n-border-color);
+}
+
+.n-inputtextformated__toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--n-space-1) var(--n-space-2);
+    background: var(--n-bg-subtle);
+}
+
+.n-inputtextformated__toolbar-left {
+    display: flex;
+    align-items: center;
+    gap: var(--n-space-1);
+    flex-wrap: wrap;
+}
+
+.n-inputtextformated__tool-btn {
+    min-width: 1.75rem;
+    height: 1.75rem;
+    padding: 0 var(--n-space-1);
+    border-radius: var(--n-radius-xs);
+}
+
+.n-inputtextformated__tool-btn--active {
+    background: var(--n-primary-soft);
+    color: var(--n-primary);
+}
+
+.n-inputtextformated__separator {
+    width: var(--n-border-width);
+    height: 1.25rem;
+    background: var(--n-border-color);
+    margin: 0 var(--n-space-1);
+}
+
+.n-inputtextformated__align-popup {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-1);
+    padding: var(--n-space-1);
+}
+
+.n-inputtextformated__align-item {
+    justify-content: flex-start;
+    width: 100%;
+}
+
+.n-inputtextformated__link-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--n-space-2);
+    margin-top: var(--n-space-3);
+}

@@ -1,29 +1,28 @@
 /**
  * @file NPhone.js
- * @package @nlib/js-backend
- * @description Classe utilitaire pure pour la validation, le nettoyage, la normalisation (E.164),
- * l'extraction d'indicatif pays, la comparaison, le formatage, le masquage et la génération de liens
- * (`tel:`, `sms:`, WhatsApp) des numéros de téléphone dans l'écosystème NLib.
+ * @module @nlib/js-backend/utils/NPhone
+ * @description Classe utilitaire statique pour la validation, la normalisation, le formatage et le masquage des numéros de téléphone.
  */
 
 
+import { NJson } from './NJson.js';
+
 /**
  * @class NPhone
- * @description Utilitaire de gestion et traitement des numéros de téléphone.
+ * @classdesc Utilitaire statique de validation, normalisation et formatage des numéros de téléphone.
  *
- * @example <caption>Exemple 1 : Validation et normalisation au standard international E.164</caption>
- * console.log(NPhone.isValid('+226 70 12 34 56'));              // true
- * console.log(NPhone.toE164('70 12 34 56', '226'));             // '+22670123456'
- * console.log(NPhone.toE164('0033 6 12 34 56 78'));             // '+33612345678'
+ * @example <caption>Exemple 1 : Validation et normalisation E.164</caption>
+ * console.log(NPhone.isValid('+226 70 12 34 56'));  // true
+ * console.log(NPhone.toE164('70 12 34 56', '226')); // '+22670123456'
+ * console.log(NPhone.toE164('0033 6 12 34 56 78')); // '+33612345678'
  *
- * @example <caption>Exemple 2 : Formatage par groupes et masquage de confidentialité</caption>
- * console.log(NPhone.format('70123456', { groupSize: 2 }));     // '70 12 34 56'
- * console.log(NPhone.mask('+22670123456'));                     // '+226****3456'
+ * @example <caption>Exemple 2 : Formatage et masquage</caption>
+ * console.log(NPhone.format('70123456', { groupSize: 2 })); // '70 12 34 56'
+ * console.log(NPhone.mask('+22670123456'));                 // '+226******56'
  *
- * @example <caption>Exemple 3 : Comparaison et liens d'appel / WhatsApp</caption>
+ * @example <caption>Exemple 3 : Comparaison et lien WhatsApp</caption>
  * console.log(NPhone.equals('00226 70-12-34-56', '+22670123456')); // true
  * console.log(NPhone.toWhatsAppUrl('+226 70 12 34 56', 'Bonjour'));
- * // 'https://wa.me/22670123456?text=Bonjour'
  */
 export class NPhone {
 
@@ -32,18 +31,19 @@ export class NPhone {
     // =========================================================================
 
     /**
-     * Nettoie un numéro de téléphone en supprimant tous les espaces, tirets, points et parenthèses.
-     * Convertit également le préfixe international `'00'` en `'+'` (si `keepPlus = true`).
+     * Nettoie un numéro de téléphone en conservant uniquement les chiffres et éventuellement le signe `'+'`.
      *
-     * @param {string|number} phone - Numéro de téléphone à nettoyer.
-     * @param {boolean} [keepPlus=true] - Si `true`, conserve le signe `'+'` initial ; sinon ne garde que les chiffres.
-     * @returns {string} Numéro nettoyé, ou `''` si l'entrée est invalide.
+     * @static
+     * @method clean
+     * @param {string|number} phone - Numéro à nettoyer.
+     * @param {boolean} [keepPlus=true] - Conserve le signe `'+'` initial si `true`.
+     * @returns {string} Numéro nettoyé, ou `''` si invalide.
      *
-     * @example <caption>Exemple 1 : Nettoyer avec conservation du '+'</caption>
-         * console.log(NPhone.clean('00226 (70) 12-34-56')); // '+22670123456'
+     * @example <caption>Exemple 1 : Nettoyer avec '+'</caption>
+     * console.log(NPhone.clean('00226 (70) 12-34-56')); // '+22670123456'
      *
-     * @example <caption>Exemple 2 : Extraire uniquement les chiffres</caption>
-         * console.log(NPhone.clean('+33 6 12 34 56 78', false)); // '33612345678'
+     * @example <caption>Exemple 2 : Chiffres uniquement</caption>
+     * console.log(NPhone.clean('+33 6 12 34 56 78', false)); // '33612345678'
      */
     static clean(phone, keepPlus = true) {
         if (typeof phone === 'number' && Number.isFinite(phone)) {
@@ -68,23 +68,24 @@ export class NPhone {
     }
 
     /**
-     * Vérifie si la valeur fournie est un numéro de téléphone valide.
-     * Par défaut, accepte de `7` à `15` chiffres (norme ITU-T E.164).
+     * Vérifie si une valeur est un numéro de téléphone valide.
      *
-     * @param {any} phone - Numéro de téléphone à tester.
-     * @param {Object} [options={}] - Options de validation.
-     * @param {number} [options.minLength=7] - Nombre minimum de chiffres.
-     * @param {number} [options.maxLength=15] - Nombre maximum de chiffres (15 selon E.164).
-     * @param {boolean} [options.requireCountryCode=false] - Si `true`, exige la présence d'un `'+'` ou `'00'` en tête.
-     * @param {string} [options.countryCode] - Si fourni (ex: `'226'` ou `'+226'`), vérifie que le numéro commence par cet indicatif.
+     * @static
+     * @method isValid
+     * @param {any} phone - Numéro à tester.
+     * @param {Object|string} [options={}] - Options de validation.
+     * @param {number} [options.minLength=7] - Nombre minimal de chiffres.
+     * @param {number} [options.maxLength=15] - Nombre maximal de chiffres.
+     * @param {boolean} [options.requireCountryCode=false] - Exige un indicatif international si `true`.
+     * @param {string} [options.countryCode] - Indicatif pays attendu.
      * @returns {boolean} `true` si le numéro est valide, sinon `false`.
      *
      * @example <caption>Exemple 1 : Validation standard</caption>
-         * console.log(NPhone.isValid('+226 70 12 34 56')); // true
+     * console.log(NPhone.isValid('+226 70 12 34 56')); // true
      * console.log(NPhone.isValid('70 12 34 56'));      // true
      *
-     * @example <caption>Exemple 2 : Validation avec indicatif obligatoire</caption>
-         * console.log(NPhone.isValid('70 12 34 56', { requireCountryCode: true })); // false
+     * @example <caption>Exemple 2 : Avec indicatif obligatoire</caption>
+     * console.log(NPhone.isValid('70 12 34 56', { requireCountryCode: true })); // false
      * console.log(NPhone.isValid('+226 70 12 34 56', { countryCode: '226' }));  // true
      */
     static isValid(phone, options = {}) {
@@ -102,21 +103,23 @@ export class NPhone {
             return false;
         }
 
-        const requireCountryCode = options?.requireCountryCode ?? false;
+        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const requireCountryCode = NJson.get(opts, 'requireCountryCode', false) === true;
         if (requireCountryCode && !cleaned.startsWith('+')) {
             return false;
         }
 
         const digits = cleaned.replace(/\D/g, '');
-        const minLength = Math.max(3, Math.trunc(options?.minLength ?? 7));
-        const maxLength = Math.max(minLength, Math.trunc(options?.maxLength ?? 15));
+        const minLength = Math.max(3, NJson.getInt(opts, 'minLength', 7));
+        const maxLength = Math.max(minLength, NJson.getInt(opts, 'maxLength', 15));
 
         if (digits.length < minLength || digits.length > maxLength) {
             return false;
         }
 
-        if (typeof options?.countryCode === 'string' && options.countryCode.trim().length > 0) {
-            const cc = options.countryCode.replace(/\D/g, '');
+        const rawCountryCode = NJson.getString(opts, 'countryCode', '').trim();
+        if (rawCountryCode.length > 0) {
+            const cc = rawCountryCode.replace(/\D/g, '');
             if (cc && !digits.startsWith(cc)) {
                 return false;
             }
@@ -126,17 +129,18 @@ export class NPhone {
     }
 
     /**
-     * Vérifie si le numéro de téléphone est strictement au format international E.164
-     * (commence par `'+'` suivi de 7 à 15 chiffres sans aucun espace, le premier chiffre après `'+'` n'étant pas `'0'`).
+     * Vérifie si un numéro est au format international E.164 strict.
      *
+     * @static
+     * @method isE164
      * @param {any} phone - Numéro à tester.
-     * @returns {boolean} `true` si le numéro respecte strictement E.164, sinon `false`.
+     * @returns {boolean} `true` si le numéro respecte le format E.164, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Numéro E.164 valide</caption>
-         * console.log(NPhone.isE164('+22670123456')); // true
+     * @example <caption>Exemple 1 : Format E.164 valide</caption>
+     * console.log(NPhone.isE164('+22670123456')); // true
      *
-     * @example <caption>Exemple 2 : Numéro avec espaces ou sans '+'</caption>
-         * console.log(NPhone.isE164('+226 70 12 34 56')); // false
+     * @example <caption>Exemple 2 : Formats non conformes</caption>
+     * console.log(NPhone.isE164('+226 70 12 34 56')); // false
      * console.log(NPhone.isE164('22670123456'));      // false
      */
     static isE164(phone) {
@@ -151,21 +155,21 @@ export class NPhone {
     // =========================================================================
 
     /**
-     * Convertit un numéro de téléphone (local ou international) au format standard E.164 (`+XXXXXXXXXXX`).
-     * Si le numéro est local et qu'un `defaultCountryCode` est fourni, le zéro initial national éventuel
-     * (ex: `'06...'` en France / Côte d'Ivoire selon l'option `stripLeadingZero`) est retiré avant d'ajouter `+<indicatif>`.
+     * Convertit un numéro de téléphone au format E.164.
      *
-     * @param {string|number} phone - Numéro de téléphone à convertir.
-     * @param {string|number} [defaultCountryCode=''] - Indicatif pays par défaut (ex: `'226'`, `'225'`, `'33'`, `'221'`).
-     * @param {boolean} [stripLeadingZero=true] - Si `true`, retire un `'0'` initial sur un numéro local lors de l'ajout de l'indicatif.
-     * @returns {string} Numéro au format E.164 (ex: `'+22670123456'`), ou `''` si invalide.
+     * @static
+     * @method toE164
+     * @param {string|number} phone - Numéro à convertir.
+     * @param {string|number} [defaultCountryCode=''] - Indicatif pays par défaut.
+     * @param {boolean} [stripLeadingZero=true] - Retire un `'0'` initial sur un numéro local si `true`.
+     * @returns {string} Numéro au format E.164, ou `''` si invalide.
      *
-     * @example <caption>Exemple 1 : Numéro local avec indicatif par défaut</caption>
-         * console.log(NPhone.toE164('70 12 34 56', '226'));    // '+22670123456'
-     * console.log(NPhone.toE164('06 12 34 56 78', '33'));  // '+33612345678'
+     * @example <caption>Exemple 1 : Numéro local avec indicatif</caption>
+     * console.log(NPhone.toE164('70 12 34 56', '226'));   // '+22670123456'
+     * console.log(NPhone.toE164('06 12 34 56 78', '33')); // '+33612345678'
      *
-     * @example <caption>Exemple 2 : Numéro commençant par 00</caption>
-         * console.log(NPhone.toE164('00221 77 123 45 67'));    // '+221771234567'
+     * @example <caption>Exemple 2 : Préfixe 00</caption>
+     * console.log(NPhone.toE164('00221 77 123 45 67')); // '+221771234567'
      */
     static toE164(phone, defaultCountryCode = '', stripLeadingZero = true) {
         const cleaned = this.clean(phone, true);
@@ -194,18 +198,20 @@ export class NPhone {
     }
 
     /**
-     * Extrait le numéro national (local) en retirant l'indicatif pays spécifié (ou détecté).
+     * Extrait le numéro national en retirant l'indicatif pays.
      *
-     * @param {string|number} phone - Numéro de téléphone complet.
-     * @param {string|number} [countryCode=''] - Indicatif pays à retirer (ex: `'226'`, `'33'`).
-     * @param {string} [nationalPrefix=''] - Préfixe national à rajouter en tête si nécessaire (ex: `'0'`).
-     * @returns {string} Numéro national sous forme de chiffres, ou `''` si invalide.
+     * @static
+     * @method toNational
+     * @param {string|number} phone - Numéro complet.
+     * @param {string|number} [countryCode=''] - Indicatif pays à retirer.
+     * @param {string} [nationalPrefix=''] - Préfixe national à ajouter en tête.
+     * @returns {string} Numéro national, ou `''` si invalide.
      *
-     * @example <caption>Exemple 1 : Extraire le numéro local à partir d'un numéro +226</caption>
-         * console.log(NPhone.toNational('+226 70 12 34 56', '226')); // '70123456'
+     * @example <caption>Exemple 1 : Numéro national simple</caption>
+     * console.log(NPhone.toNational('+226 70 12 34 56', '226')); // '70123456'
      *
-     * @example <caption>Exemple 2 : Extraire avec préfixe national '0' (ex: France +33)</caption>
-         * console.log(NPhone.toNational('+33612345678', '33', '0')); // '0612345678'
+     * @example <caption>Exemple 2 : Avec préfixe national</caption>
+     * console.log(NPhone.toNational('+33612345678', '33', '0')); // '0612345678'
      */
     static toNational(phone, countryCode = '', nationalPrefix = '') {
         const digits = this.clean(phone, false);
@@ -224,18 +230,20 @@ export class NPhone {
     }
 
     /**
-     * Compare deux numéros de téléphone pour vérifier s'ils désignent la même ligne.
+     * Compare deux numéros de téléphone après normalisation.
      *
+     * @static
+     * @method equals
      * @param {string|number} phoneA - Premier numéro.
      * @param {string|number} phoneB - Second numéro.
-     * @param {string|number} [defaultCountryCode=''] - Indicatif pays par défaut pour normaliser un numéro local avant comparaison.
-     * @returns {boolean} `true` si les deux numéros sont identiques, sinon `false`.
+     * @param {string|number} [defaultCountryCode=''] - Indicatif pays par défaut.
+     * @returns {boolean} `true` si les deux numéros sont équivalents, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Comparer deux écritures internationales</caption>
-         * console.log(NPhone.equals('00226 70 12 34 56', '+226-70-12-34-56')); // true
+     * @example <caption>Exemple 1 : Deux formats internationaux</caption>
+     * console.log(NPhone.equals('00226 70 12 34 56', '+226-70-12-34-56')); // true
      *
-     * @example <caption>Exemple 2 : Comparer un numéro local et un numéro international</caption>
-         * console.log(NPhone.equals('70 12 34 56', '+22670123456', '226')); // true
+     * @example <caption>Exemple 2 : Numéro local et international</caption>
+     * console.log(NPhone.equals('70 12 34 56', '+22670123456', '226')); // true
      */
     static equals(phoneA, phoneB, defaultCountryCode = '') {
         if (!this.isValid(phoneA) || !this.isValid(phoneB)) {
@@ -258,21 +266,22 @@ export class NPhone {
     // =========================================================================
 
     /**
-     * Formate un numéro de téléphone en groupant ses chiffres pour faciliter la lecture.
+     * Formate un numéro de téléphone par groupes de chiffres.
      *
-     * @param {string|number} phone - Numéro de téléphone à formater.
-     * @param {Object} [options={}] - Options de formatage.
-     * @param {number} [options.groupSize=2] - Taille des groupes de chiffres (ex: `2` -> `'70 12 34 56'`).
-     * @param {string} [options.separator=' '] - Séparateur entre les groupes (`' '`, `'-'`, `'.'`).
-     * @param {string|number} [options.countryCode=''] - Si fourni, affiche `+<countryCode>` détaché devant les groupes du numéro local.
+     * @static
+     * @method format
+     * @param {string|number} phone - Numéro à formater.
+     * @param {Object|string} [options={}] - Options de formatage.
+     * @param {number} [options.groupSize=2] - Taille des groupes de chiffres.
+     * @param {string} [options.separator=' '] - Séparateur entre les groupes.
+     * @param {string|number} [options.countryCode=''] - Indicatif pays à détacher en préfixe.
      * @returns {string} Numéro formaté, ou `''` si invalide.
      *
-     * @example <caption>Exemple 1 : Groupement par paires (standard francophone / UEMOA)</caption>
-         * console.log(NPhone.format('70123456')); // '70 12 34 56'
+     * @example <caption>Exemple 1 : Groupement par paires</caption>
+     * console.log(NPhone.format('70123456')); // '70 12 34 56'
      *
-     * @example <caption>Exemple 2 : Formatage international avec indicatif détaché</caption>
-         * console.log(NPhone.format('+22670123456', { countryCode: '226', separator: ' ' }));
-     * // '+226 70 12 34 56'
+     * @example <caption>Exemple 2 : Avec indicatif pays détaché</caption>
+     * console.log(NPhone.format('+22670123456', { countryCode: '226', separator: ' ' })); // '+226 70 12 34 56'
      */
     static format(phone, options = {}) {
         const cleaned = this.clean(phone, true);
@@ -280,9 +289,11 @@ export class NPhone {
             return '';
         }
 
-        const groupSize = Math.max(1, Math.trunc(options?.groupSize ?? 2));
-        const separator = options?.separator ?? ' ';
-        const cc = options?.countryCode ? String(options.countryCode).replace(/\D/g, '') : '';
+        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const groupSize = Math.max(1, NJson.getInt(opts, 'groupSize', 2));
+        const separator = NJson.getString(opts, 'separator', ' ');
+        const rawCountryCode = NJson.getString(opts, 'countryCode', '');
+        const cc = rawCountryCode ? rawCountryCode.replace(/\D/g, '') : '';
 
         let prefix = '';
         let digits = cleaned.replace(/\D/g, '');
@@ -304,20 +315,22 @@ export class NPhone {
     }
 
     /**
-     * Masque partiellement un numéro de téléphone pour l'affichage sécurisé (ex: OTP, récupération de compte).
+     * Masque partiellement un numéro de téléphone pour l'affichage.
      *
-     * @param {string|number} phone - Numéro de téléphone à masquer.
-     * @param {Object} [options={}] - Options de masquage.
+     * @static
+     * @method mask
+     * @param {string|number} phone - Numéro à masquer.
+     * @param {Object|string} [options={}] - Options de masquage.
      * @param {string} [options.maskChar='*'] - Caractère de masquage.
-     * @param {number} [options.visibleStart=4] - Nombre de caractères visibles au début (incluant `'+'` s'il est présent).
-     * @param {number} [options.visibleEnd=2] - Nombre de chiffres visibles à la fin.
+     * @param {number} [options.visibleStart=4] - Caractères visibles au début.
+     * @param {number} [options.visibleEnd=2] - Caractères visibles à la fin.
      * @returns {string} Numéro masqué, ou `''` si invalide.
      *
-     * @example <caption>Exemple 1 : Masquer un numéro international</caption>
-         * console.log(NPhone.mask('+22670123456')); // '+226******56'
+     * @example <caption>Exemple 1 : Numéro international</caption>
+     * console.log(NPhone.mask('+22670123456')); // '+226******56'
      *
-     * @example <caption>Exemple 2 : Personnaliser le nombre de chiffres visibles</caption>
-         * console.log(NPhone.mask('70123456', { visibleStart: 2, visibleEnd: 2 })); // '70****56'
+     * @example <caption>Exemple 2 : Options personnalisées</caption>
+     * console.log(NPhone.mask('70123456', { visibleStart: 2, visibleEnd: 2 })); // '70****56'
      */
     static mask(phone, options = {}) {
         const cleaned = this.clean(phone, true);
@@ -325,9 +338,11 @@ export class NPhone {
             return '';
         }
 
-        const maskChar = typeof options?.maskChar === 'string' && options.maskChar.length > 0 ? options.maskChar[0] : '*';
-        const visibleStart = Math.max(0, Math.trunc(options?.visibleStart ?? 4));
-        const visibleEnd = Math.max(0, Math.trunc(options?.visibleEnd ?? 2));
+        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const rawMaskChar = NJson.getString(opts, 'maskChar', '*');
+        const maskChar = rawMaskChar.length > 0 ? rawMaskChar[0] : '*';
+        const visibleStart = Math.max(0, NJson.getInt(opts, 'visibleStart', 4));
+        const visibleEnd = Math.max(0, NJson.getInt(opts, 'visibleEnd', 2));
 
         if (cleaned.length <= visibleStart + visibleEnd) {
             return maskChar.repeat(cleaned.length);
@@ -341,17 +356,19 @@ export class NPhone {
     }
 
     /**
-     * Génère un lien URI `tel:` ou `sms:` standard à partir d'un numéro de téléphone.
+     * Génère un lien URI `tel:` ou `sms:` à partir d'un numéro de téléphone.
      *
+     * @static
+     * @method toTelUri
      * @param {string|number} phone - Numéro de téléphone.
-     * @param {'tel'|'sms'} [scheme='tel'] - Protocole URI (`'tel'` ou `'sms'`).
-     * @returns {string} URI (ex: `'tel:+22670123456'`), ou `''` si invalide.
+     * @param {'tel'|'sms'} [scheme='tel'] - Protocole URI.
+     * @returns {string} Lien URI, ou `''` si invalide.
      *
-     * @example <caption>Exemple 1 : Lien d'appel téléphonique</caption>
-         * console.log(NPhone.toTelUri('+226 70 12 34 56')); // 'tel:+22670123456'
+     * @example <caption>Exemple 1 : Lien d'appel</caption>
+     * console.log(NPhone.toTelUri('+226 70 12 34 56')); // 'tel:+22670123456'
      *
      * @example <caption>Exemple 2 : Lien SMS</caption>
-         * console.log(NPhone.toTelUri('+226 70 12 34 56', 'sms')); // 'sms:+22670123456'
+     * console.log(NPhone.toTelUri('+226 70 12 34 56', 'sms')); // 'sms:+22670123456'
      */
     static toTelUri(phone, scheme = 'tel') {
         const cleaned = this.clean(phone, true);
@@ -363,19 +380,19 @@ export class NPhone {
     }
 
     /**
-     * Génère une URL directe WhatsApp (`https://wa.me/...`) avec un message pré-rempli optionnel.
+     * Génère une URL WhatsApp (`https://wa.me/...`) avec un message optionnel.
      *
-     * @param {string|number} phone - Numéro de téléphone (avec indicatif pays).
-     * @param {string} [message=''] - Texte optionnel à pré-remplir.
-     * @returns {string} URL WhatsApp valide, ou `''` si le numéro est invalide.
+     * @static
+     * @method toWhatsAppUrl
+     * @param {string|number} phone - Numéro de téléphone.
+     * @param {string} [message=''] - Message pré-rempli optionnel.
+     * @returns {string} URL WhatsApp, ou `''` si invalide.
      *
-     * @example <caption>Exemple 1 : Lien WhatsApp simple</caption>
-         * console.log(NPhone.toWhatsAppUrl('+226 70 12 34 56'));
-     * // 'https://wa.me/22670123456'
+     * @example <caption>Exemple 1 : Lien simple</caption>
+     * console.log(NPhone.toWhatsAppUrl('+226 70 12 34 56')); // 'https://wa.me/22670123456'
      *
-     * @example <caption>Exemple 2 : Lien WhatsApp avec message encodé</caption>
-         * console.log(NPhone.toWhatsAppUrl('+226 70 12 34 56', 'Bonjour NLib !'));
-     * // 'https://wa.me/22670123456?text=Bonjour%20NLib%20!'
+     * @example <caption>Exemple 2 : Avec message</caption>
+     * console.log(NPhone.toWhatsAppUrl('+226 70 12 34 56', 'Bonjour NLib !'));
      */
     static toWhatsAppUrl(phone, message = '') {
         const digits = this.clean(phone, false);

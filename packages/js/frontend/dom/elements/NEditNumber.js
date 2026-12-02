@@ -1,9 +1,18 @@
+/**
+ * @file NEditNumber.js
+ * @module @nlib/js-frontend/dom/elements/NEditNumber
+ * @description Composant de saisie numérique de NLib basé sur `<input>`.
+ * @see NTag
+ */
+
 import { NTag } from './NTag.js';
 
 /**
  * @class NEditNumber
  * @extends NTag
- * @description Élément natif `<input>` numérique (`number`, `range`, `.n-editnumber`) héritant de `NTag`.
+ * @classdesc Champ de saisie numérique (`number`, `range`) avec gestion des bornes et validation HTML5.
+ *
+ * @see NTag
  *
  * @example <caption>Exemple 1 : Champ quantité</caption>
  * const qty = new NEditNumber({ name: 'qty', min: 1, max: 99, step: 1, value: 1 });
@@ -13,12 +22,20 @@ import { NTag } from './NTag.js';
  */
 export class NEditNumber extends NTag {
 
+    // =========================================================================
+    // Constantes statiques privées
+    // =========================================================================
+
     /**
      * Types HTML numériques pris en charge.
      * @type {Set<string>}
      * @private
      */
     static #TYPES = new Set(['number', 'range']);
+
+    // =========================================================================
+    // Constructeur
+    // =========================================================================
 
     /**
      * Crée une nouvelle instance `NEditNumber`.
@@ -64,77 +81,125 @@ export class NEditNumber extends NTag {
         if (opts.required !== undefined) this.setRequired(Boolean(opts.required));
     }
 
+    // =========================================================================
+    // Getters & Setters
+    // =========================================================================
+
     /**
-     * Type HTML (`number` ou `range`).
-     * @type {string}
+     * Retourne le type HTML (`number` ou `range`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le type</caption>
      * console.log(nb.type);
      *
-     * @example <caption>Exemple 2 : Basculer en range</caption>
-     * nb.type = 'range';
+     * @example <caption>Exemple 2 : Type par défaut</caption>
+     * console.log(new NEditNumber().type); // 'number'
      */
     get type() {
         return this.element?.type || this.getAttr('type') || 'number';
     }
 
+    /**
+     * Définit le type HTML (`number` ou `range`).
+     * @param {string} value - Type numérique.
+     *
+     * @example <caption>Exemple 1 : Basculer en range</caption>
+     * nb.type = 'range';
+     *
+     * @example <caption>Exemple 2 : Basculer en number</caption>
+     * nb.type = 'number';
+     */
     set type(value) {
         this.setType(value);
     }
 
     /**
-     * Nom du champ (`name`).
-     * @type {string}
+     * Retourne le nom du champ (`name`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le nom</caption>
      * console.log(nb.name);
      *
-     * @example <caption>Exemple 2 : Modifier le nom</caption>
-     * nb.name = 'quantity';
+     * @example <caption>Exemple 2 : Champ sans nom</caption>
+     * console.log(new NEditNumber().name); // ''
      */
     get name() {
         return this.element?.name ?? '';
     }
 
+    /**
+     * Définit le nom du champ (`name`).
+     * @param {string|null} value - Nom du champ.
+     *
+     * @example <caption>Exemple 1 : Modifier le nom</caption>
+     * nb.name = 'quantity';
+     *
+     * @example <caption>Exemple 2 : Supprimer le nom</caption>
+     * nb.name = null;
+     */
     set name(value) {
         this.setName(value);
     }
 
     /**
-     * Valeur textuelle courante (`value`).
-     * @type {string}
+     * Retourne la valeur textuelle courante (`value`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire la valeur</caption>
      * console.log(nb.value);
      *
-     * @example <caption>Exemple 2 : Modifier la valeur</caption>
-     * nb.value = '10';
+     * @example <caption>Exemple 2 : Champ vide</caption>
+     * console.log(new NEditNumber().value); // ''
      */
     get value() {
         return this.getValue();
     }
 
+    /**
+     * Définit la valeur textuelle courante (`value`).
+     * @param {*} val - Nombre ou chaîne numérique.
+     *
+     * @example <caption>Exemple 1 : Modifier la valeur</caption>
+     * nb.value = '10';
+     *
+     * @example <caption>Exemple 2 : Vider le champ</caption>
+     * nb.value = '';
+     */
     set value(val) {
         this.setValue(val);
     }
 
     /**
-     * Texte indicatif (`placeholder`).
-     * @type {string}
+     * Retourne le texte indicatif (`placeholder`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le placeholder</caption>
      * console.log(nb.placeholder);
      *
-     * @example <caption>Exemple 2 : Modifier le placeholder</caption>
-     * nb.placeholder = '0';
+     * @example <caption>Exemple 2 : Champ sans placeholder</caption>
+     * console.log(new NEditNumber().placeholder); // ''
      */
     get placeholder() {
         return this.element?.placeholder ?? '';
     }
 
+    /**
+     * Définit le texte indicatif (`placeholder`).
+     * @param {string|null} value - Texte indicatif.
+     *
+     * @example <caption>Exemple 1 : Modifier le placeholder</caption>
+     * nb.placeholder = '0';
+     *
+     * @example <caption>Exemple 2 : Supprimer le placeholder</caption>
+     * nb.placeholder = null;
+     */
     set placeholder(value) {
         this.setPlaceholder(value);
     }
+
+    // =========================================================================
+    // Méthodes publiques — Configuration et valeur
+    // =========================================================================
 
     /**
      * Définit le type numérique (`number` ou `range`).
@@ -206,6 +271,22 @@ export class NEditNumber extends NTag {
      */
     getValue() {
         return this.element ? this.element.value : '';
+    }
+
+    /**
+     * Redirige `setText()` vers `setValue()` pour la balise `<input>`.
+     *
+     * @param {*} text - Valeur numérique ou textuelle à assigner.
+     * @returns {this} L'instance courante.
+     *
+     * @example <caption>Exemple 1 : Définir la valeur via setText()</caption>
+     * nb.setText('42');
+     *
+     * @example <caption>Exemple 2 : Vider via setText()</caption>
+     * nb.setText('');
+     */
+    setText(text) {
+        return this.setValue(text);
     }
 
     /**
@@ -324,6 +405,10 @@ export class NEditNumber extends NTag {
         }
         return this.setAttr('autocomplete', String(value));
     }
+
+    // =========================================================================
+    // Méthodes publiques — État et validation
+    // =========================================================================
 
     /**
      * Active ou désactive le champ.

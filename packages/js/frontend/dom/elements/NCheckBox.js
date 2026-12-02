@@ -1,9 +1,18 @@
+/**
+ * @file NCheckBox.js
+ * @module @nlib/js-frontend/dom/elements/NCheckBox
+ * @description Composant case à cocher de NLib basé sur `<input type="checkbox">`.
+ * @see NTag
+ */
+
 import { NTag } from './NTag.js';
 
 /**
  * @class NCheckBox
  * @extends NTag
- * @description Élément natif `<input type="checkbox">` (`.n-checkbox`) héritant de `NTag`.
+ * @classdesc Case à cocher HTML5 avec gestion des états coché, indéterminé et validation.
+ *
+ * @see NTag
  *
  * @example <caption>Exemple 1 : Créer une case à cocher</caption>
  * const cb = new NCheckBox({ name: 'terms', value: 'accepted', checked: true });
@@ -13,6 +22,10 @@ import { NTag } from './NTag.js';
  * cb.toggleChecked();
  */
 export class NCheckBox extends NTag {
+
+    // =========================================================================
+    // Constructeur
+    // =========================================================================
 
     /**
      * Crée une nouvelle instance `NCheckBox`.
@@ -49,77 +62,126 @@ export class NCheckBox extends NTag {
         if (opts.autofocus) this.setAttr('autofocus', true);
     }
 
+    // =========================================================================
+    // Getters & Setters
+    // =========================================================================
+
     /**
-     * Nom du champ (`name`).
-     * @type {string}
+     * Retourne le nom du champ (`name`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le nom</caption>
      * console.log(cb.name);
      *
-     * @example <caption>Exemple 2 : Modifier le nom</caption>
-     * cb.name = 'accept_cgu';
+     * @example <caption>Exemple 2 : Case sans nom</caption>
+     * console.log(new NCheckBox().name); // ''
      */
     get name() {
         return this.element?.name ?? '';
     }
 
+    /**
+     * Définit le nom du champ (`name`).
+     * @param {string|null} value - Nom du champ.
+     *
+     * @example <caption>Exemple 1 : Modifier le nom</caption>
+     * cb.name = 'accept_cgu';
+     *
+     * @example <caption>Exemple 2 : Supprimer le nom</caption>
+     * cb.name = null;
+     */
     set name(value) {
         this.setName(value);
     }
 
     /**
-     * Valeur associée à la case (`value`).
-     * @type {string}
+     * Retourne la valeur associée à la case (`value`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire la valeur</caption>
      * console.log(cb.value);
      *
-     * @example <caption>Exemple 2 : Modifier la valeur</caption>
-     * cb.value = 'yes';
+     * @example <caption>Exemple 2 : Valeur après affectation</caption>
+     * cb.setValue('yes');
+     * console.log(cb.value); // 'yes'
      */
     get value() {
         return this.getValue();
     }
 
+    /**
+     * Définit la valeur associée à la case (`value`).
+     * @param {*} val - Valeur à assigner.
+     *
+     * @example <caption>Exemple 1 : Modifier la valeur</caption>
+     * cb.value = 'yes';
+     *
+     * @example <caption>Exemple 2 : Vider la valeur</caption>
+     * cb.value = '';
+     */
     set value(val) {
         this.setValue(val);
     }
 
     /**
-     * État coché (`checked`).
-     * @type {boolean}
+     * Retourne l'état coché (`checked`).
+     * @returns {boolean}
      *
      * @example <caption>Exemple 1 : Lire l'état</caption>
      * console.log(cb.checked);
      *
-     * @example <caption>Exemple 2 : Cocher via propriété</caption>
-     * cb.checked = true;
+     * @example <caption>Exemple 2 : État par défaut</caption>
+     * console.log(new NCheckBox().checked); // false
      */
     get checked() {
         return this.isChecked();
     }
 
+    /**
+     * Définit l'état coché (`checked`).
+     * @param {boolean} val - `true` pour cocher.
+     *
+     * @example <caption>Exemple 1 : Cocher via propriété</caption>
+     * cb.checked = true;
+     *
+     * @example <caption>Exemple 2 : Décocher via propriété</caption>
+     * cb.checked = false;
+     */
     set checked(val) {
         this.setChecked(Boolean(val));
     }
 
     /**
-     * État indéterminé (`indeterminate`).
-     * @type {boolean}
+     * Retourne l'état indéterminé (`indeterminate`).
+     * @returns {boolean}
      *
      * @example <caption>Exemple 1 : Lire l'état indéterminé</caption>
      * console.log(cb.indeterminate);
      *
-     * @example <caption>Exemple 2 : Activer l'état indéterminé</caption>
-     * cb.indeterminate = true;
+     * @example <caption>Exemple 2 : État par défaut</caption>
+     * console.log(new NCheckBox().indeterminate); // false
      */
     get indeterminate() {
         return this.isIndeterminate();
     }
 
+    /**
+     * Définit l'état indéterminé (`indeterminate`).
+     * @param {boolean} val - `true` pour activer l'état indéterminé.
+     *
+     * @example <caption>Exemple 1 : Activer l'état indéterminé</caption>
+     * cb.indeterminate = true;
+     *
+     * @example <caption>Exemple 2 : Désactiver l'état indéterminé</caption>
+     * cb.indeterminate = false;
+     */
     set indeterminate(val) {
         this.setIndeterminate(Boolean(val));
     }
+
+    // =========================================================================
+    // Méthodes publiques — Configuration et état
+    // =========================================================================
 
     /**
      * Définit ou retire l'attribut `name`.
@@ -173,6 +235,22 @@ export class NCheckBox extends NTag {
      */
     getValue() {
         return this.element ? this.element.value : '';
+    }
+
+    /**
+     * Redirige `setText()` vers `setValue()` pour la balise `<input>`.
+     *
+     * @param {*} text - Valeur à assigner.
+     * @returns {this} L'instance courante.
+     *
+     * @example <caption>Exemple 1 : Définir la valeur via setText()</caption>
+     * cb.setText('accepted');
+     *
+     * @example <caption>Exemple 2 : Vider via setText()</caption>
+     * cb.setText('');
+     */
+    setText(text) {
+        return this.setValue(text);
     }
 
     /**
@@ -326,6 +404,10 @@ export class NCheckBox extends NTag {
     isRequired() {
         return Boolean(this.element?.required || this.hasAttr('required'));
     }
+
+    // =========================================================================
+    // Méthodes publiques — Validation
+    // =========================================================================
 
     /**
      * Vérifie la validité HTML5 de la case.

@@ -1,20 +1,12 @@
 /**
  * @file NEnv.js
- * @package @nlib/js-backend
- * @description Classe utilitaire statique d'inspection et de détection de l'environnement d'exécution matériel
- * et logiciel dans l'écosystème NLib :
- * - Type d'environnement (`browser`, `node`, `worker`, `unknown`)
- * - Système d'exploitation (`android`, `harmonyos`, `ios`, `windows`, `macos`, `linux`, `unknown`)
- * - Navigateur (`edge`, `opera`, `firefox`, `chrome`, `safari`, `unknown`)
- * - Type d'appareil (`isMobile`, `isTablet`, `isDesktop`, `isTouch`)
- * - Hôte natif / WebView (`isWebView`)
- * - État réseau et préférences système (`isOnline`, `isOffline`, `isSecureContext`, `isDarkMode`, `language`, `timezone`).
+ * @module @nlib/js-backend/environment/NEnv
+ * @description Inspecteur statique de l'environnement d'exécution (plateforme, OS, navigateur, appareil, WebView et préférences système).
  */
 
 /**
  * @class NEnv
- * @description Utilitaire statique fournissant toutes les informations sur l'environnement d'exécution
- * (plateforme, OS, navigateur, WebView, appareil mobile, connexion Internet).
+ * @classdesc Utilitaire statique fournissant les informations sur l'environnement d'exécution JavaScript.
  *
  * @example <caption>Exemple 1 : Détecter le type d'environnement, l'OS et le navigateur</caption>
  * console.log(NEnv.type);    // 'browser' | 'node' | 'worker' | 'unknown'
@@ -26,7 +18,7 @@
  * console.log(NEnv.isWebView); // true si exécuté dans le conteneur OS natif NLib
  * console.log(NEnv.isOnline);  // true si connecté au réseau
  *
- * @example <caption>Exemple 3 : Utilisation directe Accès direct via NEnv</caption>
+ * @example <caption>Exemple 3 : Consulter le résumé complet de l'environnement</caption>
  * console.log(NEnv.os);
  * console.log(NEnv.info);
  */
@@ -40,7 +32,9 @@ export class NEnv {
      * Retourne le type d'environnement d'exécution JavaScript actuel :
      * `'browser'`, `'node'`, `'worker'` ou `'unknown'`.
      *
-     * @returns {'browser'|'node'|'worker'|'unknown'} Type d'environnement.
+     * @readonly
+     * @static
+     * @type {'browser'|'node'|'worker'|'unknown'}
      *
      * @example <caption>Exemple 1 : Lire le type d'environnement</caption>
      * console.log(NEnv.type); // 'browser' ou 'node'
@@ -64,7 +58,9 @@ export class NEnv {
     /**
      * Indique si le code s'exécute dans un navigateur ou WebView (`type === 'browser'`).
      *
-     * @returns {boolean} `true` si exécuté dans un navigateur.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier si l'environnement est un navigateur</caption>
      * if (NEnv.isBrowser) { console.log('DOM disponible'); }
@@ -79,7 +75,9 @@ export class NEnv {
     /**
      * Indique si le code s'exécute sous Node.js (`type === 'node'`).
      *
-     * @returns {boolean} `true` si exécuté sous Node.js.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier si l'environnement est Node.js</caption>
      * if (NEnv.isNode) { console.log('Serveur Node.js'); }
@@ -94,7 +92,9 @@ export class NEnv {
     /**
      * Indique si le code s'exécute dans un Web Worker ou Service Worker (`type === 'worker'`).
      *
-     * @returns {boolean} `true` si exécuté dans un Worker.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier si l'environnement est un Worker</caption>
      * if (NEnv.isWorker) { console.log('Web Worker actif'); }
@@ -115,7 +115,9 @@ export class NEnv {
      * `'android'`, `'harmonyos'`, `'ios'`, `'windows'`, `'macos'`, `'linux'` ou `'unknown'`.
      * Fonctionne aussi bien dans le navigateur (`navigator.userAgent`) que sous Node.js (`process.platform`).
      *
-     * @returns {'android'|'harmonyos'|'ios'|'windows'|'macos'|'linux'|'unknown'} Nom de l'OS.
+     * @readonly
+     * @static
+     * @type {'android'|'harmonyos'|'ios'|'windows'|'macos'|'linux'|'unknown'}
      *
      * @example <caption>Exemple 1 : Obtenir le système d'exploitation</caption>
      * console.log(NEnv.os); // ex: 'windows', 'android', 'ios', etc.
@@ -164,7 +166,9 @@ export class NEnv {
     /**
      * Indique si le système d'exploitation est Android.
      *
-     * @returns {boolean} `true` sur Android.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Tester Android</caption>
      * console.log(NEnv.isAndroid);
@@ -179,7 +183,9 @@ export class NEnv {
     /**
      * Indique si le système d'exploitation est HarmonyOS (OpenHarmony).
      *
-     * @returns {boolean} `true` sur HarmonyOS.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Tester HarmonyOS</caption>
      * console.log(NEnv.isHarmonyOS);
@@ -194,7 +200,9 @@ export class NEnv {
     /**
      * Indique si le système d'exploitation est iOS / iPadOS.
      *
-     * @returns {boolean} `true` sur iOS / iPadOS.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Tester iOS</caption>
      * console.log(NEnv.isIOS);
@@ -209,7 +217,9 @@ export class NEnv {
     /**
      * Indique si le système d'exploitation est Windows.
      *
-     * @returns {boolean} `true` sur Windows.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Tester Windows</caption>
      * console.log(NEnv.isWindows);
@@ -224,7 +234,9 @@ export class NEnv {
     /**
      * Indique si le système d'exploitation est macOS.
      *
-     * @returns {boolean} `true` sur macOS.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Tester macOS</caption>
      * console.log(NEnv.isMacOS);
@@ -239,7 +251,9 @@ export class NEnv {
     /**
      * Indique si le système d'exploitation est Linux.
      *
-     * @returns {boolean} `true` sur Linux.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Tester Linux</caption>
      * console.log(NEnv.isLinux);
@@ -258,7 +272,9 @@ export class NEnv {
     /**
      * Détecte le navigateur courant : `'edge'`, `'opera'`, `'firefox'`, `'chrome'`, `'safari'` ou `'unknown'`.
      *
-     * @returns {'edge'|'opera'|'firefox'|'chrome'|'safari'|'unknown'} Nom du navigateur.
+     * @readonly
+     * @static
+     * @type {'edge'|'opera'|'firefox'|'chrome'|'safari'|'unknown'}
      *
      * @example <caption>Exemple 1 : Obtenir le nom du navigateur</caption>
      * console.log(NEnv.browser); // ex: 'chrome', 'edge', 'firefox', 'safari'
@@ -285,7 +301,9 @@ export class NEnv {
     /**
      * Indique si l'appareil courant est un appareil mobile (smartphone).
      *
-     * @returns {boolean} `true` si l'appareil est mobile.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier si l'appareil est mobile</caption>
      * console.log(NEnv.isMobile); // true ou false
@@ -295,6 +313,7 @@ export class NEnv {
      */
     static get isMobile() {
         return (
+            !NEnv.isTablet &&
             typeof navigator !== 'undefined' &&
             typeof navigator.userAgent === 'string' &&
             /Android|iPhone|iPod|Mobile|HarmonyOS|OpenHarmony/i.test(navigator.userAgent)
@@ -304,7 +323,9 @@ export class NEnv {
     /**
      * Indique si l'appareil courant est une tablette (iPad, tablette Android sans jeton Mobile).
      *
-     * @returns {boolean} `true` si l'appareil est une tablette.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier si l'appareil est une tablette</caption>
      * console.log(NEnv.isTablet);
@@ -325,7 +346,9 @@ export class NEnv {
     /**
      * Indique si l'appareil courant est un ordinateur de bureau (`!isMobile && !isTablet`).
      *
-     * @returns {boolean} `true` si l'appareil est un ordinateur de bureau.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier le mode Desktop</caption>
      * console.log(NEnv.isDesktop);
@@ -340,7 +363,9 @@ export class NEnv {
     /**
      * Indique si l'écran de l'appareil prend en charge les interactions tactiles (`touch`).
      *
-     * @returns {boolean} `true` si l'appareil possède un écran tactile.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Détecter le support tactile</caption>
      * console.log(NEnv.isTouch);
@@ -362,7 +387,9 @@ export class NEnv {
      * Indique si l'application s'exécute à l'intérieur d'un composant WebView natif
      * (Android WebView, iOS WKWebView, Windows WebView2, Linux WebKitGTK, HarmonyOS ArkWeb).
      *
-     * @returns {boolean} `true` si exécuté dans une WebView.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Détecter l'exécution dans une WebView</caption>
      * console.log(NEnv.isWebView);
@@ -371,14 +398,13 @@ export class NEnv {
      * if (NEnv.isWebView) { console.log('Conteneur natif détecté'); }
      */
     static get isWebView() {
+        if (typeof window !== 'undefined' && window.NLibNativeBridge) {
+            return true;
+        }
         if (typeof navigator === 'undefined' || typeof navigator.userAgent !== 'string') {
             return false;
         }
         const ua = navigator.userAgent;
-
-        if (typeof window !== 'undefined' && window.NLibNativeBridge) {
-            return true;
-        }
 
         if (/wv|WebView|ArkWeb/i.test(ua)) {
             return true;
@@ -398,7 +424,9 @@ export class NEnv {
      * Indique si l'appareil dispose actuellement d'une connexion réseau (`navigator.onLine`).
      * Retourne `true` par défaut dans les environnements serveur où `navigator` est absent.
      *
-     * @returns {boolean} `true` si en ligne, `false` si hors-ligne.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier si l'appareil est en ligne</caption>
      * console.log(NEnv.isOnline); // true
@@ -415,7 +443,9 @@ export class NEnv {
     /**
      * Indique si l'appareil est actuellement hors-ligne (`!isOnline`).
      *
-     * @returns {boolean} `true` si hors-ligne.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier le mode hors-ligne</caption>
      * console.log(NEnv.isOffline);
@@ -430,7 +460,9 @@ export class NEnv {
     /**
      * Indique si le contexte d'exécution est sécurisé (`HTTPS`, `localhost`, `file://` ou `Node.js`).
      *
-     * @returns {boolean} `true` si le contexte est sécurisé.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier le contexte sécurisé</caption>
      * console.log(NEnv.isSecureContext);
@@ -448,7 +480,9 @@ export class NEnv {
     /**
      * Indique si le système d'exploitation de l'utilisateur préfère le thème sombre (`prefers-color-scheme: dark`).
      *
-     * @returns {boolean} `true` si le mode sombre est activé sur le système.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Détecter le thème sombre du système</caption>
      * console.log(NEnv.isDarkMode);
@@ -466,7 +500,9 @@ export class NEnv {
     /**
      * Retourne le code de langue principal du système ou du navigateur (ex: `'fr-FR'`, `'fr'`, `'en-US'`).
      *
-     * @returns {string} Code de langue (par défaut `'fr'`).
+     * @readonly
+     * @static
+     * @type {string}
      *
      * @example <caption>Exemple 1 : Lire la langue de l'environnement</caption>
      * console.log(NEnv.language); // ex: 'fr-FR'
@@ -488,7 +524,9 @@ export class NEnv {
     /**
      * Retourne le fuseau horaire IANA du système (ex: `'Africa/Ouagadougou'`, `'Europe/Paris'`, `'UTC'`).
      *
-     * @returns {string} Fuseau horaire IANA.
+     * @readonly
+     * @static
+     * @type {string}
      *
      * @example <caption>Exemple 1 : Obtenir le fuseau horaire</caption>
      * console.log(NEnv.timezone); // ex: 'Africa/Ouagadougou'
@@ -507,7 +545,9 @@ export class NEnv {
     /**
      * Retourne la chaîne `userAgent` brute du navigateur ou de l'environnement (ou `''` si absente).
      *
-     * @returns {string} Chaîne User-Agent.
+     * @readonly
+     * @static
+     * @type {string}
      *
      * @example <caption>Exemple 1 : Lire le User-Agent</caption>
      * console.log(typeof NEnv.userAgent); // 'string'
@@ -525,7 +565,9 @@ export class NEnv {
     /**
      * Retourne un objet récapitulatif complet de l'environnement d'exécution actuel.
      *
-     * @returns {{
+     * @readonly
+     * @static
+     * @type {{
      *   type: string,
      *   os: string,
      *   browser: string,
@@ -539,7 +581,7 @@ export class NEnv {
      *   isDarkMode: boolean,
      *   language: string,
      *   timezone: string
-     * }} Informations complètes sur l'environnement.
+     * }}
      *
      * @example <caption>Exemple 1 : Inspecter tout l'environnement en un appel</caption>
      * console.log(NEnv.info);

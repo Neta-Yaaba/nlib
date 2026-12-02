@@ -1,4 +1,4 @@
-﻿import { describe, it, assert } from '../../index.js';
+import { describe, it, assert } from '../../index.js';
 import { NVideo, NTag } from '../../../index.js';
 
 describe('NVideo (dom/elements/NVideo.js)', () => {
@@ -21,6 +21,7 @@ describe('NVideo (dom/elements/NVideo.js)', () => {
 
         assert.equal(video instanceof NTag, true);
         assert.equal(video.tagName, 'video');
+        assert.equal(video.hasClass('n-video'), true);
         assert.equal(video.src, '');
         assert.equal(video.poster, '/poster.jpg');
         assert.equal(video.hasAttr('controls'), true);

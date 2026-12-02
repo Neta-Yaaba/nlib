@@ -1,9 +1,18 @@
+/**
+ * @file NSelect.js
+ * @module @nlib/js-frontend/dom/elements/NSelect
+ * @description Composant liste déroulante de NLib basé sur `<select>`.
+ * @see NTag
+ */
+
 import { NTag } from './NTag.js';
 
 /**
  * @class NSelect
  * @extends NTag
- * @description Élément natif `<select>` (`.n-select`) héritant de `NTag`.
+ * @classdesc Liste déroulante HTML5 avec gestion des options, sélection simple ou multiple et validation.
+ *
+ * @see NTag
  *
  * @example <caption>Exemple 1 : Liste déroulante simple</caption>
  * const country = new NSelect({
@@ -17,6 +26,10 @@ import { NTag } from './NTag.js';
  * sel.addOption('a', 'Option A').addOption('b', 'Option B', { selected: true });
  */
 export class NSelect extends NTag {
+
+    // =========================================================================
+    // Constructeur
+    // =========================================================================
 
     /**
      * Crée une nouvelle instance `NSelect`.
@@ -62,41 +75,69 @@ export class NSelect extends NTag {
         if (opts.autofocus) this.setAttr('autofocus', true);
     }
 
+    // =========================================================================
+    // Getters & Setters
+    // =========================================================================
+
     /**
-     * Nom du champ (`name`).
-     * @type {string}
+     * Retourne le nom du champ (`name`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le nom</caption>
      * console.log(sel.name);
      *
-     * @example <caption>Exemple 2 : Modifier le nom</caption>
-     * sel.name = 'category';
+     * @example <caption>Exemple 2 : Liste sans nom</caption>
+     * console.log(new NSelect().name); // ''
      */
     get name() {
         return this.element?.name ?? '';
     }
 
+    /**
+     * Définit le nom du champ (`name`).
+     * @param {string|null} value - Nom du champ.
+     *
+     * @example <caption>Exemple 1 : Modifier le nom</caption>
+     * sel.name = 'category';
+     *
+     * @example <caption>Exemple 2 : Supprimer le nom</caption>
+     * sel.name = null;
+     */
     set name(value) {
         this.setName(value);
     }
 
     /**
-     * Valeur sélectionnée (`value`).
-     * @type {string}
+     * Retourne la valeur sélectionnée (`value`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire la valeur</caption>
      * console.log(sel.value);
      *
-     * @example <caption>Exemple 2 : Sélectionner une valeur</caption>
-     * sel.value = 'fr';
+     * @example <caption>Exemple 2 : Liste vide</caption>
+     * console.log(new NSelect().value); // ''
      */
     get value() {
         return this.getValue();
     }
 
+    /**
+     * Définit la valeur sélectionnée (`value`).
+     * @param {*|Array<*>} val - Valeur ou tableau de valeurs à sélectionner.
+     *
+     * @example <caption>Exemple 1 : Sélectionner une valeur</caption>
+     * sel.value = 'fr';
+     *
+     * @example <caption>Exemple 2 : Sélectionner plusieurs valeurs</caption>
+     * sel.value = ['fr', 'sn'];
+     */
     set value(val) {
         this.setValue(val);
     }
+
+    // =========================================================================
+    // Méthodes publiques — Configuration et options
+    // =========================================================================
 
     /**
      * Définit ou retire l'attribut `name`.
@@ -156,6 +197,22 @@ export class NSelect extends NTag {
      */
     getValue() {
         return this.element ? this.element.value : '';
+    }
+
+    /**
+     * Redirige `setText()` vers `setValue()` pour la balise `<select>`.
+     *
+     * @param {*|Array<*>} text - Valeur ou tableau de valeurs à sélectionner.
+     * @returns {this} L'instance courante.
+     *
+     * @example <caption>Exemple 1 : Sélectionner via setText()</caption>
+     * sel.setText('fr');
+     *
+     * @example <caption>Exemple 2 : Sélectionner plusieurs valeurs en mode multiple</caption>
+     * sel.setMultiple(true).setText(['fr', 'sn']);
+     */
+    setText(text) {
+        return this.setValue(text);
     }
 
     /**
@@ -292,6 +349,10 @@ export class NSelect extends NTag {
     getSelectedValues() {
         return this.getSelectedOptions().map((opt) => opt.value);
     }
+
+    // =========================================================================
+    // Méthodes publiques — État et validation
+    // =========================================================================
 
     /**
      * Active ou désactive la liste déroulante.

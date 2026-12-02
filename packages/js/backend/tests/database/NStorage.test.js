@@ -1,25 +1,26 @@
 import { describe, it, assert } from '../index.js';
-import { NStorage, NObject } from '../../index.js';
+import { NConfig, NStorage } from '../../index.js';
 
 describe('NStorage (database/NStorage.js)', () => {
-    it('stocke, lit, gère les contextes et manipule les clés sans chiffrement', () => {
-        NStorage.configure({
-            prefix: 'test_store_',
+    it('stocke, lit, gère les contextes et manipule les clés via NConfig', () => {
+        NConfig.configure({
+            name: 'teststore',
             context: 'app'
         });
 
         assert.equal(typeof NStorage.isAvailable, 'boolean');
-        assert.equal(NStorage.prefix, 'test_store_');
+        assert.equal(NStorage.prefix, 'teststore:');
         assert.equal(NStorage.context, 'app');
 
         if (!NStorage.isAvailable) {
             NStorage.destroy();
+            NConfig.clear();
             return;
         }
 
         NStorage.clear();
         NStorage.set('profile', { name: 'Alice', level: 3 });
-        NStorage.set('counter', 42);
+        NStorage.set('counter', 42, 60);
 
         assert.equal(NStorage.has('profile'), true);
         assert.deepEqual(NStorage.getJson('profile'), { name: 'Alice', level: 3 });
@@ -32,6 +33,7 @@ describe('NStorage (database/NStorage.js)', () => {
         const adminStore = NStorage.withContext('admin');
         adminStore.set('theme', 'dark');
         assert.equal(adminStore.getString('theme'), 'dark');
+        assert.deepEqual(adminStore.toObject(), { theme: 'dark' });
         assert.equal(NStorage.has('theme'), false);
         adminStore.clear();
 
@@ -44,18 +46,20 @@ describe('NStorage (database/NStorage.js)', () => {
         assert.equal(NStorage.length, 0);
 
         NStorage.destroy();
+        NConfig.clear();
     });
 
-    it('enregistre la classe statique NStorage sur NObject via registerStorage', () => {
-        NStorage.configure({ prefix: 'shared_', context: 'app' });
-        assert.equal(NStorage.prefix, 'shared_');
-        assert.equal(NStorage.context, 'app');
+    it('sélectionne automatiquement un pilote disponible', () => {
+        NConfig.configure({ name: 'memstore', context: 'ctx' });
+        assert.equal(['localStorage', 'sessionStorage', 'memory'].includes(NStorage.driver), true);
+        assert.equal(NStorage.isAvailable, true);
 
-        const obj = new NObject();
-        assert.equal(obj.storage, NStorage);
+        NStorage.set('token', 'abc123');
+        assert.equal(NStorage.getString('token'), 'abc123');
+        assert.deepEqual(NStorage.toObject(), { token: 'abc123' });
 
+        NStorage.clear();
         NStorage.destroy();
-        assert.equal(NStorage.prefix, '');
-        assert.equal(NStorage.context, '');
+        NConfig.clear();
     });
 });

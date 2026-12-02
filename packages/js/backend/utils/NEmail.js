@@ -1,26 +1,25 @@
 /**
  * @file NEmail.js
- * @package @nlib/js-backend
- * @description Classe utilitaire statique pour la validation, la normalisation, l'extraction de composants,
- * la comparaison, le masquage et le filtrage des adresses e-mail dans l'écosystème NLib.
+ * @module @nlib/js-backend/utils/NEmail
+ * @description Classe utilitaire statique pour la validation, la normalisation, l'analyse et le masquage d'adresses e-mail.
  */
+
+import { NJson } from './NJson.js';
 
 /**
  * @class NEmail
- * @description Utilitaire statique de gestion et traitement des adresses e-mail.
+ * @classdesc Utilitaire statique de validation, normalisation et traitement des adresses e-mail.
  *
  * @example <caption>Exemple 1 : Validation et normalisation</caption>
  * console.log(NEmail.isValid('Contact@NLib.dev'));      // true
  * console.log(NEmail.normalize('  Contact@NLib.DEV ')); // 'contact@nlib.dev'
  *
- * @example <caption>Exemple 2 : Extraction des composants et sous-adressage (+tag)</caption>
+ * @example <caption>Exemple 2 : Extraction des composants</caption>
  * console.log(NEmail.parse('user+promo@mail.nlib.dev'));
- * // { local: 'user+promo', baseLocal: 'user', tag: 'promo', domain: 'mail.nlib.dev', tld: 'dev' }
  *
- * @example <caption>Exemple 3 : Masquage pour la confidentialité et extraction depuis un texte</caption>
- * console.log(NEmail.mask('jean.dupont@gmail.com')); // 'je*******nt@gmail.com'
+ * @example <caption>Exemple 3 : Masquage et extraction depuis un texte</caption>
+ * console.log(NEmail.mask('jean.dupont@gmail.com'));
  * console.log(NEmail.extractFromText('Écrivez à support@nlib.dev ou info@nlib.dev'));
- * // ['support@nlib.dev', 'info@nlib.dev']
  */
 export class NEmail {
 
@@ -29,20 +28,20 @@ export class NEmail {
     // =========================================================================
 
     /**
-     * Vérifie si la valeur fournie est une adresse e-mail syntaxiquement valide
-     * (respecte les limites RFC 5321 : partie locale <= 64 caractères, total <= 254 caractères,
-     * absence de points consécutifs et domaine avec TLD d'au moins 2 lettres).
+     * Vérifie si une valeur est une adresse e-mail valide.
      *
+     * @static
+     * @method isValid
      * @param {any} email - Adresse e-mail à tester.
-     * @returns {boolean} `true` si l'adresse e-mail est valide, sinon `false`.
+     * @returns {boolean} `true` si l'adresse est valide, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Adresses e-mail valides</caption>
-     * console.log(NEmail.isValid('user@nlib.dev'));           // true
+     * @example <caption>Exemple 1 : Adresses valides</caption>
+     * console.log(NEmail.isValid('user@nlib.dev'));            // true
      * console.log(NEmail.isValid('prenom.nom+tag@sub.co.uk')); // true
      *
-     * @example <caption>Exemple 2 : Adresses e-mail invalides</caption>
-     * console.log(NEmail.isValid('user..name@nlib.dev'));     // false
-     * console.log(NEmail.isValid('user@domaine'));            // false
+     * @example <caption>Exemple 2 : Adresses invalides</caption>
+     * console.log(NEmail.isValid('user..name@nlib.dev')); // false
+     * console.log(NEmail.isValid('user@domaine'));        // false
      */
     static isValid(email) {
         if (typeof email !== 'string') {
@@ -95,16 +94,17 @@ export class NEmail {
     }
 
     /**
-     * Vérifie si une adresse e-mail appartient à un fournisseur de messagerie grand public gratuit
-     * (ex: Gmail, Yahoo, Outlook, Hotmail, iCloud, ProtonMail, Orange, etc.).
+     * Vérifie si une adresse e-mail appartient à un fournisseur gratuit.
      *
+     * @static
+     * @method isFreeProvider
      * @param {string} email - Adresse e-mail à vérifier.
-     * @param {string[]} [customProviders=[]] - Liste supplémentaire de domaines gratuits à considérer.
+     * @param {string[]} [customProviders=[]] - Domaines gratuits supplémentaires.
      * @returns {boolean} `true` si le domaine est un fournisseur gratuit, sinon `false`.
      *
      * @example <caption>Exemple 1 : Fournisseurs gratuits</caption>
-     * console.log(NEmail.isFreeProvider('jean@gmail.com'));   // true
-     * console.log(NEmail.isFreeProvider('marc@outlook.fr'));  // true
+     * console.log(NEmail.isFreeProvider('jean@gmail.com'));  // true
+     * console.log(NEmail.isFreeProvider('marc@outlook.fr')); // true
      *
      * @example <caption>Exemple 2 : Domaine professionnel</caption>
      * console.log(NEmail.isFreeProvider('contact@nlib.dev')); // false
@@ -133,16 +133,18 @@ export class NEmail {
     }
 
     /**
-     * Vérifie si une adresse e-mail est une adresse professionnelle (valide, non gratuite et non jetable).
+     * Vérifie si une adresse e-mail est une adresse professionnelle.
      *
+     * @static
+     * @method isBusiness
      * @param {string} email - Adresse e-mail à tester.
-     * @returns {boolean} `true` si l'adresse utilise un domaine professionnel/personnalisé.
+     * @returns {boolean} `true` si l'adresse est valide, non gratuite et non jetable.
      *
      * @example <caption>Exemple 1 : Adresse professionnelle</caption>
      * console.log(NEmail.isBusiness('direction@nlib.dev')); // true
      *
      * @example <caption>Exemple 2 : Adresse grand public</caption>
-     * console.log(NEmail.isBusiness('perso@gmail.com'));    // false
+     * console.log(NEmail.isBusiness('perso@gmail.com')); // false
      */
     static isBusiness(email) {
         if (!NEmail.isValid(email)) {
@@ -152,18 +154,20 @@ export class NEmail {
     }
 
     /**
-     * Vérifie si l'adresse e-mail provient d'un service d'e-mail jetable / temporaire connu.
+     * Vérifie si une adresse e-mail provient d'un service jetable ou temporaire.
      *
+     * @static
+     * @method isDisposable
      * @param {string} email - Adresse e-mail à tester.
-     * @param {string[]} [customBlacklist=[]] - Domaines jetables supplémentaires à bloquer.
-     * @returns {boolean} `true` si le domaine est identifié comme temporaire/jetable.
+     * @param {string[]} [customBlacklist=[]] - Domaines jetables supplémentaires.
+     * @returns {boolean} `true` si le domaine est jetable, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Détecter une adresse jetable</caption>
-     * console.log(NEmail.isDisposable('test@yopmail.com'));     // true
-     * console.log(NEmail.isDisposable('temp@mailinator.com'));  // true
+     * @example <caption>Exemple 1 : Adresse jetable</caption>
+     * console.log(NEmail.isDisposable('test@yopmail.com'));    // true
+     * console.log(NEmail.isDisposable('temp@mailinator.com')); // true
      *
      * @example <caption>Exemple 2 : Adresse légitime</caption>
-     * console.log(NEmail.isDisposable('contact@nlib.dev'));     // false
+     * console.log(NEmail.isDisposable('contact@nlib.dev')); // false
      */
     static isDisposable(email, customBlacklist = []) {
         const domain = NEmail.getDomain(email);
@@ -187,19 +191,21 @@ export class NEmail {
     }
 
     /**
-     * Vérifie si l'adresse e-mail appartient à un domaine (ou une liste de domaines) donné.
+     * Vérifie si une adresse e-mail appartient à un ou plusieurs domaines autorisés.
      *
+     * @static
+     * @method hasDomain
      * @param {string} email - Adresse e-mail à vérifier.
-     * @param {string|string[]} allowedDomains - Domaine (ex: `'nlib.dev'`) ou tableau de domaines autorisés.
-     * @param {boolean} [allowSubdomains=false] - Si `true`, accepte aussi les sous-domaines (ex: `'mail.nlib.dev'`).
+     * @param {string|string[]} allowedDomains - Domaine ou liste de domaines autorisés.
+     * @param {boolean} [allowSubdomains=false] - Accepte les sous-domaines si `true`.
      * @returns {boolean} `true` si le domaine correspond, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Vérifier l'appartenance à un domaine</caption>
+     * @example <caption>Exemple 1 : Domaine exact</caption>
      * console.log(NEmail.hasDomain('dev@nlib.dev', 'nlib.dev')); // true
      *
-     * @example <caption>Exemple 2 : Autoriser les sous-domaines</caption>
-     * console.log(NEmail.hasDomain('dev@ team.nlib.dev', 'nlib.dev', false)); // false
-     * console.log(NEmail.hasDomain('dev@team.nlib.dev', 'nlib.dev', true));   // true
+     * @example <caption>Exemple 2 : Sous-domaines</caption>
+     * console.log(NEmail.hasDomain('dev@team.nlib.dev', 'nlib.dev', false)); // false
+     * console.log(NEmail.hasDomain('dev@team.nlib.dev', 'nlib.dev', true));  // true
      */
     static hasDomain(email, allowedDomains, allowSubdomains = false) {
         const domain = NEmail.getDomain(email);
@@ -227,19 +233,20 @@ export class NEmail {
     // =========================================================================
 
     /**
-     * Normalise une adresse e-mail (supprime les espaces, convertit en minuscules et,
-     * selon les options, retire le sous-adressage `+tag` ou les points pour Gmail).
+     * Normalise une adresse e-mail.
      *
+     * @static
+     * @method normalize
      * @param {string} email - Adresse e-mail à normaliser.
-     * @param {Object} [options={}] - Options de normalisation.
-     * @param {boolean} [options.stripPlusTag=false] - Si `true`, retire `+tag` de la partie locale (`user+pub@x.com` -> `user@x.com`).
-     * @param {boolean} [options.stripGmailDots=false] - Si `true`, retire les points dans la partie locale pour `gmail.com` / `googlemail.com`.
+     * @param {Object|string} [options={}] - Options de normalisation.
+     * @param {boolean} [options.stripPlusTag=false] - Retire le suffixe `+tag` si `true`.
+     * @param {boolean} [options.stripGmailDots=false] - Retire les points locaux pour Gmail si `true`.
      * @returns {string} Adresse e-mail normalisée, ou `''` si invalide.
      *
      * @example <caption>Exemple 1 : Normalisation standard</caption>
      * console.log(NEmail.normalize('  Jean.Dupont@NLib.DEV  ')); // 'jean.dupont@nlib.dev'
      *
-     * @example <caption>Exemple 2 : Normalisation canonique (sans +tag ni points Gmail)</caption>
+     * @example <caption>Exemple 2 : Normalisation canonique</caption>
      * console.log(NEmail.normalize('jean.dupont+promo@gmail.com', {
      *     stripPlusTag: true,
      *     stripGmailDots: true
@@ -254,14 +261,16 @@ export class NEmail {
         let local = trimmed.slice(0, atIndex);
         let domain = trimmed.slice(atIndex + 1);
 
-        if (options?.stripPlusTag === true) {
+        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+
+        if (NJson.get(opts, 'stripPlusTag', false) === true) {
             const plusIndex = local.indexOf('+');
             if (plusIndex > 0) {
                 local = local.slice(0, plusIndex);
             }
         }
 
-        if (options?.stripGmailDots === true && (domain === 'gmail.com' || domain === 'googlemail.com')) {
+        if (NJson.get(opts, 'stripGmailDots', false) === true && (domain === 'gmail.com' || domain === 'googlemail.com')) {
             local = local.replace(/\./g, '');
             domain = 'gmail.com';
         }
@@ -272,15 +281,17 @@ export class NEmail {
     /**
      * Compare deux adresses e-mail après normalisation.
      *
+     * @static
+     * @method equals
      * @param {string} emailA - Première adresse e-mail.
      * @param {string} emailB - Seconde adresse e-mail.
-     * @param {Object} [options={}] - Options de comparaison (`stripPlusTag`, `stripGmailDots`).
-     * @returns {boolean} `true` si les deux adresses sont équivalentes, sinon `false`.
+     * @param {Object|string} [options={}] - Options de normalisation.
+     * @returns {boolean} `true` si les adresses sont équivalentes, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Comparaison insensible à la casse et aux espaces</caption>
+     * @example <caption>Exemple 1 : Comparaison insensible à la casse</caption>
      * console.log(NEmail.equals('Contact@NLib.dev', '  contact@nlib.dev ')); // true
      *
-     * @example <caption>Exemple 2 : Comparaison en ignorant le +tag</caption>
+     * @example <caption>Exemple 2 : Ignorer le +tag</caption>
      * console.log(NEmail.equals('user+test@nlib.dev', 'user@nlib.dev', { stripPlusTag: true })); // true
      */
     static equals(emailA, emailB, options = {}) {
@@ -297,24 +308,17 @@ export class NEmail {
     // =========================================================================
 
     /**
-     * Analyse une adresse e-mail et retourne un objet contenant ses différents composants,
-     * ou `null` si l'adresse est invalide.
+     * Décompose une adresse e-mail en ses différents composants.
      *
-     * @param {string} email - Adresse e-mail à décomposer.
-     * @returns {{ email: string, local: string, baseLocal: string, tag: string|null, domain: string, tld: string }|null} Composants de l'e-mail ou `null`.
+     * @static
+     * @method parse
+     * @param {string} email - Adresse e-mail à analyser.
+     * @returns {{ email: string, local: string, baseLocal: string, tag: string|null, domain: string, tld: string }|null} Composants de l'e-mail, ou `null` si invalide.
      *
-     * @example <caption>Exemple 1 : Décomposer une adresse avec sous-adressage (+tag)</caption>
+     * @example <caption>Exemple 1 : Adresse avec sous-adressage (+tag)</caption>
      * console.log(NEmail.parse('Client+Facture@Boutique.fr'));
-     * // {
-     * //   email: 'client+facture@boutique.fr',
-     * //   local: 'client+facture',
-     * //   baseLocal: 'client',
-     * //   tag: 'facture',
-     * //   domain: 'boutique.fr',
-     * //   tld: 'fr'
-     * // }
      *
-     * @example <caption>Exemple 2 : Adresse invalide retourne null</caption>
+     * @example <caption>Exemple 2 : Adresse invalide</caption>
      * console.log(NEmail.parse('invalide@')); // null
      */
     static parse(email) {
@@ -340,16 +344,18 @@ export class NEmail {
     }
 
     /**
-     * Extrait la partie locale (avant `@`) d'une adresse e-mail.
+     * Extrait la partie locale d'une adresse e-mail.
      *
+     * @static
+     * @method getLocalPart
      * @param {string} email - Adresse e-mail cible.
-     * @param {boolean} [stripPlusTag=false] - Si `true`, retire le suffixe `+tag`.
-     * @returns {string} Partie locale ou `''` si invalide.
+     * @param {boolean} [stripPlusTag=false] - Retire le suffixe `+tag` si `true`.
+     * @returns {string} Partie locale, ou `''` si invalide.
      *
-     * @example <caption>Exemple 1 : Extraire la partie locale</caption>
+     * @example <caption>Exemple 1 : Partie locale complète</caption>
      * console.log(NEmail.getLocalPart('admin+alerte@nlib.dev')); // 'admin+alerte'
      *
-     * @example <caption>Exemple 2 : Extraire sans le +tag</caption>
+     * @example <caption>Exemple 2 : Sans le +tag</caption>
      * console.log(NEmail.getLocalPart('admin+alerte@nlib.dev', true)); // 'admin'
      */
     static getLocalPart(email, stripPlusTag = false) {
@@ -361,15 +367,17 @@ export class NEmail {
     }
 
     /**
-     * Extrait le domaine (après `@`, en minuscules) d'une adresse e-mail.
+     * Extrait le nom de domaine d'une adresse e-mail.
      *
+     * @static
+     * @method getDomain
      * @param {string} email - Adresse e-mail cible.
-     * @returns {string} Domaine ou `''` si invalide.
+     * @returns {string} Domaine en minuscules, ou `''` si invalide.
      *
      * @example <caption>Exemple 1 : Extraire le domaine</caption>
      * console.log(NEmail.getDomain('contact@NLib.dev')); // 'nlib.dev'
      *
-     * @example <caption>Exemple 2 : E-mail invalide</caption>
+     * @example <caption>Exemple 2 : Adresse invalide</caption>
      * console.log(NEmail.getDomain('sans-domaine')); // ''
      */
     static getDomain(email) {
@@ -378,10 +386,12 @@ export class NEmail {
     }
 
     /**
-     * Extrait l'extension de premier niveau (TLD, ex: `'com'`, `'fr'`, `'dev'`) d'une adresse e-mail.
+     * Extrait l'extension de premier niveau (TLD) d'une adresse e-mail.
      *
+     * @static
+     * @method getTld
      * @param {string} email - Adresse e-mail cible.
-     * @returns {string} Extension TLD ou `''` si invalide.
+     * @returns {string} Extension TLD, ou `''` si invalide.
      *
      * @example <caption>Exemple 1 : Extraire le TLD</caption>
      * console.log(NEmail.getTld('info@entreprise.sn')); // 'sn'
@@ -399,18 +409,19 @@ export class NEmail {
     // =========================================================================
 
     /**
-     * Masque partiellement une adresse e-mail pour protéger la vie privée lors de l'affichage
-     * (ex: `'jean.dupont@gmail.com'` -> `'je*******nt@gmail.com'`).
+     * Masque partiellement une adresse e-mail pour l'affichage.
      *
+     * @static
+     * @method mask
      * @param {string} email - Adresse e-mail à masquer.
-     * @param {Object} [options={}] - Options de masquage.
+     * @param {Object|string} [options={}] - Options de masquage.
      * @param {string} [options.maskChar='*'] - Caractère de masquage.
-     * @param {number} [options.visibleStart=2] - Nombre de caractères visibles au début de la partie locale.
-     * @param {number} [options.visibleEnd=1] - Nombre de caractères visibles à la fin de la partie locale.
-     * @param {boolean} [options.maskDomain=false] - Si `true`, masque également le nom de domaine (hors TLD).
-     * @returns {string} Adresse e-mail masquée, ou `''` si invalide.
+     * @param {number} [options.visibleStart=2] - Caractères visibles au début.
+     * @param {number} [options.visibleEnd=1] - Caractères visibles à la fin.
+     * @param {boolean} [options.maskDomain=false] - Masque aussi le domaine si `true`.
+     * @returns {string} Adresse masquée, ou `''` si invalide.
      *
-     * @example <caption>Exemple 1 : Masquage standard de la partie locale</caption>
+     * @example <caption>Exemple 1 : Masquage de la partie locale</caption>
      * console.log(NEmail.mask('contact@nlib.dev')); // 'co****t@nlib.dev'
      *
      * @example <caption>Exemple 2 : Masquage incluant le domaine</caption>
@@ -421,10 +432,12 @@ export class NEmail {
         if (!parsed) {
             return '';
         }
-        const maskChar = typeof options?.maskChar === 'string' && options.maskChar.length > 0 ? options.maskChar[0] : '*';
-        const visibleStart = Math.max(1, Math.trunc(options?.visibleStart ?? 2));
-        const visibleEnd = Math.max(0, Math.trunc(options?.visibleEnd ?? 1));
-        const maskDomain = options?.maskDomain ?? false;
+        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const rawMaskChar = NJson.getString(opts, 'maskChar', '*');
+        const maskChar = rawMaskChar.length > 0 ? rawMaskChar[0] : '*';
+        const visibleStart = Math.max(1, NJson.getInt(opts, 'visibleStart', 2));
+        const visibleEnd = Math.max(0, NJson.getInt(opts, 'visibleEnd', 1));
+        const maskDomain = NJson.get(opts, 'maskDomain', false) === true;
 
         const local = parsed.local;
         let maskedLocal;
@@ -454,12 +467,13 @@ export class NEmail {
     }
 
     /**
-     * Formate une adresse e-mail avec un nom d'affichage au standard RFC 5322
-     * (ex: `'Jean Dupont <jean@nlib.dev>'`).
+     * Formate une adresse e-mail avec un nom d'affichage optionnel.
      *
+     * @static
+     * @method formatDisplay
      * @param {string} email - Adresse e-mail.
-     * @param {string} [displayName=''] - Nom complet de l'expéditeur ou destinataire.
-     * @returns {string} Adresse formatée, ou `''` si l'e-mail est invalide.
+     * @param {string} [displayName=''] - Nom d'affichage associé.
+     * @returns {string} Adresse formatée, ou `''` si invalide.
      *
      * @example <caption>Exemple 1 : Avec nom d'affichage</caption>
      * console.log(NEmail.formatDisplay('support@nlib.dev', 'Support NLib'));
@@ -483,17 +497,19 @@ export class NEmail {
     }
 
     /**
-     * Extrait toutes les adresses e-mail valides présentes dans un texte libre.
+     * Extrait les adresses e-mail valides présentes dans un texte.
      *
-     * @param {string} text - Texte dans lequel rechercher des adresses e-mail.
-     * @param {boolean} [unique=true] - Si `true`, dédoublonne les adresses trouvées (après normalisation).
-     * @returns {string[]} Tableau des adresses e-mail extraites.
+     * @static
+     * @method extractFromText
+     * @param {string} text - Texte source.
+     * @param {boolean} [unique=true] - Dédoublonne les résultats si `true`.
+     * @returns {string[]} Liste des adresses e-mail extraites.
      *
-     * @example <caption>Exemple 1 : Extraire les e-mails d'une phrase</caption>
+     * @example <caption>Exemple 1 : Extraire plusieurs adresses</caption>
      * console.log(NEmail.extractFromText('Contactez dev@nlib.dev ou sales@nlib.dev.'));
      * // ['dev@nlib.dev', 'sales@nlib.dev']
      *
-     * @example <caption>Exemple 2 : Dédoublonnage automatique</caption>
+     * @example <caption>Exemple 2 : Dédoublonnage</caption>
      * console.log(NEmail.extractFromText('Écrire à INFO@nlib.dev et info@nlib.dev'));
      * // ['info@nlib.dev']
      */

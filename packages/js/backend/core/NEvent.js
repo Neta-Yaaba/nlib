@@ -1,26 +1,24 @@
 /**
  * @file NEvent.js
- * @package @nlib/js-backend
- * @description Gestionnaire d'événements autonome avec allocation mémoire à la demande (*Lazy Initialization*)
- * dans l'écosystème NLib.
- *
- * Gestion des erreurs :
- * - Les erreurs survenues dans les fonctions de rappel (listeners) sont capturées et journalisées via `NLog.error`
- *   tout en poursuivant l'exécution des autres écouteurs.
+ * @module @nlib/js-backend/core/NEvent
+ * @description Gestionnaire d'événements synchrone à allocation mémoire paresseuse.
+ * @see NLog
  */
+
+import { NLog } from '../log/NLog.js';
 
 /**
  * @class NEvent
- * @description Moteur d'événements léger à initialisation paresseuse (`#listeners` reste à `null`
- * tant qu'aucun écouteur n'est enregistré via `on`, et repasse automatiquement à `null`
- * dès que le dernier écouteur est retiré).
+ * @classdesc Moteur d'événements synchrone léger à initialisation paresseuse.
+ *
+ * @see NLog
  *
  * @example <caption>Exemple 1 : Utiliser NEvent via un NObject (obj.event)</caption>
- * const obj = new NObject({ state: { total: 0 } });
- * obj.event.on('state:total', ({ value, oldValue }) => {
- *     console.log(`Total : ${oldValue} -> ${value}`);
+ * const obj = new NObject();
+ * obj.on('updated', ({ value }) => {
+ *     console.log(`Valeur : ${value}`);
  * });
- * obj.setState('total', 10);
+ * obj.emit('updated', { value: 10 });
  *
  * @example <caption>Exemple 2 : Utiliser NEvent comme bus d'événements autonome</caption>
  * const bus = new NEvent();
@@ -36,18 +34,6 @@
  * evt.clear();
  */
 export class NEvent {
-
-    // =========================================================================
-    // Propriétés statiques privées (Injection de la façade NUtil)
-    // =========================================================================
-
-    /**
-     * Référence vers la façade utilitaire `NUtil` enregistrée par `NEvent.registerUtil()`.
-     * Reste à `null` tant que `NUtil` n'a pas été chargé.
-     * @type {any}
-     * @private
-     */
-    static #util = null;
 
     // =========================================================================
     // Propriétés privées (Allocation paresseuse : null par défaut)
@@ -75,7 +61,8 @@ export class NEvent {
     /**
      * Crée une nouvelle instance de `NEvent`.
      *
-     * @param {any} [target=null] - Objet cible optionnel qui sera utilisé comme contexte `this` dans les écouteurs.
+     * @constructor
+     * @param {any} [target=null] - Objet cible optionnel utilisé comme contexte `this` dans les écouteurs.
      *
      * @example <caption>Exemple 1 : Création autonome</caption>
      * const evt = new NEvent();
@@ -98,7 +85,8 @@ export class NEvent {
     /**
      * Indique si aucun écouteur d'événement n'est actuellement enregistré.
      *
-     * @returns {boolean} `true` si aucun écouteur n'est actif, sinon `false`.
+     * @readonly
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Instance vide</caption>
      * const evt = new NEvent();
@@ -118,7 +106,8 @@ export class NEvent {
     /**
      * Retourne l'objet cible utilisé comme contexte `this` dans les fonctions de rappel.
      *
-     * @returns {any} Contexte cible ou `null`.
+     * @readonly
+     * @type {any}
      *
      * @example <caption>Exemple 1 : Lecture du contexte cible défini</caption>
      * const proprietaire = { service: 'Auth' };
@@ -133,23 +122,6 @@ export class NEvent {
         return this.#target;
     }
 
-    /**
-     * Accès direct à la classe utilitaire transversale `NUtil`.
-     *
-     * @returns {typeof NUtil} Classe utilitaire `NUtil`.
-     *
-     * @example <caption>Exemple 1 : Journaliser un message d'information</caption>
-     * const evt = new NEvent();
-     * evt.util.log.info('Bus d\'événements initialisé');
-     *
-     * @example <caption>Exemple 2 : Accéder aux modules utilitaires</caption>
-     * const evt = new NEvent();
-     * console.log(evt.util.str.slug('Mon Titre'));
-     */
-    get util() {
-        return NEvent.#util;
-    }
-
     // =========================================================================
     // Méthodes publiques — Consultation & Décompte
     // =========================================================================
@@ -158,6 +130,7 @@ export class NEvent {
      * Vérifie s'il existe au moins un écouteur pour un événement donné,
      * ou si une fonction de rappel spécifique (`callback`) y est abonnée.
      *
+     * @method has
      * @param {string} event - Nom de l'événement à vérifier.
      * @param {Function} [callback] - Fonction précise à rechercher (optionnel).
      * @returns {boolean} `true` si l'événement (ou le couple `event` + `callback`) est écouté, sinon `false`.
@@ -189,6 +162,7 @@ export class NEvent {
     /**
      * Alias de `has(event, callback)` vérifiant la présence d'un écouteur sur un événement.
      *
+     * @method hasListener
      * @param {string} event - Nom de l'événement à vérifier.
      * @param {Function} [callback] - Fonction précise à rechercher (optionnel).
      * @returns {boolean} `true` si l'événement est écouté, sinon `false`.
@@ -210,6 +184,7 @@ export class NEvent {
      * Retourne le nombre d'écouteurs enregistrés pour un événement donné (ou le nombre total
      * d'écouteurs tous événements confondus si `event` est omis).
      *
+     * @method listenerCount
      * @param {string} [event] - Nom de l'événement (optionnel).
      * @returns {number} Nombre d'écouteurs actifs.
      *
@@ -240,6 +215,7 @@ export class NEvent {
     /**
      * Retourne la liste des noms d'événements possédant actuellement au moins un écouteur.
      *
+     * @method eventNames
      * @returns {string[]} Tableau des noms d'événements actifs.
      *
      * @example <caption>Exemple 1 : Lister les événements écoutés</caption>
@@ -264,6 +240,7 @@ export class NEvent {
      * Initialise automatiquement `this.#listeners = new Map()` lors du premier abonnement.
      * Si l'événement ou le rappel est invalide, consigne un avertissement et retourne `this`.
      *
+     * @method on
      * @param {string} event - Nom de l'événement à écouter.
      * @param {Function} callback - Fonction exécutée lorsque l'événement est émis.
      * @returns {this} L'instance courante pour permettre le chaînage fluide.
@@ -279,14 +256,14 @@ export class NEvent {
      */
     on(event, callback) {
         if (typeof event !== 'string' || event.trim().length === 0) {
-            this.util?.log?.warn?.('NEvent.on: Nom d\'événement invalide fourni.', {
+            NLog.warn('NEvent.on: Nom d\'événement invalide fourni.', {
                 code: 'WARN_EVENT_INVALID',
                 event
             });
             return this;
         }
         if (typeof callback !== 'function') {
-            this.util?.log?.warn?.(`NEvent.on: Écouteur de type fonction attendu pour "${event}".`, {
+            NLog.warn(`NEvent.on: Écouteur de type fonction attendu pour "${event}".`, {
                 code: 'WARN_LISTENER_NOT_FUNCTION',
                 event,
                 callback
@@ -308,6 +285,7 @@ export class NEvent {
      * pour un événement donné.
      * Si plus aucun écouteur n'existe, libère automatiquement `this.#listeners = null`.
      *
+     * @method off
      * @param {string} event - Nom de l'événement.
      * @param {Function} [callback] - Fonction spécifique à retirer. Si omis, supprime tous les écouteurs de cet événement.
      * @returns {this} L'instance courante pour permettre le chaînage.
@@ -348,6 +326,7 @@ export class NEvent {
      * Chaque écouteur est exécuté dans un bloc `try/catch` : si une fonction de rappel lève une erreur,
      * celle-ci est journalisée tout en poursuivant l'exécution des autres écouteurs.
      *
+     * @method emit
      * @param {string} event - Nom de l'événement à émettre.
      * @param {any} [data=null] - Données transmises en argument à chaque écouteur.
      * @returns {this} L'instance courante pour permettre le chaînage.
@@ -372,7 +351,7 @@ export class NEvent {
             try {
                 callback.call(ctx, data);
             } catch (error) {
-                this.util?.log?.error?.(`NEvent: Erreur lors de l'exécution d'un écouteur pour l'événement "${event}".`, {
+                NLog.error(`NEvent: Erreur lors de l'exécution d'un écouteur pour l'événement "${event}".`, {
                     code: 'ERR_EVENT_LISTENER',
                     event,
                     error,
@@ -387,6 +366,7 @@ export class NEvent {
     /**
      * Supprime tous les écouteurs de tous les événements et libère la mémoire (`#listeners = null`).
      *
+     * @method clear
      * @returns {this} L'instance courante pour permettre le chaînage.
      *
      * @example <caption>Exemple 1 : Nettoyer tous les écouteurs</caption>
@@ -413,6 +393,8 @@ export class NEvent {
     /**
      * Méthode de fabrique (Factory) permettant d'instancier `NEvent` sans utiliser `new`.
      *
+     * @static
+     * @method create
      * @param {any} [target=null] - Objet cible optionnel rattaché à l'instance.
      * @returns {NEvent} Nouvelle instance créée.
      *
@@ -427,30 +409,6 @@ export class NEvent {
      */
     static create(target = null) {
         return new NEvent(target);
-    }
-
-    /**
-     * Enregistre la façade utilitaire `NUtil` auprès de `NEvent` pour permettre l'accès
-     * via `evt.util` et la journalisation via `NLog` sans import circulaire.
-     *
-     * @param {any} util - Classe ou façade `NUtil` à associer.
-     * @returns {typeof NEvent} La classe `NEvent` pour permettre le chaînage.
-     *
-     * @example <caption>Exemple 1 : Enregistrer NUtil auprès de NEvent</caption>
-     * NEvent.registerUtil(NUtil);
-     * const bus = new NEvent();
-     * console.log(bus.util === NUtil); // true
-     *
-     * @example <caption>Exemple 2 : Utiliser evt.util après enregistrement</caption>
-     * NEvent.registerUtil(NUtil);
-     * const bus = new NEvent();
-     * bus.util.log.info('Bus prêt');
-     */
-    static registerUtil(util) {
-        if (util) {
-            NEvent.#util = util;
-        }
-        return NEvent;
     }
 }
 

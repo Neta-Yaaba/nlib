@@ -1,28 +1,29 @@
 /**
  * @file NDate.js
- * @package @nlib/js-backend
- * @description Classe utilitaire pure pour la validation, la conversion, le calcul, la comparaison
- * et le formatage des dates et heures dans l'écosystème NLib.
+ * @module @nlib/js-backend/utils/NDate
+ * @description Classe utilitaire statique pour la validation, la conversion, le calcul et le formatage des dates.
  */
 
 
+import { NJson } from './NJson.js';
+
 /**
  * @class NDate
- * @description Utilitaire de gestion et traitement des dates et heures.
+ * @classdesc Utilitaire statique de manipulation, comparaison et formatage des dates et heures.
  *
- * @example <caption>Exemple 1 : Création, formatage et extraction de composants</caption>
+ * @example <caption>Exemple 1 : Création et formatage</caption>
  * const date = NDate.create(2026, 11, 10, 14, 30, 0);
  * console.log(NDate.format(date, 'DD/MM/YYYY HH:mm')); // '10/11/2026 14:30'
  * console.log(NDate.toSql(date));                      // '2026-11-10 14:30:00'
  *
- * @example <caption>Exemple 2 : Arithmétique de dates (ajout et soustraction)</caption>
+ * @example <caption>Exemple 2 : Arithmétique de dates</caption>
  * const nextWeek = NDate.addDays('2026-11-10', 7);
- * console.log(NDate.format(nextWeek, 'YYYY-MM-DD'));   // '2026-11-17'
+ * console.log(NDate.format(nextWeek, 'YYYY-MM-DD')); // '2026-11-17'
  *
  * @example <caption>Exemple 3 : Comparaison, écarts et âge</caption>
- * console.log(NDate.diffInDays('2026-11-01', '2026-11-10')); // 9
+ * console.log(NDate.diffInDays('2026-11-01', '2026-11-10'));            // 9
  * console.log(NDate.isBetween('2026-11-10', '2026-11-01', '2026-11-30')); // true
- * console.log(NDate.getAge('2000-05-15', '2026-11-10'));     // 26
+ * console.log(NDate.getAge('2000-05-15', '2026-11-10'));                // 26
  */
 export class NDate {
 
@@ -52,17 +53,19 @@ export class NDate {
     // =========================================================================
 
     /**
-     * Retourne la date et l'heure actuelles (UTC par défaut) sous forme de chaîne formatée.
+     * Retourne la date et l'heure actuelles formatées.
      *
-     * @param {string} [format='YYYY-MM-DD HH:mm:ss'] - Modèle de formatage (`YYYY`, `MM`, `DD`, `HH`, `mm`, `ss`, `SSS`).
-     * @param {boolean} [utc=true] - Si `true`, utilise l'heure UTC (`getUTCFullYear`, etc.) ; sinon l'heure locale.
-     * @returns {string} Date et heure actuelles formatées en chaîne de caractères.
+     * @static
+     * @method now
+     * @param {string} [format='YYYY-MM-DD HH:mm:ss'] - Modèle de formatage.
+     * @param {boolean} [utc=true] - Utilise l'heure UTC si `true`, sinon l'heure locale.
+     * @returns {string} Date et heure actuelles formatées.
      *
-     * @example <caption>Exemple 1 : Date et heure actuelles au format standard</caption>
-         * console.log(NDate.now()); // ex: '2026-11-10 10:02:11'
+     * @example <caption>Exemple 1 : Format standard</caption>
+     * console.log(NDate.now());
      *
      * @example <caption>Exemple 2 : Format personnalisé</caption>
-         * console.log(NDate.now('DD/MM/YYYY HH:mm')); // ex: '10/11/2026 10:02'
+     * console.log(NDate.now('DD/MM/YYYY HH:mm'));
      */
     static now(format = 'YYYY-MM-DD HH:mm:ss', utc = true) {
         const date = new Date();
@@ -92,50 +95,56 @@ export class NDate {
     }
 
     /**
-     * Retourne uniquement la date actuelle (UTC par défaut) sous forme de chaîne formatée.
+     * Retourne la date actuelle formatée.
      *
-     * @param {string} [format='YYYY-MM-DD'] - Modèle de formatage de la date (`YYYY`, `MM`, `DD`).
-     * @param {boolean} [utc=true] - Si `true`, utilise la date UTC ; sinon la date locale.
-     * @returns {string} Date actuelle formatée en chaîne de caractères.
+     * @static
+     * @method nowDate
+     * @param {string} [format='YYYY-MM-DD'] - Modèle de formatage.
+     * @param {boolean} [utc=true] - Utilise la date UTC si `true`, sinon la date locale.
+     * @returns {string} Date actuelle formatée.
      *
-     * @example <caption>Exemple 1 : Date actuelle au format YYYY-MM-DD</caption>
-         * console.log(NDate.nowDate()); // ex: '2026-11-10'
+     * @example <caption>Exemple 1 : Format ISO</caption>
+     * console.log(NDate.nowDate());
      *
-     * @example <caption>Exemple 2 : Date actuelle au format français DD/MM/YYYY</caption>
-         * console.log(NDate.nowDate('DD/MM/YYYY')); // ex: '10/11/2026'
+     * @example <caption>Exemple 2 : Format français</caption>
+     * console.log(NDate.nowDate('DD/MM/YYYY'));
      */
     static nowDate(format = 'YYYY-MM-DD', utc = true) {
         return this.now(format, utc);
     }
 
     /**
-     * Retourne uniquement l'heure actuelle (UTC par défaut) sous forme de chaîne formatée.
+     * Retourne l'heure actuelle formatée.
      *
-     * @param {string} [format='HH:mm:ss'] - Modèle de formatage de l'heure (`HH`, `mm`, `ss`, `SSS`).
-     * @param {boolean} [utc=true] - Si `true`, utilise l'heure UTC ; sinon l'heure locale.
-     * @returns {string} Heure actuelle formatée en chaîne de caractères.
+     * @static
+     * @method nowTime
+     * @param {string} [format='HH:mm:ss'] - Modèle de formatage.
+     * @param {boolean} [utc=true] - Utilise l'heure UTC si `true`, sinon l'heure locale.
+     * @returns {string} Heure actuelle formatée.
      *
-     * @example <caption>Exemple 1 : Heure actuelle complète HH:mm:ss</caption>
-         * console.log(NDate.nowTime()); // ex: '10:02:11'
+     * @example <caption>Exemple 1 : Heure complète</caption>
+     * console.log(NDate.nowTime());
      *
-     * @example <caption>Exemple 2 : Heure et minutes uniquement</caption>
-         * console.log(NDate.nowTime('HH:mm')); // ex: '10:02'
+     * @example <caption>Exemple 2 : Heure et minutes</caption>
+     * console.log(NDate.nowTime('HH:mm'));
      */
     static nowTime(format = 'HH:mm:ss', utc = true) {
         return this.now(format, utc);
     }
 
     /**
-     * Retourne le timestamp actuel en millisecondes (ou en secondes si `inSeconds = true`).
+     * Retourne le timestamp actuel en millisecondes ou en secondes.
      *
-     * @param {boolean} [inSeconds=false] - Si `true`, retourne le timestamp Unix en secondes.
+     * @static
+     * @method timestamp
+     * @param {boolean} [inSeconds=false] - Retourne le timestamp en secondes si `true`.
      * @returns {number} Timestamp numérique.
      *
-     * @example <caption>Exemple 1 : Timestamp en millisecondes</caption>
-         * console.log(typeof NDate.timestamp()); // 'number'
+     * @example <caption>Exemple 1 : En millisecondes</caption>
+     * console.log(typeof NDate.timestamp()); // 'number'
      *
-     * @example <caption>Exemple 2 : Timestamp Unix en secondes</caption>
-         * console.log(NDate.timestamp(true)); // ex: 1794304174
+     * @example <caption>Exemple 2 : En secondes</caption>
+     * console.log(NDate.timestamp(true));
      */
     static timestamp(inSeconds = false) {
         const ms = Date.now();
@@ -143,10 +152,12 @@ export class NDate {
     }
 
     /**
-     * Crée une instance `Date` à partir des composants humains (mois de `1` à `12`).
+     * Crée une instance `Date` à partir des composants numériques fournis.
      *
-     * @param {number} year - Année complète (ex: `2026`).
-     * @param {number} [month=1] - Mois de `1` (Janvier) à `12` (Décembre).
+     * @static
+     * @method create
+     * @param {number} year - Année complète.
+     * @param {number} [month=1] - Mois (`1` à `12`).
      * @param {number} [day=1] - Jour du mois (`1` à `31`).
      * @param {number} [hours=0] - Heures (`0` à `23`).
      * @param {number} [minutes=0] - Minutes (`0` à `59`).
@@ -155,11 +166,11 @@ export class NDate {
      * @returns {Date} Nouvelle instance `Date`.
      *
      * @example <caption>Exemple 1 : Créer une date simple</caption>
-         * const d = NDate.create(2026, 11, 10);
+     * const d = NDate.create(2026, 11, 10);
      * console.log(NDate.format(d, 'YYYY-MM-DD')); // '2026-11-10'
      *
-     * @example <caption>Exemple 2 : Créer une date avec heure précise</caption>
-         * const d = NDate.create(2026, 11, 10, 14, 30, 45);
+     * @example <caption>Exemple 2 : Créer une date avec heure</caption>
+     * const d = NDate.create(2026, 11, 10, 14, 30, 45);
      * console.log(NDate.toSql(d)); // '2026-11-10 14:30:45'
      */
     static create(year, month = 1, day = 1, hours = 0, minutes = 0, seconds = 0, ms = 0) {
@@ -167,19 +178,20 @@ export class NDate {
     }
 
     /**
-     * Convertit une valeur (`Date`, timestamp numérique, chaîne ISO/SQL ou format `DD/MM/YYYY`)
-     * en une nouvelle instance `Date` valide, ou retourne `null` si la valeur est invalide.
+     * Convertit une valeur en instance `Date` valide, ou retourne `null`.
      *
-     * @param {Date|number|string} value - Valeur à convertir en `Date`.
-     * @returns {Date|null} Nouvelle instance `Date` clonée ou `null` si invalide.
+     * @static
+     * @method toDate
+     * @param {Date|number|string} value - Valeur à convertir.
+     * @returns {Date|null} Instance `Date` ou `null` si invalide.
      *
-     * @example <caption>Exemple 1 : Convertir une chaîne ISO ou SQL</caption>
-         * const d1 = NDate.toDate('2026-11-10 14:30:00');
+     * @example <caption>Exemple 1 : Convertir une chaîne SQL ou française</caption>
+     * const d1 = NDate.toDate('2026-11-10 14:30:00');
      * const d2 = NDate.toDate('10/11/2026');
-     * console.log(NDate.format(d1, 'YYYY-MM-DD'), NDate.format(d2, 'YYYY-MM-DD')); // '2026-11-10' '2026-11-10'
+     * console.log(NDate.format(d1, 'YYYY-MM-DD'), NDate.format(d2, 'YYYY-MM-DD'));
      *
-     * @example <caption>Exemple 2 : Valeur invalide retourne null</caption>
-         * console.log(NDate.toDate('date-invalide')); // null
+     * @example <caption>Exemple 2 : Valeur invalide</caption>
+     * console.log(NDate.toDate('date-invalide')); // null
      * console.log(NDate.toDate(null));            // null
      */
     static toDate(value) {
@@ -245,36 +257,39 @@ export class NDate {
     // =========================================================================
 
     /**
-     * Vérifie si la valeur fournie est une date valide (ou convertible en date valide).
+     * Vérifie si une valeur correspond à une date valide.
      *
+     * @static
+     * @method isValid
      * @param {any} value - Valeur à tester.
      * @returns {boolean} `true` si la date est valide, sinon `false`.
      *
      * @example <caption>Exemple 1 : Dates valides</caption>
-         * console.log(NDate.isValid(new Date()));      // true
-     * console.log(NDate.isValid('2026-11-10'));    // true
-     * console.log(NDate.isValid('10/11/2026'));    // true
+     * console.log(NDate.isValid(new Date()));   // true
+     * console.log(NDate.isValid('2026-11-10')); // true
      *
-     * @example <caption>Exemple 2 : Dates invalides (ex: 31 février)</caption>
-         * console.log(NDate.isValid('2026-02-31'));    // false
-     * console.log(NDate.isValid('texte'));         // false
+     * @example <caption>Exemple 2 : Dates invalides</caption>
+     * console.log(NDate.isValid('2026-02-31')); // false
+     * console.log(NDate.isValid('texte'));      // false
      */
     static isValid(value) {
         return this.toDate(value) !== null;
     }
 
     /**
-     * Vérifie si une année (ou la date fournie) est une année bissextile.
+     * Vérifie si une année ou une date appartient à une année bissextile.
      *
-     * @param {number|Date|string} yearOrDate - Année numérique (ex: `2024`) ou date.
+     * @static
+     * @method isLeapYear
+     * @param {number|Date|string} yearOrDate - Année ou date à tester.
      * @returns {boolean} `true` si l'année est bissextile, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Tester une année numérique</caption>
-         * console.log(NDate.isLeapYear(2024)); // true
+     * @example <caption>Exemple 1 : Année numérique</caption>
+     * console.log(NDate.isLeapYear(2024)); // true
      * console.log(NDate.isLeapYear(2026)); // false
      *
-     * @example <caption>Exemple 2 : Tester à partir d'une date</caption>
-         * console.log(NDate.isLeapYear('2024-02-29')); // true
+     * @example <caption>Exemple 2 : À partir d'une date</caption>
+     * console.log(NDate.isLeapYear('2024-02-29')); // true
      */
     static isLeapYear(yearOrDate) {
         const year = typeof yearOrDate === 'number'
@@ -287,16 +302,18 @@ export class NDate {
     }
 
     /**
-     * Vérifie si la date tombe un week-end (samedi ou dimanche).
+     * Vérifie si une date tombe un week-end.
      *
+     * @static
+     * @method isWeekend
      * @param {Date|number|string} value - Date à tester.
      * @returns {boolean} `true` si c'est samedi ou dimanche, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Tester un samedi</caption>
-         * console.log(NDate.isWeekend('2026-11-14')); // true (Samedi)
+     * @example <caption>Exemple 1 : Samedi</caption>
+     * console.log(NDate.isWeekend('2026-11-14')); // true
      *
-     * @example <caption>Exemple 2 : Tester un jour ouvré</caption>
-         * console.log(NDate.isWeekend('2026-11-10')); // false (Mardi)
+     * @example <caption>Exemple 2 : Jour ouvré</caption>
+     * console.log(NDate.isWeekend('2026-11-10')); // false
      */
     static isWeekend(value) {
         const d = this.toDate(value);
@@ -308,16 +325,18 @@ export class NDate {
     }
 
     /**
-     * Vérifie si la date tombe un jour de semaine ouvré (du lundi au vendredi).
+     * Vérifie si une date tombe un jour ouvré (lundi à vendredi).
      *
+     * @static
+     * @method isWeekday
      * @param {Date|number|string} value - Date à tester.
-     * @returns {boolean} `true` si c'est entre lundi et vendredi, sinon `false`.
+     * @returns {boolean} `true` si la date est entre lundi et vendredi, sinon `false`.
      *
      * @example <caption>Exemple 1 : Jour de semaine</caption>
-         * console.log(NDate.isWeekday('2026-11-10')); // true
+     * console.log(NDate.isWeekday('2026-11-10')); // true
      *
      * @example <caption>Exemple 2 : Week-end</caption>
-         * console.log(NDate.isWeekday('2026-11-15')); // false (Dimanche)
+     * console.log(NDate.isWeekday('2026-11-15')); // false
      */
     static isWeekday(value) {
         const d = this.toDate(value);
@@ -329,50 +348,56 @@ export class NDate {
     }
 
     /**
-     * Vérifie si la date fournie correspond à la date d'aujourd'hui (même année, mois et jour).
+     * Vérifie si une date correspond à la date d'aujourd'hui.
      *
+     * @static
+     * @method isToday
      * @param {Date|number|string} value - Date à tester.
-     * @returns {boolean} `true` si la date est aujourd'hui, sinon `false`.
+     * @returns {boolean} `true` si la date correspond à aujourd'hui, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Tester l'instant présent</caption>
-         * console.log(NDate.isToday(NDate.now())); // true
+     * @example <caption>Exemple 1 : Date du jour</caption>
+     * console.log(NDate.isToday(NDate.now())); // true
      *
-     * @example <caption>Exemple 2 : Tester une date passée</caption>
-         * console.log(NDate.isToday('2000-01-01')); // false
+     * @example <caption>Exemple 2 : Date passée</caption>
+     * console.log(NDate.isToday('2000-01-01')); // false
      */
     static isToday(value) {
         return this.equals(value, new Date(), { ignoreTime: true });
     }
 
     /**
-     * Vérifie si la date fournie est dans le passé par rapport à une date de référence (par défaut maintenant).
+     * Vérifie si une date est antérieure à une date de référence.
      *
+     * @static
+     * @method isPast
      * @param {Date|number|string} value - Date à tester.
      * @param {Date|number|string} [reference=new Date()] - Date de référence.
-     * @returns {boolean} `true` si `value` est antérieure à `reference`.
+     * @returns {boolean} `true` si `value` est antérieure à `reference`, sinon `false`.
      *
      * @example <caption>Exemple 1 : Date passée</caption>
-         * console.log(NDate.isPast('2020-01-01')); // true
+     * console.log(NDate.isPast('2020-01-01')); // true
      *
-     * @example <caption>Exemple 2 : Avec une date de référence</caption>
-         * console.log(NDate.isPast('2026-11-05', '2026-11-10')); // true
+     * @example <caption>Exemple 2 : Avec référence</caption>
+     * console.log(NDate.isPast('2026-11-05', '2026-11-10')); // true
      */
     static isPast(value, reference = new Date()) {
         return this.isBefore(value, reference);
     }
 
     /**
-     * Vérifie si la date fournie est dans le futur par rapport à une date de référence (par défaut maintenant).
+     * Vérifie si une date est postérieure à une date de référence.
      *
+     * @static
+     * @method isFuture
      * @param {Date|number|string} value - Date à tester.
      * @param {Date|number|string} [reference=new Date()] - Date de référence.
-     * @returns {boolean} `true` si `value` est postérieure à `reference`.
+     * @returns {boolean} `true` si `value` est postérieure à `reference`, sinon `false`.
      *
      * @example <caption>Exemple 1 : Date future</caption>
-         * console.log(NDate.isFuture('2099-01-01')); // true
+     * console.log(NDate.isFuture('2099-01-01')); // true
      *
-     * @example <caption>Exemple 2 : Avec une date de référence</caption>
-         * console.log(NDate.isFuture('2026-11-15', '2026-11-10')); // true
+     * @example <caption>Exemple 2 : Avec référence</caption>
+     * console.log(NDate.isFuture('2026-11-15', '2026-11-10')); // true
      */
     static isFuture(value, reference = new Date()) {
         return this.isAfter(value, reference);
@@ -381,17 +406,19 @@ export class NDate {
     /**
      * Vérifie si deux dates sont égales.
      *
+     * @static
+     * @method equals
      * @param {Date|number|string} dateA - Première date.
      * @param {Date|number|string} dateB - Seconde date.
-     * @param {Object} [options={}] - Options de comparaison.
-     * @param {boolean} [options.ignoreTime=false] - Si `true`, compare uniquement l'année, le mois et le jour.
+     * @param {Object|string} [options={}] - Options de comparaison.
+     * @param {boolean} [options.ignoreTime=false] - Compare uniquement la date sans l'heure si `true`.
      * @returns {boolean} `true` si les deux dates sont égales, sinon `false`.
      *
      * @example <caption>Exemple 1 : Comparaison exacte</caption>
-         * console.log(NDate.equals('2026-11-10 14:00:00', '2026-11-10 14:00:00')); // true
+     * console.log(NDate.equals('2026-11-10 14:00:00', '2026-11-10 14:00:00')); // true
      *
-     * @example <caption>Exemple 2 : Comparer uniquement le jour (ignoreTime)</caption>
-         * console.log(NDate.equals('2026-11-10 08:00:00', '2026-11-10 22:30:00', { ignoreTime: true })); // true
+     * @example <caption>Exemple 2 : Ignorer l'heure</caption>
+     * console.log(NDate.equals('2026-11-10 08:00:00', '2026-11-10 22:30:00', { ignoreTime: true })); // true
      */
     static equals(dateA, dateB, options = {}) {
         const a = this.toDate(dateA);
@@ -399,7 +426,8 @@ export class NDate {
         if (!a || !b) {
             return false;
         }
-        if (options?.ignoreTime === true) {
+        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        if (NJson.get(opts, 'ignoreTime', false) === true) {
             return (
                 a.getFullYear() === b.getFullYear() &&
                 a.getMonth() === b.getMonth() &&
@@ -412,15 +440,17 @@ export class NDate {
     /**
      * Vérifie si `dateA` est strictement antérieure à `dateB`.
      *
+     * @static
+     * @method isBefore
      * @param {Date|number|string} dateA - Date à vérifier.
      * @param {Date|number|string} dateB - Date de référence.
      * @returns {boolean} `true` si `dateA < dateB`, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Vérifier l'antériorité</caption>
-         * console.log(NDate.isBefore('2026-11-01', '2026-11-10')); // true
+     * @example <caption>Exemple 1 : Date antérieure</caption>
+     * console.log(NDate.isBefore('2026-11-01', '2026-11-10')); // true
      *
-     * @example <caption>Exemple 2 : Cas où la date est postérieure</caption>
-         * console.log(NDate.isBefore('2026-11-15', '2026-11-10')); // false
+     * @example <caption>Exemple 2 : Date postérieure</caption>
+     * console.log(NDate.isBefore('2026-11-15', '2026-11-10')); // false
      */
     static isBefore(dateA, dateB) {
         const a = this.toDate(dateA);
@@ -434,15 +464,17 @@ export class NDate {
     /**
      * Vérifie si `dateA` est strictement postérieure à `dateB`.
      *
+     * @static
+     * @method isAfter
      * @param {Date|number|string} dateA - Date à vérifier.
      * @param {Date|number|string} dateB - Date de référence.
      * @returns {boolean} `true` si `dateA > dateB`, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Vérifier la postériorité</caption>
-         * console.log(NDate.isAfter('2026-11-15', '2026-11-10')); // true
+     * @example <caption>Exemple 1 : Date postérieure</caption>
+     * console.log(NDate.isAfter('2026-11-15', '2026-11-10')); // true
      *
-     * @example <caption>Exemple 2 : Cas où la date est antérieure</caption>
-         * console.log(NDate.isAfter('2026-11-01', '2026-11-10')); // false
+     * @example <caption>Exemple 2 : Date antérieure</caption>
+     * console.log(NDate.isAfter('2026-11-01', '2026-11-10')); // false
      */
     static isAfter(dateA, dateB) {
         const a = this.toDate(dateA);
@@ -454,19 +486,21 @@ export class NDate {
     }
 
     /**
-     * Vérifie si une date est comprise dans un intervalle `[start, end]`.
+     * Vérifie si une date est comprise entre `start` et `end`.
      *
+     * @static
+     * @method isBetween
      * @param {Date|number|string} value - Date à tester.
      * @param {Date|number|string} start - Date de début.
      * @param {Date|number|string} end - Date de fin.
-     * @param {boolean} [inclusive=true] - Si `true`, inclut les bornes `start` et `end`.
+     * @param {boolean} [inclusive=true] - Inclut les bornes si `true`.
      * @returns {boolean} `true` si la date est dans l'intervalle, sinon `false`.
      *
      * @example <caption>Exemple 1 : Intervalle inclusif</caption>
-         * console.log(NDate.isBetween('2026-11-10', '2026-11-01', '2026-11-30')); // true
+     * console.log(NDate.isBetween('2026-11-10', '2026-11-01', '2026-11-30')); // true
      *
-     * @example <caption>Exemple 2 : Intervalle exclusif sur une borne</caption>
-         * console.log(NDate.isBetween('2026-11-01', '2026-11-01', '2026-11-30', false)); // false
+     * @example <caption>Exemple 2 : Intervalle exclusif</caption>
+     * console.log(NDate.isBetween('2026-11-01', '2026-11-01', '2026-11-30', false)); // false
      */
     static isBetween(value, start, end, inclusive = true) {
         const d = this.toDate(value);
@@ -486,16 +520,18 @@ export class NDate {
     // =========================================================================
 
     /**
-     * Retourne l'année à 4 chiffres d'une date (ex: `2026`), ou `null` si invalide.
+     * Retourne l'année d'une date, ou `null` si invalide.
      *
+     * @static
+     * @method getYear
      * @param {Date|number|string} value - Date cible.
      * @returns {number|null} Année ou `null`.
      *
      * @example <caption>Exemple 1 : Extraire l'année</caption>
-         * console.log(NDate.getYear('2026-11-10')); // 2026
+     * console.log(NDate.getYear('2026-11-10')); // 2026
      *
      * @example <caption>Exemple 2 : Date invalide</caption>
-         * console.log(NDate.getYear('invalide')); // null
+     * console.log(NDate.getYear('invalide')); // null
      */
     static getYear(value) {
         const d = this.toDate(value);
@@ -503,16 +539,18 @@ export class NDate {
     }
 
     /**
-     * Retourne le numéro du mois humain de `1` (Janvier) à `12` (Décembre), ou `null` si invalide.
+     * Retourne le numéro du mois (`1` à `12`), ou `null` si invalide.
      *
+     * @static
+     * @method getMonth
      * @param {Date|number|string} value - Date cible.
      * @returns {number|null} Mois (`1` à `12`) ou `null`.
      *
-     * @example <caption>Exemple 1 : Extraire le mois (1-12)</caption>
-         * console.log(NDate.getMonth('2026-11-10')); // 11
+     * @example <caption>Exemple 1 : Extraire le mois</caption>
+     * console.log(NDate.getMonth('2026-11-10')); // 11
      *
-     * @example <caption>Exemple 2 : Janvier retourne 1</caption>
-         * console.log(NDate.getMonth('2026-01-15')); // 1
+     * @example <caption>Exemple 2 : Janvier</caption>
+     * console.log(NDate.getMonth('2026-01-15')); // 1
      */
     static getMonth(value) {
         const d = this.toDate(value);
@@ -522,14 +560,16 @@ export class NDate {
     /**
      * Retourne le jour du mois (`1` à `31`), ou `null` si invalide.
      *
+     * @static
+     * @method getDay
      * @param {Date|number|string} value - Date cible.
      * @returns {number|null} Jour du mois (`1` à `31`) ou `null`.
      *
-     * @example <caption>Exemple 1 : Extraire le jour du mois</caption>
-         * console.log(NDate.getDay('2026-11-10')); // 10
+     * @example <caption>Exemple 1 : Extraire le jour</caption>
+     * console.log(NDate.getDay('2026-11-10')); // 10
      *
-     * @example <caption>Exemple 2 : À partir d'un format français</caption>
-         * console.log(NDate.getDay('25/12/2026')); // 25
+     * @example <caption>Exemple 2 : Format français</caption>
+     * console.log(NDate.getDay('25/12/2026')); // 25
      */
     static getDay(value) {
         const d = this.toDate(value);
@@ -537,17 +577,18 @@ export class NDate {
     }
 
     /**
-     * Retourne le jour de la semaine (`1` = Lundi ... `7` = Dimanche selon la norme ISO 8601),
-     * ou `null` si la date est invalide.
+     * Retourne le jour de la semaine (`1` = Lundi à `7` = Dimanche), ou `null` si invalide.
      *
+     * @static
+     * @method getDayOfWeek
      * @param {Date|number|string} value - Date cible.
-     * @returns {number|null} Jour ISO (`1` à `7`) ou `null`.
+     * @returns {number|null} Jour de la semaine (`1` à `7`) ou `null`.
      *
-     * @example <caption>Exemple 1 : Mardi retourne 2</caption>
-         * console.log(NDate.getDayOfWeek('2026-11-10')); // 2
+     * @example <caption>Exemple 1 : Mardi</caption>
+     * console.log(NDate.getDayOfWeek('2026-11-10')); // 2
      *
-     * @example <caption>Exemple 2 : Dimanche retourne 7</caption>
-         * console.log(NDate.getDayOfWeek('2026-11-15')); // 7
+     * @example <caption>Exemple 2 : Dimanche</caption>
+     * console.log(NDate.getDayOfWeek('2026-11-15')); // 7
      */
     static getDayOfWeek(value) {
         const d = this.toDate(value);
@@ -561,14 +602,16 @@ export class NDate {
     /**
      * Retourne les heures (`0` à `23`), ou `null` si invalide.
      *
+     * @static
+     * @method getHours
      * @param {Date|number|string} value - Date cible.
      * @returns {number|null} Heures (`0` à `23`) ou `null`.
      *
      * @example <caption>Exemple 1 : Extraire l'heure</caption>
-         * console.log(NDate.getHours('2026-11-10 14:35:20')); // 14
+     * console.log(NDate.getHours('2026-11-10 14:35:20')); // 14
      *
-     * @example <caption>Exemple 2 : Date sans heure spécifiée</caption>
-         * console.log(NDate.getHours('2026-11-10')); // 0
+     * @example <caption>Exemple 2 : Date sans heure</caption>
+     * console.log(NDate.getHours('2026-11-10')); // 0
      */
     static getHours(value) {
         const d = this.toDate(value);
@@ -578,14 +621,16 @@ export class NDate {
     /**
      * Retourne les minutes (`0` à `59`), ou `null` si invalide.
      *
+     * @static
+     * @method getMinutes
      * @param {Date|number|string} value - Date cible.
      * @returns {number|null} Minutes (`0` à `59`) ou `null`.
      *
      * @example <caption>Exemple 1 : Extraire les minutes</caption>
-         * console.log(NDate.getMinutes('2026-11-10 14:35:20')); // 35
+     * console.log(NDate.getMinutes('2026-11-10 14:35:20')); // 35
      *
      * @example <caption>Exemple 2 : Date invalide</caption>
-         * console.log(NDate.getMinutes('invalide')); // null
+     * console.log(NDate.getMinutes('invalide')); // null
      */
     static getMinutes(value) {
         const d = this.toDate(value);
@@ -595,14 +640,16 @@ export class NDate {
     /**
      * Retourne les secondes (`0` à `59`), ou `null` si invalide.
      *
+     * @static
+     * @method getSeconds
      * @param {Date|number|string} value - Date cible.
      * @returns {number|null} Secondes (`0` à `59`) ou `null`.
      *
      * @example <caption>Exemple 1 : Extraire les secondes</caption>
-         * console.log(NDate.getSeconds('2026-11-10 14:35:20')); // 20
+     * console.log(NDate.getSeconds('2026-11-10 14:35:20')); // 20
      *
      * @example <caption>Exemple 2 : Date sans secondes</caption>
-         * console.log(NDate.getSeconds('2026-11-10 14:35')); // 0
+     * console.log(NDate.getSeconds('2026-11-10 14:35')); // 0
      */
     static getSeconds(value) {
         const d = this.toDate(value);
@@ -610,17 +657,19 @@ export class NDate {
     }
 
     /**
-     * Retourne le nombre total de jours dans le mois de la date fournie (ou d'un couple `(year, month)`).
+     * Retourne le nombre de jours dans le mois d'une date ou d'un couple `(year, month)`.
      *
+     * @static
+     * @method daysInMonth
      * @param {Date|number|string} yearOrDate - Date ou année numérique.
      * @param {number} [month] - Mois (`1` à `12`) si le premier argument est une année.
-     * @returns {number|null} Nombre de jours (`28`, `29`, `30` ou `31`) ou `null`.
+     * @returns {number|null} Nombre de jours ou `null`.
      *
-     * @example <caption>Exemple 1 : Nombre de jours à partir d'une date</caption>
-         * console.log(NDate.daysInMonth('2026-11-10')); // 30
+     * @example <caption>Exemple 1 : À partir d'une date</caption>
+     * console.log(NDate.daysInMonth('2026-11-10')); // 30
      *
-     * @example <caption>Exemple 2 : Février d'une année bissextile</caption>
-         * console.log(NDate.daysInMonth(2024, 2)); // 29
+     * @example <caption>Exemple 2 : Février bissextile</caption>
+     * console.log(NDate.daysInMonth(2024, 2)); // 29
      */
     static daysInMonth(yearOrDate, month) {
         if (typeof yearOrDate === 'number' && typeof month === 'number') {
@@ -641,35 +690,38 @@ export class NDate {
     // =========================================================================
 
     /**
-     * Ajoute (ou soustrait si négatif) un nombre d'années à une date.
+     * Ajoute ou soustrait un nombre d'années à une date.
      *
+     * @static
+     * @method addYears
      * @param {Date|number|string} value - Date initiale.
-     * @param {number} years - Nombre d'années à ajouter (ou soustraire).
-     * @returns {Date|null} Nouvelle instance `Date` ou `null` si invalide.
+     * @param {number} years - Nombre d'années à ajouter.
+     * @returns {Date|null} Nouvelle instance `Date` ou `null`.
      *
      * @example <caption>Exemple 1 : Ajouter 5 ans</caption>
-         * console.log(NDate.format(NDate.addYears('2026-11-10', 5), 'YYYY-MM-DD')); // '2031-11-10'
+     * console.log(NDate.format(NDate.addYears('2026-11-10', 5), 'YYYY-MM-DD')); // '2031-11-10'
      *
      * @example <caption>Exemple 2 : Retirer 2 ans</caption>
-         * console.log(NDate.format(NDate.addYears('2026-11-10', -2), 'YYYY-MM-DD')); // '2024-11-10'
+     * console.log(NDate.format(NDate.addYears('2026-11-10', -2), 'YYYY-MM-DD')); // '2024-11-10'
      */
     static addYears(value, years) {
         return this.addMonths(value, Math.trunc(years) * 12);
     }
 
     /**
-     * Ajoute (ou soustrait si négatif) un nombre de mois à une date en gérant les fins de mois
-     * (ex: 31 janvier + 1 mois -> 28 ou 29 février).
+     * Ajoute ou soustrait un nombre de mois à une date.
      *
+     * @static
+     * @method addMonths
      * @param {Date|number|string} value - Date initiale.
-     * @param {number} months - Nombre de mois à ajouter (ou soustraire).
-     * @returns {Date|null} Nouvelle instance `Date` ou `null` si invalide.
+     * @param {number} months - Nombre de mois à ajouter.
+     * @returns {Date|null} Nouvelle instance `Date` ou `null`.
      *
      * @example <caption>Exemple 1 : Ajouter 3 mois</caption>
-         * console.log(NDate.format(NDate.addMonths('2026-11-10', 3), 'YYYY-MM-DD')); // '2027-02-10'
+     * console.log(NDate.format(NDate.addMonths('2026-11-10', 3), 'YYYY-MM-DD')); // '2027-02-10'
      *
-     * @example <caption>Exemple 2 : Gestion automatique de fin de mois</caption>
-         * console.log(NDate.format(NDate.addMonths('2026-01-31', 1), 'YYYY-MM-DD')); // '2026-02-28'
+     * @example <caption>Exemple 2 : Fin de mois</caption>
+     * console.log(NDate.format(NDate.addMonths('2026-01-31', 1), 'YYYY-MM-DD')); // '2026-02-28'
      */
     static addMonths(value, months) {
         const d = this.toDate(value);
@@ -685,17 +737,19 @@ export class NDate {
     }
 
     /**
-     * Ajoute (ou soustrait si négatif) un nombre de jours à une date.
+     * Ajoute ou soustrait un nombre de jours à une date.
      *
+     * @static
+     * @method addDays
      * @param {Date|number|string} value - Date initiale.
-     * @param {number} days - Nombre de jours à ajouter (ou soustraire).
-     * @returns {Date|null} Nouvelle instance `Date` ou `null` si invalide.
+     * @param {number} days - Nombre de jours à ajouter.
+     * @returns {Date|null} Nouvelle instance `Date` ou `null`.
      *
      * @example <caption>Exemple 1 : Ajouter 10 jours</caption>
-         * console.log(NDate.format(NDate.addDays('2026-11-10', 10), 'YYYY-MM-DD')); // '2026-11-20'
+     * console.log(NDate.format(NDate.addDays('2026-11-10', 10), 'YYYY-MM-DD')); // '2026-11-20'
      *
      * @example <caption>Exemple 2 : Soustraire 15 jours</caption>
-         * console.log(NDate.format(NDate.addDays('2026-11-10', -15), 'YYYY-MM-DD')); // '2026-10-26'
+     * console.log(NDate.format(NDate.addDays('2026-11-10', -15), 'YYYY-MM-DD')); // '2026-10-26'
      */
     static addDays(value, days) {
         const d = this.toDate(value);
@@ -707,51 +761,57 @@ export class NDate {
     }
 
     /**
-     * Ajoute (ou soustrait si négatif) un nombre d'heures à une date.
+     * Ajoute ou soustrait un nombre d'heures à une date.
      *
+     * @static
+     * @method addHours
      * @param {Date|number|string} value - Date initiale.
      * @param {number} hours - Nombre d'heures à ajouter.
-     * @returns {Date|null} Nouvelle instance `Date` ou `null` si invalide.
+     * @returns {Date|null} Nouvelle instance `Date` ou `null`.
      *
      * @example <caption>Exemple 1 : Ajouter 5 heures</caption>
-         * console.log(NDate.toSql(NDate.addHours('2026-11-10 10:00:00', 5))); // '2026-11-10 15:00:00'
+     * console.log(NDate.toSql(NDate.addHours('2026-11-10 10:00:00', 5))); // '2026-11-10 15:00:00'
      *
      * @example <caption>Exemple 2 : Retirer 2 heures</caption>
-         * console.log(NDate.toSql(NDate.addHours('2026-11-10 01:00:00', -2))); // '2026-11-09 23:00:00'
+     * console.log(NDate.toSql(NDate.addHours('2026-11-10 01:00:00', -2))); // '2026-11-09 23:00:00'
      */
     static addHours(value, hours) {
         return this.addMinutes(value, hours * 60);
     }
 
     /**
-     * Ajoute (ou soustrait si négatif) un nombre de minutes à une date.
+     * Ajoute ou soustrait un nombre de minutes à une date.
      *
+     * @static
+     * @method addMinutes
      * @param {Date|number|string} value - Date initiale.
      * @param {number} minutes - Nombre de minutes à ajouter.
-     * @returns {Date|null} Nouvelle instance `Date` ou `null` si invalide.
+     * @returns {Date|null} Nouvelle instance `Date` ou `null`.
      *
      * @example <caption>Exemple 1 : Ajouter 45 minutes</caption>
-         * console.log(NDate.toSql(NDate.addMinutes('2026-11-10 14:30:00', 45))); // '2026-11-10 15:15:00'
+     * console.log(NDate.toSql(NDate.addMinutes('2026-11-10 14:30:00', 45))); // '2026-11-10 15:15:00'
      *
      * @example <caption>Exemple 2 : Retirer 30 minutes</caption>
-         * console.log(NDate.toSql(NDate.addMinutes('2026-11-10 14:15:00', -30))); // '2026-11-10 13:45:00'
+     * console.log(NDate.toSql(NDate.addMinutes('2026-11-10 14:15:00', -30))); // '2026-11-10 13:45:00'
      */
     static addMinutes(value, minutes) {
         return this.addSeconds(value, minutes * 60);
     }
 
     /**
-     * Ajoute (ou soustrait si négatif) un nombre de secondes à une date.
+     * Ajoute ou soustrait un nombre de secondes à une date.
      *
+     * @static
+     * @method addSeconds
      * @param {Date|number|string} value - Date initiale.
      * @param {number} seconds - Nombre de secondes à ajouter.
-     * @returns {Date|null} Nouvelle instance `Date` ou `null` si invalide.
+     * @returns {Date|null} Nouvelle instance `Date` ou `null`.
      *
      * @example <caption>Exemple 1 : Ajouter 90 secondes</caption>
-         * console.log(NDate.toSql(NDate.addSeconds('2026-11-10 14:00:00', 90))); // '2026-11-10 14:01:30'
+     * console.log(NDate.toSql(NDate.addSeconds('2026-11-10 14:00:00', 90))); // '2026-11-10 14:01:30'
      *
      * @example <caption>Exemple 2 : Retirer 10 secondes</caption>
-         * console.log(NDate.toSql(NDate.addSeconds('2026-11-10 14:00:05', -10))); // '2026-11-10 13:59:55'
+     * console.log(NDate.toSql(NDate.addSeconds('2026-11-10 14:00:05', -10))); // '2026-11-10 13:59:55'
      */
     static addSeconds(value, seconds) {
         const d = this.toDate(value);
@@ -766,16 +826,18 @@ export class NDate {
     // =========================================================================
 
     /**
-     * Retourne une nouvelle date positionnée au tout début de la journée (`00:00:00.000`).
+     * Retourne une date positionnée au début de la journée (`00:00:00.000`).
      *
+     * @static
+     * @method startOfDay
      * @param {Date|number|string} value - Date cible.
-     * @returns {Date|null} Date à `00:00:00.000` ou `null`.
+     * @returns {Date|null} Date en début de journée ou `null`.
      *
      * @example <caption>Exemple 1 : Début de journée</caption>
-         * console.log(NDate.toSql(NDate.startOfDay('2026-11-10 18:45:12'))); // '2026-11-10 00:00:00'
+     * console.log(NDate.toSql(NDate.startOfDay('2026-11-10 18:45:12'))); // '2026-11-10 00:00:00'
      *
      * @example <caption>Exemple 2 : Date invalide</caption>
-         * console.log(NDate.startOfDay('invalide')); // null
+     * console.log(NDate.startOfDay('invalide')); // null
      */
     static startOfDay(value) {
         const d = this.toDate(value);
@@ -787,16 +849,18 @@ export class NDate {
     }
 
     /**
-     * Retourne une nouvelle date positionnée à la toute fin de la journée (`23:59:59.999`).
+     * Retourne une date positionnée à la fin de la journée (`23:59:59.999`).
      *
+     * @static
+     * @method endOfDay
      * @param {Date|number|string} value - Date cible.
-     * @returns {Date|null} Date à `23:59:59.999` ou `null`.
+     * @returns {Date|null} Date en fin de journée ou `null`.
      *
      * @example <caption>Exemple 1 : Fin de journée</caption>
-         * console.log(NDate.toSql(NDate.endOfDay('2026-11-10 09:15:00'))); // '2026-11-10 23:59:59'
+     * console.log(NDate.toSql(NDate.endOfDay('2026-11-10 09:15:00'))); // '2026-11-10 23:59:59'
      *
-     * @example <caption>Exemple 2 : Vérifier les millisecondes</caption>
-         * console.log(NDate.endOfDay('2026-11-10').getMilliseconds()); // 999
+     * @example <caption>Exemple 2 : Millisecondes</caption>
+     * console.log(NDate.endOfDay('2026-11-10').getMilliseconds()); // 999
      */
     static endOfDay(value) {
         const d = this.toDate(value);
@@ -808,16 +872,18 @@ export class NDate {
     }
 
     /**
-     * Retourne une nouvelle date positionnée au premier jour du mois à `00:00:00.000`.
+     * Retourne une date positionnée au premier jour du mois (`00:00:00.000`).
      *
+     * @static
+     * @method startOfMonth
      * @param {Date|number|string} value - Date cible.
      * @returns {Date|null} Début du mois ou `null`.
      *
      * @example <caption>Exemple 1 : Premier jour du mois</caption>
-         * console.log(NDate.toSql(NDate.startOfMonth('2026-11-18 14:20:00'))); // '2026-11-01 00:00:00'
+     * console.log(NDate.toSql(NDate.startOfMonth('2026-11-18 14:20:00'))); // '2026-11-01 00:00:00'
      *
-     * @example <caption>Exemple 2 : Format date simple</caption>
-         * console.log(NDate.format(NDate.startOfMonth('2026-02-15'), 'YYYY-MM-DD')); // '2026-02-01'
+     * @example <caption>Exemple 2 : Format court</caption>
+     * console.log(NDate.format(NDate.startOfMonth('2026-02-15'), 'YYYY-MM-DD')); // '2026-02-01'
      */
     static startOfMonth(value) {
         const d = this.toDate(value);
@@ -830,16 +896,18 @@ export class NDate {
     }
 
     /**
-     * Retourne une nouvelle date positionnée au dernier jour du mois à `23:59:59.999`.
+     * Retourne une date positionnée au dernier jour du mois (`23:59:59.999`).
      *
+     * @static
+     * @method endOfMonth
      * @param {Date|number|string} value - Date cible.
      * @returns {Date|null} Fin du mois ou `null`.
      *
      * @example <caption>Exemple 1 : Dernier jour de novembre</caption>
-         * console.log(NDate.toSql(NDate.endOfMonth('2026-11-10'))); // '2026-11-30 23:59:59'
+     * console.log(NDate.toSql(NDate.endOfMonth('2026-11-10'))); // '2026-11-30 23:59:59'
      *
-     * @example <caption>Exemple 2 : Dernier jour de février bissextile</caption>
-         * console.log(NDate.format(NDate.endOfMonth('2024-02-05'), 'YYYY-MM-DD')); // '2024-02-29'
+     * @example <caption>Exemple 2 : Février bissextile</caption>
+     * console.log(NDate.format(NDate.endOfMonth('2024-02-05'), 'YYYY-MM-DD')); // '2024-02-29'
      */
     static endOfMonth(value) {
         const d = this.toDate(value);
@@ -852,16 +920,18 @@ export class NDate {
     }
 
     /**
-     * Retourne une nouvelle date positionnée au 1er janvier de l'année à `00:00:00.000`.
+     * Retourne une date positionnée au 1er janvier de l'année (`00:00:00.000`).
      *
+     * @static
+     * @method startOfYear
      * @param {Date|number|string} value - Date cible.
      * @returns {Date|null} Début de l'année ou `null`.
      *
      * @example <caption>Exemple 1 : Début de l'année</caption>
-         * console.log(NDate.toSql(NDate.startOfYear('2026-11-10'))); // '2026-01-01 00:00:00'
+     * console.log(NDate.toSql(NDate.startOfYear('2026-11-10'))); // '2026-01-01 00:00:00'
      *
-     * @example <caption>Exemple 2 : Format court</caption>
-         * console.log(NDate.format(NDate.startOfYear('2026-07-14'), 'DD/MM/YYYY')); // '01/01/2026'
+     * @example <caption>Exemple 2 : Format français</caption>
+     * console.log(NDate.format(NDate.startOfYear('2026-07-14'), 'DD/MM/YYYY')); // '01/01/2026'
      */
     static startOfYear(value) {
         const d = this.toDate(value);
@@ -874,16 +944,18 @@ export class NDate {
     }
 
     /**
-     * Retourne une nouvelle date positionnée au 31 décembre de l'année à `23:59:59.999`.
+     * Retourne une date positionnée au 31 décembre de l'année (`23:59:59.999`).
      *
+     * @static
+     * @method endOfYear
      * @param {Date|number|string} value - Date cible.
      * @returns {Date|null} Fin de l'année ou `null`.
      *
      * @example <caption>Exemple 1 : Fin de l'année</caption>
-         * console.log(NDate.toSql(NDate.endOfYear('2026-11-10'))); // '2026-12-31 23:59:59'
+     * console.log(NDate.toSql(NDate.endOfYear('2026-11-10'))); // '2026-12-31 23:59:59'
      *
-     * @example <caption>Exemple 2 : Format court</caption>
-         * console.log(NDate.format(NDate.endOfYear('2026-03-01'), 'DD/MM/YYYY')); // '31/12/2026'
+     * @example <caption>Exemple 2 : Format français</caption>
+     * console.log(NDate.format(NDate.endOfYear('2026-03-01'), 'DD/MM/YYYY')); // '31/12/2026'
      */
     static endOfYear(value) {
         const d = this.toDate(value);
@@ -900,18 +972,20 @@ export class NDate {
     // =========================================================================
 
     /**
-     * Calcule la différence en secondes entre deux dates (`dateB - dateA`).
+     * Calcule la différence en secondes entre deux dates.
      *
+     * @static
+     * @method diffInSeconds
      * @param {Date|number|string} dateA - Date de départ.
      * @param {Date|number|string} dateB - Date de fin.
-     * @param {boolean} [absolute=true] - Si `true`, retourne une valeur absolue positive.
-     * @returns {number|null} Différence en secondes ou `null` si invalide.
+     * @param {boolean} [absolute=true] - Retourne une valeur absolue si `true`.
+     * @returns {number|null} Différence en secondes ou `null`.
      *
-     * @example <caption>Exemple 1 : Écart en secondes</caption>
-         * console.log(NDate.diffInSeconds('2026-11-10 14:00:00', '2026-11-10 14:02:30')); // 150
+     * @example <caption>Exemple 1 : Écart absolu</caption>
+     * console.log(NDate.diffInSeconds('2026-11-10 14:00:00', '2026-11-10 14:02:30')); // 150
      *
-     * @example <caption>Exemple 2 : Écart signé (non absolu)</caption>
-         * console.log(NDate.diffInSeconds('2026-11-10 14:02:00', '2026-11-10 14:00:00', false)); // -120
+     * @example <caption>Exemple 2 : Écart signé</caption>
+     * console.log(NDate.diffInSeconds('2026-11-10 14:02:00', '2026-11-10 14:00:00', false)); // -120
      */
     static diffInSeconds(dateA, dateB, absolute = true) {
         const a = this.toDate(dateA);
@@ -924,18 +998,20 @@ export class NDate {
     }
 
     /**
-     * Calcule la différence en minutes entre deux dates (`dateB - dateA`).
+     * Calcule la différence en minutes entre deux dates.
      *
+     * @static
+     * @method diffInMinutes
      * @param {Date|number|string} dateA - Date de départ.
      * @param {Date|number|string} dateB - Date de fin.
-     * @param {boolean} [absolute=true] - Si `true`, retourne une valeur absolue positive.
-     * @returns {number|null} Différence en minutes ou `null` si invalide.
+     * @param {boolean} [absolute=true] - Retourne une valeur absolue si `true`.
+     * @returns {number|null} Différence en minutes ou `null`.
      *
-     * @example <caption>Exemple 1 : Écart en minutes</caption>
-         * console.log(NDate.diffInMinutes('2026-11-10 14:00:00', '2026-11-10 15:30:00')); // 90
+     * @example <caption>Exemple 1 : Écart absolu</caption>
+     * console.log(NDate.diffInMinutes('2026-11-10 14:00:00', '2026-11-10 15:30:00')); // 90
      *
      * @example <caption>Exemple 2 : Écart signé</caption>
-         * console.log(NDate.diffInMinutes('2026-11-10 15:30:00', '2026-11-10 14:00:00', false)); // -90
+     * console.log(NDate.diffInMinutes('2026-11-10 15:30:00', '2026-11-10 14:00:00', false)); // -90
      */
     static diffInMinutes(dateA, dateB, absolute = true) {
         const sec = this.diffInSeconds(dateA, dateB, absolute);
@@ -943,18 +1019,20 @@ export class NDate {
     }
 
     /**
-     * Calcule la différence en heures entre deux dates (`dateB - dateA`).
+     * Calcule la différence en heures entre deux dates.
      *
+     * @static
+     * @method diffInHours
      * @param {Date|number|string} dateA - Date de départ.
      * @param {Date|number|string} dateB - Date de fin.
-     * @param {boolean} [absolute=true] - Si `true`, retourne une valeur absolue positive.
-     * @returns {number|null} Différence en heures ou `null` si invalide.
+     * @param {boolean} [absolute=true] - Retourne une valeur absolue si `true`.
+     * @returns {number|null} Différence en heures ou `null`.
      *
-     * @example <caption>Exemple 1 : Écart en heures</caption>
-         * console.log(NDate.diffInHours('2026-11-10 08:00:00', '2026-11-10 20:00:00')); // 12
+     * @example <caption>Exemple 1 : Écart dans la même journée</caption>
+     * console.log(NDate.diffInHours('2026-11-10 08:00:00', '2026-11-10 20:00:00')); // 12
      *
-     * @example <caption>Exemple 2 : Sur plusieurs jours</caption>
-         * console.log(NDate.diffInHours('2026-11-10 00:00:00', '2026-11-12 00:00:00')); // 48
+     * @example <caption>Exemple 2 : Écart sur plusieurs jours</caption>
+     * console.log(NDate.diffInHours('2026-11-10 00:00:00', '2026-11-12 00:00:00')); // 48
      */
     static diffInHours(dateA, dateB, absolute = true) {
         const min = this.diffInMinutes(dateA, dateB, absolute);
@@ -962,18 +1040,20 @@ export class NDate {
     }
 
     /**
-     * Calcule la différence en jours entre deux dates (`dateB - dateA`).
+     * Calcule la différence en jours calendaires entre deux dates.
      *
+     * @static
+     * @method diffInDays
      * @param {Date|number|string} dateA - Date de départ.
      * @param {Date|number|string} dateB - Date de fin.
-     * @param {boolean} [absolute=true] - Si `true`, retourne une valeur absolue positive.
-     * @returns {number|null} Différence en jours ou `null` si invalide.
+     * @param {boolean} [absolute=true] - Retourne une valeur absolue si `true`.
+     * @returns {number|null} Différence en jours ou `null`.
      *
-     * @example <caption>Exemple 1 : Écart en jours</caption>
-         * console.log(NDate.diffInDays('2026-11-01', '2026-11-10')); // 9
+     * @example <caption>Exemple 1 : Écart absolu</caption>
+     * console.log(NDate.diffInDays('2026-11-01', '2026-11-10')); // 9
      *
-     * @example <caption>Exemple 2 : Écart négatif si non absolu</caption>
-         * console.log(NDate.diffInDays('2026-11-10', '2026-11-01', false)); // -9
+     * @example <caption>Exemple 2 : Écart signé</caption>
+     * console.log(NDate.diffInDays('2026-11-10', '2026-11-01', false)); // -9
      */
     static diffInDays(dateA, dateB, absolute = true) {
         const a = this.toDate(dateA);
@@ -990,15 +1070,17 @@ export class NDate {
     /**
      * Calcule l'âge en années révolues à partir d'une date de naissance.
      *
+     * @static
+     * @method getAge
      * @param {Date|number|string} birthDate - Date de naissance.
-     * @param {Date|number|string} [referenceDate=new Date()] - Date de référence pour le calcul.
-     * @returns {number|null} Âge en années ou `null` si invalide.
+     * @param {Date|number|string} [referenceDate=new Date()] - Date de référence.
+     * @returns {number|null} Âge en années ou `null`.
      *
-     * @example <caption>Exemple 1 : Calculer l'âge à une date donnée</caption>
-         * console.log(NDate.getAge('1995-06-15', '2026-11-10')); // 31
+     * @example <caption>Exemple 1 : Anniversaire déjà passé</caption>
+     * console.log(NDate.getAge('1995-06-15', '2026-11-10')); // 31
      *
-     * @example <caption>Exemple 2 : Anniversaire non encore passé dans l'année</caption>
-         * console.log(NDate.getAge('1995-12-25', '2026-11-10')); // 30
+     * @example <caption>Exemple 2 : Anniversaire non encore passé</caption>
+     * console.log(NDate.getAge('1995-12-25', '2026-11-10')); // 30
      */
     static getAge(birthDate, referenceDate = new Date()) {
         const birth = this.toDate(birthDate);
@@ -1019,27 +1101,19 @@ export class NDate {
     // =========================================================================
 
     /**
-     * Formate une date selon un motif de jetons (`YYYY`, `YY`, `MM`, `DD`, `HH`, `mm`, `ss`, `SSS`).
+     * Formate une date selon un modèle (`YYYY`, `YY`, `MM`, `DD`, `HH`, `mm`, `ss`, `SSS`).
      *
-     * Jetons supportés :
-     * - `YYYY` : Année sur 4 chiffres (`2026`)
-     * - `YY`   : Année sur 2 chiffres (`26`)
-     * - `MM`   : Mois sur 2 chiffres (`01` à `12`)
-     * - `DD`   : Jour sur 2 chiffres (`01` à `31`)
-     * - `HH`   : Heures sur 2 chiffres 24h (`00` à `23`)
-     * - `mm`   : Minutes sur 2 chiffres (`00` à `59`)
-     * - `ss`   : Secondes sur 2 chiffres (`00` à `59`)
-     * - `SSS`  : Millisecondes sur 3 chiffres (`000` à `999`)
-     *
+     * @static
+     * @method format
      * @param {Date|number|string} value - Date à formater.
      * @param {string} [pattern='YYYY-MM-DD HH:mm:ss'] - Modèle de formatage.
-     * @returns {string} Chaîne formatée, ou `''` si la date est invalide.
+     * @returns {string} Date formatée, ou `''` si invalide.
      *
      * @example <caption>Exemple 1 : Format français</caption>
-         * console.log(NDate.format('2026-11-10 14:05:09', 'DD/MM/YYYY à HH:mm')); // '10/11/2026 à 14:05'
+     * console.log(NDate.format('2026-11-10 14:05:09', 'DD/MM/YYYY à HH:mm')); // '10/11/2026 à 14:05'
      *
-     * @example <caption>Exemple 2 : Format compact avec millisecondes</caption>
-         * const d = NDate.create(2026, 11, 10, 8, 5, 3, 42);
+     * @example <caption>Exemple 2 : Format avec millisecondes</caption>
+     * const d = NDate.create(2026, 11, 10, 8, 5, 3, 42);
      * console.log(NDate.format(d, 'YYYYMMDD_HHmmss_SSS')); // '20261110_080503_042'
      */
     static format(value, pattern = 'YYYY-MM-DD HH:mm:ss') {
@@ -1061,33 +1135,37 @@ export class NDate {
     }
 
     /**
-     * Formate une date au standard SQL (`YYYY-MM-DD HH:mm:ss` ou `YYYY-MM-DD` si `includeTime = false`).
+     * Formate une date au format SQL (`YYYY-MM-DD HH:mm:ss` ou `YYYY-MM-DD`).
      *
+     * @static
+     * @method toSql
      * @param {Date|number|string} [value=new Date()] - Date à formater.
-     * @param {boolean} [includeTime=true] - Si `false`, retourne uniquement `YYYY-MM-DD`.
-     * @returns {string} Date formatée pour SQLite/SQL, ou `''` si invalide.
+     * @param {boolean} [includeTime=true] - Inclut l'heure si `true`.
+     * @returns {string} Date formatée pour SQL, ou `''` si invalide.
      *
-     * @example <caption>Exemple 1 : Format DATETIME SQL complet</caption>
-         * console.log(NDate.toSql('10/11/2026 14:30:00')); // '2026-11-10 14:30:00'
+     * @example <caption>Exemple 1 : Format DATETIME SQL</caption>
+     * console.log(NDate.toSql('10/11/2026 14:30:00')); // '2026-11-10 14:30:00'
      *
-     * @example <caption>Exemple 2 : Format DATE SQL sans l'heure</caption>
-         * console.log(NDate.toSql('10/11/2026 14:30:00', false)); // '2026-11-10'
+     * @example <caption>Exemple 2 : Format DATE SQL</caption>
+     * console.log(NDate.toSql('10/11/2026 14:30:00', false)); // '2026-11-10'
      */
     static toSql(value = new Date(), includeTime = true) {
         return this.format(value, includeTime ? 'YYYY-MM-DD HH:mm:ss' : 'YYYY-MM-DD');
     }
 
     /**
-     * Formate une date au standard ISO 8601 UTC (`YYYY-MM-DDTHH:mm:ss.sssZ`).
+     * Formate une date au standard ISO 8601 UTC.
      *
+     * @static
+     * @method toIso
      * @param {Date|number|string} [value=new Date()] - Date à convertir.
-     * @returns {string} Chaîne ISO 8601 ou `''` si invalide.
+     * @returns {string} Chaîne ISO 8601, ou `''` si invalide.
      *
-     * @example <caption>Exemple 1 : Obtenir la chaîne ISO 8601</caption>
-         * console.log(NDate.toIso('2026-11-10').startsWith('2026-11-')); // true
+     * @example <caption>Exemple 1 : Chaîne ISO 8601</caption>
+     * console.log(NDate.toIso('2026-11-10').startsWith('2026-11-')); // true
      *
-     * @example <caption>Exemple 2 : Date invalide retourne une chaîne vide</caption>
-         * console.log(NDate.toIso('invalide')); // ''
+     * @example <caption>Exemple 2 : Date invalide</caption>
+     * console.log(NDate.toIso('invalide')); // ''
      */
     static toIso(value = new Date()) {
         const d = this.toDate(value);

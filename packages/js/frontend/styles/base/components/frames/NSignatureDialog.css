@@ -1,0 +1,14 @@
+/**
+ * @file NSignatureDialog.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NSignatureDialog` (`.n-signaturedialog`).
+ */
+
+.n-signaturedialog .n-dialog__body {
+    display: flex;
+    flex-direction: column;
+}
+
+.n-signaturedialog .n-signaturepad {
+    flex: 1 1 auto;
+}

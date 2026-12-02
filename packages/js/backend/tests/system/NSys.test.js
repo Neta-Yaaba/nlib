@@ -45,13 +45,18 @@ describe('NSys (system/NSys.js)', () => {
         assert.equal(invalidNative.success, false);
         assert.equal(invalidNative.code, 'INVALID_ACTION');
 
+        const arrayNative = await NSys.invokeNative(['invalid']);
+        assert.equal(arrayNative.success, false);
+        assert.equal(arrayNative.code, 'INVALID_PARAMS');
+
         const noAppNative = await NSys.invokeNative('ping');
         assert.equal(noAppNative.success, false);
 
         const json = NSys.toJSON();
         assert.equal(json.cpuCores, NSys.cpuCores);
 
-        NSys.watchNetwork(false);
+        assert.equal(NSys.watchNetwork(true, null), NSys);
+        assert.equal(NSys.watchNetwork(false), NSys);
 
         assert.equal(typeof NSys.getBrowserUrl(), 'string');
         const prevTitle = typeof document !== 'undefined' ? document.title : '';
@@ -60,6 +65,7 @@ describe('NSys (system/NSys.js)', () => {
             assert.equal(document.title, 'NLib Test Title');
             NSys.setBrowserTitle(prevTitle);
         }
+        assert.equal(await NSys.share(null), false);
         assert.equal(typeof await NSys.share({}), 'boolean');
     });
 });

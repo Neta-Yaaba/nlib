@@ -1,0 +1,14 @@
+/**
+ * @file NImageEditorDialog.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NImageEditorDialog` (`.n-imageeditordialog`).
+ */
+
+.n-imageeditordialog .n-dialog__body {
+    display: flex;
+    flex-direction: column;
+}
+
+.n-imageeditordialog .n-imageeditor {
+    flex: 1 1 auto;
+}

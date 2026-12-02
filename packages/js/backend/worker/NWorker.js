@@ -1,342 +1,457 @@
 /**
  * @file NWorker.js
- * @package @nlib/js-backend
- * @description Classe universelle de gestion et de communication Web Worker dans l'écosystème NLib.
- *
- * Fonctionnement (Thread Principal <-> Web Worker avec communication bidirectionnelle, actions et progression `onUpdate`) :
- * 1. Création côté thread principal :
- *    - Depuis une URL de script : `new NWorker({ name: 'monWorker', url: './worker.js' })`
- *    - Depuis une fonction inline : `new NWorker({ name: 'monWorker', source: () => { ... } })`
- *    - Si l'environnement ne supporte pas les Web Workers (ou en cas d'échec du chargement du worker),
- *      `NWorker` bascule automatiquement en mode repli (*fallback direct*) sans bloquer l'application.
- * 2. Préchauffage et confirmation d'exécution :
- *    - Un message handshake `{ id: 'ping', action: 'ping' }` est envoyé pour valider que le Web Worker
- *      tourne activement (`isRunning`). Si confirmé, l'événement `'running'` est émis.
- * 3. Enregistrement des actions :
- *    - Actions exécutées dans le Worker : `NWorker.addActionInstance(action, initFunction)`
- * 4. Communication Main -> Worker (`async request(action, params, onUpdate)`) :
- *    - Envoie `{ id, action, params, hasUpdateHandler }` vers le Web Worker.
- *    - `params.onUpdate(stepResult)` dans le worker transmet des notifications intermédiaires (`keep: true`).
- * 5. Communication inverse Worker -> Main (`NWorker.requestMain(action, params, onUpdate)`) :
- *    - Le Worker envoie `{ id, action, params, hasUpdateHandler, reverse: true }` vers le Main.
- *    - Le Main traite la requête via sa méthode d'instance `onRequest(action, params, onUpdate)`,
- *      conçue pour être surchargée dans une classe enfant.
+ * @module @nlib/js-backend/worker/NWorker
+ * @description Classe de gestion et de communication bidirectionnelle pour Web Workers.
+ * @see NObject
+ * @see NEnv
+ * @see NLog
  */
 
-import { NObject } from '../core/NObject.js';
-import { NUtil } from '../utils/NUtil.js';
+import NJson from '../utils/NJson.js';
 import { NEnv } from '../environment/NEnv.js';
 import { NLog } from '../log/NLog.js';
+import { NConfig } from '../config/NConfig.js';
+import { NIDB } from '../database/NIDB.js';
+import { NSql } from '../database/NSql.js';
+import { NLang } from '../language/NLang.js';
 
 /**
  * @class NWorker
- * @extends NObject
- * @description Gestionnaire de communication par messages bidirectionnelle (Main <-> Worker) avec prise en charge
- * du repli local (fallback) si les Web Workers ne sont pas disponibles.
+ * @classdesc Gestionnaire statique de communication bidirectionnelle (Main <-> Worker) avec repli local lorsque les Web Workers sont indisponibles.
  *
- * @example <caption>Exemple 1 : Instanciation et exécution d'une requête Main -> Worker</caption>
- * const worker = new NWorker({ name: 'calc', url: './calcWorker.js' });
- * const response = await worker.request('addition', { a: 10, b: 20 });
+ * @example <caption>Exemple 1 : Initialisation et exécution d'une requête Main -> Worker</caption>
+ * await NWorker.init({ url: './calcWorker.js' });
+ * const response = await NWorker.request('addition', { a: 10, b: 20 });
  * console.log(response.result); // 30
  *
  * @example <caption>Exemple 2 : Requête inverse Worker -> Main via NWorker.requestMain()</caption>
- * // Côté Main :
- * class AppWorker extends NWorker {
- *     async onRequest(action, params, onUpdate) {
- *         if (action === 'getConfig') return { theme: 'dark' };
- *         return super.onRequest(action, params, onUpdate);
- *     }
- * }
- * const worker = new AppWorker({ name: 'app', url: './calcWorker.js' });
- *
- * // Côté Worker (dans calcWorker.js) :
+ * // Côté Worker (dans calcWorker.js) — relayé vers document.body._nwindow.requestMain :
  * const config = await NWorker.requestMain('getConfig');
- * console.log(config.result.theme); // 'dark'
+ * console.log(config.result);
  *
  * @example <caption>Exemple 3 : Requête avec notification d'avancement (onUpdate)</caption>
- * const response = await worker.request(
+ * const response = await NWorker.request(
  *     'download',
  *     { url: 'https://example.com/data.zip' },
  *     (progress) => console.log('Progression :', progress.result)
  * );
  * console.log('Terminé :', response.result);
  */
-export class NWorker extends NObject {
+export class NWorker {
 
     // =========================================================================
     // Propriétés statiques privées
     // =========================================================================
 
     /**
-     * Dictionnaire d'enregistrement des instances ou fabriques d'actions du Worker.
-     * @type {Object<string, { initFunction?: Function, instance?: any }>|null}
+     * Registre des gestionnaires d'actions du Worker (`action -> { handler, instance }`).
+     * @type {Map<string, { handler: Function|Object, instance?: Object }>|null}
      * @private
      */
-    static #actionsInstances = null;
-
-    // =========================================================================
-    // Propriétés d'instance privées
-    // =========================================================================
+    static #handlers = null;
 
     /**
-     * Nom logique du worker.
-     * @type {string}
+     * Compteur interne pour la génération d'identifiants de requête.
+     * @type {number}
      * @private
      */
-    #name = 'worker';
+    static #uidCounter = 0;
 
     /**
      * Instance native `Worker` (côté thread principal) ou `null` si non supporté ou en repli local.
      * @type {Worker|any}
      * @private
      */
-    #worker = null;
-
-    /**
-     * URL Blob créée lorsque le worker est instancié avec `options.source` (révoquée à l'arrêt).
-     * @type {string|null}
-     * @private
-     */
-    #blobUrl = null;
+    static #worker = null;
 
     /**
      * Table des requêtes en cours (`id -> { id, action, params, resolve, onUpdate }`).
-     * Initialisée paresseusement à la première requête.
      * @type {Map<string, { id: string, action: string, params: any, resolve: Function, onUpdate: Function|null }>|null}
      * @private
      */
-    #requests = null;
+    static #requests = null;
 
     /**
      * Indique si le worker a été arrêté manuellement.
      * @type {boolean}
      * @private
      */
-    #terminated = false;
+    static #terminated = false;
 
     /**
      * Indique si le Web Worker sous-jacent a validé son démarrage (après réponse au ping).
      * @type {boolean}
      * @private
      */
-    #isRunning = false;
-
-    // =========================================================================
-    // Constructeur
-    // =========================================================================
+    static #isRunning = false;
 
     /**
-     * Crée une instance de `NWorker`.
-     * - Tente d'initialiser un Web Worker natif si supporté par l'environnement.
-     * - Si l'environnement ne supporte pas les Web Workers ou si le script échoue,
-     *   l'instance bascule en repli local.
-     *
-     * @param {Object} [options={}] - Options de configuration du worker.
-     * @param {string} [options.name='worker'] - Nom d'identification du worker.
-     * @param {string|URL} [options.url] - URL ou chemin vers le script du Worker.
-     * @param {Function|string} [options.source] - Code source JavaScript direct ou fonction inline (Blob).
-     * @param {'module'|'classic'} [options.type='module'] - Type de module du Worker.
-     * @param {Object<string, any>} [options.state] - État initial transmis à `NObject`.
-     *
-     * @example <caption>Exemple 1 : Créer un worker depuis un script module</caption>
-     * const worker = new NWorker({ name: 'imageProcessor', url: './processor.js' });
-     *
-     * @example <caption>Exemple 2 : Créer un worker inline depuis une fonction</caption>
-     * const worker = new NWorker({
-     *     name: 'inlineWorker',
-     *     source: () => { console.log('Worker en ligne'); }
-     * });
+     * Promesse d'initialisation en cours (ping handshake).
+     * @type {Promise<boolean>|null}
+     * @private
      */
-    constructor(options = {}) {
-        super({ state: options?.state });
+    static #initPromise = null;
 
-        if (typeof options?.name === 'string' && options.name.trim().length > 0) {
-            this.#name = options.name.trim();
+    /**
+     * Fonction de résolution de la promesse d'initialisation en cours.
+     * @type {Function|null}
+     * @private
+     */
+    static #initResolve = null;
+
+    /**
+     * Génère un identifiant unique préfixé pour les requêtes Main <-> Worker.
+     *
+     * @private
+     * @static
+     * @method #uid
+     * @param {string} [prefix='req_'] - Préfixe de l'identifiant.
+     * @returns {string} Identifiant unique généré.
+     *
+     * @example <caption>Exemple 1 : Identifiant de requête Main -> Worker</caption>
+     * const id = NWorker.#uid('req_');
+     *
+     * @example <caption>Exemple 2 : Identifiant de requête inverse Worker -> Main</caption>
+     * const id = NWorker.#uid('rev_');
+     */
+    static #uid(prefix = 'req_') {
+        if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+            return `${prefix}${crypto.randomUUID()}`;
         }
-
-        if (NEnv.isWorker && typeof self !== 'undefined') {
-            NLog.error('NWorker: Les Web Workers ne sont pas supportés au sein d\'un Web Worker.', {
-                code: 'WORKER_UNSUPPORTED_IN_WORKER',
-                name: this.#name
-            });
-            this.#worker = null;
-            this.#isRunning = false;
-            return;
-        }
-
-        if (typeof Worker !== 'undefined' && (options?.url || options?.source)) {
-            try {
-                let targetUrl = options.url;
-                if (!targetUrl) {
-                    const code = typeof options.source === 'function'
-                        ? `(${options.source.toString()})();`
-                        : String(options.source);
-                    this.#blobUrl = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
-                    targetUrl = this.#blobUrl;
-                }
-
-                this.#worker = new Worker(targetUrl, {
-                    type: options.type ?? 'module',
-                    name: this.#name
-                });
-
-                this.#worker.onmessage = (event) => {
-                    const data = event?.data;
-                    if (data?.id === 'ping' && data?.action === 'ping') {
-                        this.#isRunning = true;
-                        this.event.emit('running', { target: this });
-                    } else if (data?.reverse === true) {
-                        this.#handleReverseRequest(data);
-                    } else {
-                        this.#onMessage(data);
-                    }
-                };
-
-                this.#worker.onerror = (err) => {
-                    NLog.error(`NWorker [${this.#name}]: Erreur interceptée sur le worker natif.`, {
-                        code: 'ERR_WORKER_EXECUTION',
-                        name: this.#name,
-                        cause: err
-                    });
-                    this.#worker = null;
-                    this.#isRunning = false;
-                    this.event.emit('error', err);
-                };
-
-                this.#worker.postMessage({
-                    id: 'ping',
-                    action: 'ping'
-                });
-            } catch (err) {
-                // Repli local en cas d'échec de création du Worker natif (ex: CSP, sandbox)
-                NLog.warn(`NWorker [${this.#name}]: Impossible d'instancier le Worker natif, bascule en mode repli.`, {
-                    code: 'WARN_WORKER_FALLBACK',
-                    name: this.#name,
-                    cause: err
-                });
-                this.#worker = null;
-                this.#isRunning = false;
-            }
-        }
+        NWorker.#uidCounter += 1;
+        return `${prefix}${Date.now().toString(36)}_${NWorker.#uidCounter}`;
     }
 
     // =========================================================================
-    // Méthodes statiques d'enregistrement d'actions (Contexte Worker)
+    // Initialisation
     // =========================================================================
 
     /**
-     * Récupère ou instancie paresseusement l'objet gestionnaire associé à une action du Worker.
+     * Initialise le Web Worker avec la configuration `worker` de `NConfig` et/ou les options fournies,
+     * puis attend la confirmation du handshake (`ping`).
+     * En l'absence de support `Worker` ou d'URL, bascule en mode repli local.
      *
-     * @param {string} action - Nom de l'action ciblée.
-     * @returns {Object|null} Instance du gestionnaire d'action ou `null` si non trouvé.
+     * @static
+     * @async
+     * @method init
+     * @param {Object} [options={}] - Options de configuration du worker.
+     * @param {string|URL} [options.url] - URL ou chemin vers le script du Worker.
+     * @param {'module'|'classic'} [options.type='module'] - Type de module du Worker.
+     * @returns {Promise<boolean>} `true` si le Web Worker natif a répondu au `ping`, sinon `false` (mode repli local ou erreur).
      *
-     * @example <caption>Exemple 1 : Récupérer une instance d'action</caption>
-     * const handler = NWorker.getActionInstance('sql');
-     * if (handler) { await handler.request({ query: 'SELECT 1' }); }
+     * @example <caption>Exemple 1 : Initialiser un worker depuis un script module</caption>
+     * const ok = await NWorker.init({ url: './processor.js' });
      *
-     * @example <caption>Exemple 2 : Action non enregistrée</caption>
-     * console.log(NWorker.getActionInstance('inconnu')); // null
+     * @example <caption>Exemple 2 : Initialiser un worker depuis NConfig</caption>
+     * NConfig.configure({ worker: { url: './worker.js', type: 'module' } });
+     * await NWorker.init();
      */
-    static getActionInstance(action) {
-        if (!this.#actionsInstances || !action) {
-            return null;
+    static async init(options = {}) {
+        if (NWorker.#terminated) {
+            return false;
+        }
+        if (NWorker.#isRunning) {
+            return true;
+        }
+        if (NWorker.#initPromise) {
+            return NWorker.#initPromise;
         }
 
-        const entry = this.#actionsInstances[action];
+        const configOpts = NConfig.getObject('worker', {});
+        const providedOpts = NJson.isPlainObject(options) ? options : {};
+        const opts = { ...configOpts, ...providedOpts };
+
+        if (NEnv.isWorker && typeof self !== 'undefined') {
+            NLog.error('NWorker: Les Web Workers ne sont pas supportés au sein d\'un Web Worker.', {
+                code: 'WORKER_UNSUPPORTED_IN_WORKER'
+            });
+            NWorker.#worker = null;
+            NWorker.#isRunning = false;
+            return false;
+        }
+
+        if (typeof Worker !== 'undefined' && opts.url) {
+            NWorker.#initPromise = new Promise((resolve) => {
+                let settled = false;
+                const finishInit = (ok) => {
+                    if (!settled) {
+                        settled = true;
+                        NWorker.#initResolve = null;
+                        NWorker.#initPromise = null;
+                        resolve(ok);
+                    }
+                };
+                NWorker.#initResolve = finishInit;
+
+                try {
+                    NWorker.#worker = new Worker(opts.url, {
+                        type: NJson.getString(opts, 'type', 'module') || 'module'
+                    });
+
+                    NWorker.#worker.onmessage = (event) => {
+                        const data = event?.data;
+                        if (data?.id === 'ping' && data?.action === 'ping') {
+                            NWorker.#isRunning = true;
+                            finishInit(true);
+                        } else if (data?.reverse === true) {
+                            NWorker.#handleReverseRequest(data);
+                        } else {
+                            NWorker.#onMessage(data);
+                        }
+                    };
+
+                    NWorker.#worker.onerror = (err) => {
+                        NLog.error('NWorker: Erreur interceptée sur le worker natif.', {
+                            code: 'ERR_WORKER_EXECUTION',
+                            cause: err
+                        });
+                        NWorker.#worker = null;
+                        NWorker.#isRunning = false;
+                        finishInit(false);
+                    };
+
+                    NWorker.#worker.postMessage({
+                        id: 'ping',
+                        action: 'ping',
+                        params: NConfig.all()
+                    });
+                } catch (err) {
+                    NLog.warn('NWorker: Impossible d\'instancier le Worker natif, bascule en mode repli.', {
+                        code: 'WARN_WORKER_FALLBACK',
+                        cause: err
+                    });
+                    NWorker.#worker = null;
+                    NWorker.#isRunning = false;
+                    finishInit(false);
+                }
+            });
+
+            return NWorker.#initPromise;
+        }
+
+        return false;
+    }
+
+    // =========================================================================
+    // Méthodes statiques de gestion des handlers d'actions
+    // =========================================================================
+
+    /**
+     * Enregistre un gestionnaire pour une action du Worker.
+     * Accepte une fonction directe `(params) => any`, un objet doté d'une méthode `request(params)`,
+     * une classe avec `request(params)` ou une fabrique `{ factory: () => handler }`.
+     *
+     * @static
+     * @method register
+     * @param {string} action - Nom de l'action.
+     * @param {Function|{ request: Function }|{ factory: Function }} handler - Gestionnaire, classe, objet ou fabrique.
+     * @returns {typeof NWorker} Classe `NWorker` pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Enregistrer une fonction directe</caption>
+     * NWorker.register('addition', ({ a, b }) => a + b);
+     *
+     * @example <caption>Exemple 2 : Enregistrer une fabrique ou une classe</caption>
+     * NWorker.register('calc', { factory: () => new CalcHandler() });
+     */
+    static register(action, handler) {
+        if (typeof action !== 'string' || !action.trim()) {
+            return NWorker;
+        }
+        const isFunc = typeof handler === 'function';
+        const isObj = Boolean(handler && typeof handler === 'object' && (typeof handler.request === 'function' || typeof handler.factory === 'function'));
+        if (!isFunc && !isObj) {
+            return NWorker;
+        }
+
+        if (!NWorker.#handlers) {
+            NWorker.#handlers = new Map();
+        }
+        NWorker.#handlers.set(action.trim(), { handler });
+        return NWorker;
+    }
+
+    /**
+     * Supprime le gestionnaire enregistré pour une action.
+     *
+     * @static
+     * @method unregister
+     * @param {string} action - Nom de l'action.
+     * @returns {typeof NWorker} Classe `NWorker` pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Supprimer une action</caption>
+     * NWorker.unregister('addition');
+     *
+     * @example <caption>Exemple 2 : Chaînage après suppression</caption>
+     * NWorker.unregister('temp').has('temp'); // false
+     */
+    static unregister(action) {
+        if (NWorker.#handlers && typeof action === 'string') {
+            NWorker.#handlers.delete(action.trim());
+            if (NWorker.#handlers.size === 0) {
+                NWorker.#handlers = null;
+            }
+        }
+        return NWorker;
+    }
+
+    /**
+     * Indique si une action est enregistrée dans le registre du Worker.
+     *
+     * @static
+     * @method has
+     * @param {string} action - Nom de l'action.
+     * @returns {boolean} `true` si l'action est enregistrée.
+     *
+     * @example <caption>Exemple 1 : Vérifier une action enregistrée</caption>
+     * NWorker.register('ping', () => 'pong');
+     * console.log(NWorker.has('ping')); // true
+     *
+     * @example <caption>Exemple 2 : Action absente</caption>
+     * console.log(NWorker.has('inconnue')); // false
+     */
+    static has(action) {
+        return Boolean(NWorker.#handlers && typeof action === 'string' && NWorker.#handlers.has(action.trim()));
+    }
+
+    /**
+     * Récupère (et instancie paresseusement si nécessaire) le gestionnaire associé à une action.
+     *
+     * @static
+     * @method getHandler
+     * @param {string} action - Nom de l'action ciblée.
+     * @returns {Function|Object|null} Fonction ou instance du gestionnaire, ou `null` si introuvable.
+     *
+     * @example <caption>Exemple 1 : Récupérer un handler fonctionnel</caption>
+     * const fn = NWorker.getHandler('addition');
+     * if (typeof fn === 'function') { await fn({ a: 1, b: 2 }); }
+     *
+     * @example <caption>Exemple 2 : Action non enregistrée</caption>
+     * console.log(NWorker.getHandler('inconnu')); // null
+     */
+    static getHandler(action) {
+        if (!NWorker.#handlers || typeof action !== 'string') {
+            return null;
+        }
+        const entry = NWorker.#handlers.get(action.trim());
         if (!entry) {
             return null;
         }
-
         if (entry.instance) {
             return entry.instance;
         }
 
-        if (typeof entry.initFunction === 'function') {
-            entry.instance = entry.initFunction();
+        const { handler } = entry;
+        if (typeof handler === 'function') {
+            if (typeof handler.prototype?.request === 'function') {
+                entry.instance = new handler();
+                return entry.instance;
+            }
+            return handler;
+        }
+        if (handler && typeof handler.factory === 'function') {
+            entry.instance = handler.factory();
             return entry.instance;
         }
-
+        if (handler && typeof handler.request === 'function') {
+            entry.instance = handler;
+            return entry.instance;
+        }
         return null;
     }
 
     /**
-     * Enregistre une fabrique ou une fonction d'initialisation pour une action spécifique dans le Worker.
+     * Résout et exécute le gestionnaire d'une action enregistrée.
      *
-     * @param {string} action - Identifiant de l'action.
-     * @param {Function} initFunction - Fonction retournant l'instance du gestionnaire doté d'une méthode `request(params)`.
-     *
-     * @example <caption>Exemple 1 : Enregistrer un module de calcul</caption>
-     * NWorker.addActionInstance('calc', () => ({
-     *     request: async (p) => p.a * p.b
-     * }));
-     *
-     * @example <caption>Exemple 2 : Enregistrer avec un handler d'instance</caption>
-     * NWorker.addActionInstance('crypto', () => new CryptoHandler());
+     * @private
+     * @static
+     * @async
+     * @method #executeHandler
+     * @param {string} action - Nom de l'action.
+     * @param {Object} rawParams - Paramètres d'entrée.
+     * @returns {Promise<{ found: boolean, result: any }>} Résultat de l'exécution.
      */
-    static addActionInstance(action, initFunction) {
-        if (typeof action !== 'string' || !action.trim() || typeof initFunction !== 'function') {
-            return;
+    static async #executeHandler(action, rawParams) {
+        const handler = NWorker.getHandler(action);
+        if (typeof handler === 'function') {
+            return { found: true, result: await handler(rawParams) };
         }
-
-        if (!this.#actionsInstances) {
-            this.#actionsInstances = {};
+        if (handler && typeof handler.request === 'function') {
+            return { found: true, result: await handler.request(rawParams) };
         }
-
-        this.#actionsInstances[action] = {
-            initFunction
-        };
+        return { found: false, result: null };
     }
 
     // =========================================================================
-    // Getters d'instance
+    // Getters statiques
     // =========================================================================
 
     /**
-     * Retourne le nom logique du worker.
+     * Indique si le code courant s'exécute dans un Web Worker.
      *
-     * @returns {string} Nom du worker.
+     * @static
+     * @readonly
+     * @type {boolean}
      *
-     * @example <caption>Exemple 1 : Obtenir le nom</caption>
-     * const worker = new NWorker({ name: 'parser', url: './parser.js' });
-     * console.log(worker.name); // 'parser'
+     * @example <caption>Exemple 1 : Tester le contexte</caption>
+     * console.log(NWorker.isWorkerContext);
      *
-     * @example <caption>Exemple 2 : Nom par défaut</caption>
-     * const worker = new NWorker({ url: './task.js' });
-     * console.log(worker.name); // 'worker'
+     * @example <caption>Exemple 2 : Conditionnement</caption>
+     * if (NWorker.isWorkerContext) { await NWorker.requestMain('getConfig'); }
      */
-    get name() {
-        return this.#name;
+    static get isWorkerContext() {
+        return NEnv.isWorker;
+    }
+
+    /**
+     * Indique si l'API `Worker` est disponible dans l'environnement courant.
+     *
+     * @static
+     * @readonly
+     * @type {boolean}
+     *
+     * @example <caption>Exemple 1 : Vérifier le support des Web Workers</caption>
+     * console.log(NWorker.isSupported);
+     *
+     * @example <caption>Exemple 2 : Condition avant initialisation</caption>
+     * if (NWorker.isSupported) { await NWorker.init({ url: './worker.js' }); }
+     */
+    static get isSupported() {
+        return typeof Worker !== 'undefined';
     }
 
     /**
      * Indique si le Web Worker est actif et a confirmé sa disponibilité par handshake.
      *
-     * @returns {boolean} `true` si le Web Worker natif tourne activement.
+     * @static
+     * @readonly
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier la disponibilité du Web Worker</caption>
-     * console.log(worker.isRunning); // true ou false
+     * console.log(NWorker.isRunning); // true ou false
      *
      * @example <caption>Exemple 2 : Après terminaison</caption>
-     * worker.terminate();
-     * console.log(worker.isRunning); // false
+     * NWorker.terminate();
+     * console.log(NWorker.isRunning); // false
      */
-    get isRunning() {
-        return this.#isRunning;
+    static get isRunning() {
+        return NWorker.#isRunning;
     }
 
     /**
      * Retourne le nombre de requêtes actuellement en attente de réponse dans le Web Worker.
      *
-     * @returns {number} Nombre de requêtes en attente.
+     * @static
+     * @readonly
+     * @type {number}
      *
      * @example <caption>Exemple 1 : Aucune requête en cours</caption>
-     * console.log(worker.pendingCount); // 0
+     * console.log(NWorker.pendingCount); // 0
      *
      * @example <caption>Exemple 2 : Vérification avant terminaison</caption>
-     * if (worker.pendingCount === 0) { worker.terminate(); }
+     * if (NWorker.pendingCount === 0) { NWorker.terminate(); }
      */
-    get pendingCount() {
-        return this.#requests ? this.#requests.size : 0;
+    static get pendingCount() {
+        return NWorker.#requests ? NWorker.#requests.size : 0;
     }
 
     // =========================================================================
@@ -347,6 +462,10 @@ export class NWorker extends NObject {
      * Envoie une requête d'action au Web Worker (ou l'exécute en local si le Worker n'est pas disponible).
      * Protégée par un délai d'attente configurable (timeout, 30s par défaut).
      *
+     * @static
+     * @async
+     * @method request
+     *
      * @param {string} action - Nom de l'action à exécuter.
      * @param {Object} [params={}] - Paramètres d'entrée transmis à l'action (peut contenir `params.timeout`).
      * @param {Function|null} [onUpdate=null] - Callback optionnel `(step) => void` appelé lors des progressions intermédiaires.
@@ -354,29 +473,34 @@ export class NWorker extends NObject {
      * @returns {Promise<{ id?: string, action: string, params: any, result: any, error?: any, success?: boolean, code?: string }>} Résultat de la requête.
      *
      * @example <caption>Exemple 1 : Appel direct d'une action avec délai par défaut (30s)</caption>
-     * const res = await worker.request('sum', { list: [1, 2, 3, 4] });
+     * const res = await NWorker.request('sum', { list: [1, 2, 3, 4] });
      * console.log(res.result); // 10
      *
      * @example <caption>Exemple 2 : Appel avec timeout personnalisé et suivi de progression</caption>
-     * const res = await worker.request(
+     * const res = await NWorker.request(
      *     'download',
      *     { url: 'https://example.com/file' },
      *     (step) => console.log('Progression :', step.result),
      *     15000 // 15 secondes max
      * );
      */
-    async request(action, params = {}, onUpdate = null, timeout = null) {
-        const id = NUtil.uid('req_');
+    static async request(action, params = {}, onUpdate = null, timeout = null) {
+        const id = NWorker.#uid('req_');
         const hasUpdateHandler = typeof onUpdate === 'function';
         const timeoutMs = (typeof timeout === 'number' && timeout >= 0)
             ? timeout
-            : ((params && typeof params.timeout === 'number' && params.timeout >= 0)
+            : ((NJson.isPlainObject(params) && typeof params.timeout === 'number' && params.timeout >= 0)
                 ? params.timeout
                 : 30000);
 
+        // Attendre la fin du démarrage / handshake ping si le worker est en cours d'initialisation
+        if (NWorker.#initPromise) {
+            await NWorker.#initPromise;
+        }
+
         // 1. Mode repli local : pas de Web Worker natif disponible
-        if (!this.#worker) {
-            const rawParams = params && typeof params === 'object'
+        if (!NWorker.#worker) {
+            const rawParams = NJson.isPlainObject(params)
                 ? params
                 : { value: params };
             const cleanParams = { ...rawParams };
@@ -392,46 +516,46 @@ export class NWorker extends NObject {
                 };
             }
 
-            const actionInstance = NWorker.getActionInstance(action);
-            if (!actionInstance || typeof actionInstance.request !== 'function') {
-                NLog.warn(`NWorker [${this.#name}]: Action "${action}" non enregistrée ou méthode request() absente.`);
-                return {
-                    success: false,
-                    code: 'WORKER_ACTION_ERROR',
-                    id,
-                    action,
-                    params: cleanParams,
-                    result: {
-                        error: 'WORKER_ACTION_ERROR',
-                        message: `Action "${action}" non enregistrée ou méthode request() absente.`
-                    }
-                };
-            }
-
             try {
                 let timer = null;
-                const promise = actionInstance.request(rawParams);
-                const result = timeoutMs > 0
+                const execPromise = NWorker.#executeHandler(action, rawParams);
+                const execution = timeoutMs > 0
                     ? await Promise.race([
-                        promise,
+                        execPromise,
                         new Promise((_, rejectTimeout) => {
                             timer = setTimeout(() => {
                                 rejectTimeout(new Error('TIMEOUT'));
                             }, timeoutMs);
                         })
                     ])
-                    : await promise;
+                    : await execPromise;
                 if (timer) clearTimeout(timer);
+
+                if (!execution.found) {
+                    NLog.warn(`NWorker: Action "${action}" non enregistrée ou invalide.`);
+                    return {
+                        success: false,
+                        code: 'WORKER_ACTION_ERROR',
+                        id,
+                        action,
+                        params: cleanParams,
+                        result: {
+                            error: 'WORKER_ACTION_ERROR',
+                            message: `Action "${action}" non enregistrée ou invalide.`
+                        }
+                    };
+                }
+
                 return {
                     success: true,
                     id,
                     action,
                     params: cleanParams,
-                    result
+                    result: execution.result
                 };
             } catch (err) {
                 if (err?.message === 'TIMEOUT') {
-                    NLog.warn(`NWorker [${this.#name}]: Délai d'attente dépassé (${timeoutMs}ms) pour l'action locale "${action}".`, {
+                    NLog.warn(`NWorker: Délai d'attente dépassé (${timeoutMs}ms) pour l'action locale "${action}".`, {
                         code: 'ERR_TIMEOUT',
                         action,
                         timeout: timeoutMs
@@ -449,7 +573,7 @@ export class NWorker extends NObject {
                         }
                     };
                 }
-                NLog.error(`NWorker [${this.#name}]: Erreur lors de l'exécution locale de l'action "${action}".`, {
+                NLog.error(`NWorker: Erreur lors de l'exécution locale de l'action "${action}".`, {
                     code: 'WORKER_REQUEST_ERROR',
                     cause: err
                 });
@@ -468,7 +592,7 @@ export class NWorker extends NObject {
         }
 
         // 2. Vérification de l'état du Web Worker
-        if (this.#terminated) {
+        if (NWorker.#terminated) {
             return {
                 success: false,
                 code: 'WORKER_TERMINATED',
@@ -477,12 +601,12 @@ export class NWorker extends NObject {
                 params,
                 result: {
                     error: 'WORKER_TERMINATED',
-                    message: `Le worker "${this.#name}" a été arrêté.`
+                    message: 'Le worker a été arrêté.'
                 }
             };
         }
 
-        if (!this.isRunning) {
+        if (!NWorker.isRunning) {
             return {
                 success: false,
                 code: 'WORKER_NO_RUNNING',
@@ -491,14 +615,14 @@ export class NWorker extends NObject {
                 params,
                 result: {
                     error: 'WORKER_NO_RUNNING',
-                    message: `Le worker "${this.#name}" n'a pas encore confirmé son démarrage.`
+                    message: 'Le worker n\'a pas encore confirmé son démarrage.'
                 }
             };
         }
 
         // 3. Envoi via postMessage vers le Web Worker
-        if (!this.#requests) {
-            this.#requests = new Map();
+        if (!NWorker.#requests) {
+            NWorker.#requests = new Map();
         }
 
         return new Promise((resolve) => {
@@ -513,8 +637,8 @@ export class NWorker extends NObject {
             };
 
             const triggerTimeout = () => {
-                this.#removeRequest(id);
-                NLog.warn(`NWorker [${this.#name}]: Délai d'attente dépassé (${timeoutMs}ms) pour l'action "${action}".`, {
+                NWorker.#removeRequest(id);
+                NLog.warn(`NWorker: Délai d'attente dépassé (${timeoutMs}ms) pour l'action "${action}".`, {
                     code: 'ERR_TIMEOUT',
                     id,
                     action,
@@ -554,18 +678,18 @@ export class NWorker extends NObject {
                 }
             };
 
-            this.#requests.set(id, requestEntry);
+            NWorker.#requests.set(id, requestEntry);
 
             try {
-                this.#worker.postMessage({
+                NWorker.#worker.postMessage({
                     id,
                     action,
                     params,
                     hasUpdateHandler
                 });
             } catch (err) {
-                this.#removeRequest(id);
-                NLog.error(`NWorker [${this.#name}]: Échec de postMessage pour l'action "${action}".`, {
+                NWorker.#removeRequest(id);
+                NLog.error(`NWorker: Échec de postMessage pour l'action "${action}".`, {
                     code: 'WORKER_POST_ERROR',
                     cause: err
                 });
@@ -591,24 +715,29 @@ export class NWorker extends NObject {
     /**
      * Arrête le Web Worker, résout immédiatement les requêtes en attente avec un statut d'erreur et libère les ressources.
      *
-     * @returns {this} L'instance courante pour chaînage.
+     * @static
+     * @method terminate
+     * @returns {typeof NWorker} Classe `NWorker` pour chaînage.
      *
-     * @example <caption>Exemple 1 : Arrêt propre d'un worker</caption>
-     * worker.terminate();
+     * @example <caption>Exemple 1 : Arrêt propre du worker</caption>
+     * NWorker.terminate();
      *
      * @example <caption>Exemple 2 : Confirmation de l'état arrêté</caption>
-     * worker.terminate();
-     * console.log(worker.isRunning); // false
+     * NWorker.terminate();
+     * console.log(NWorker.isRunning); // false
      */
-    terminate() {
-        if (this.#terminated) {
-            return this;
+    static terminate() {
+        if (NWorker.#terminated) {
+            return NWorker;
         }
-        this.#terminated = true;
-        this.#isRunning = false;
+        NWorker.#terminated = true;
+        NWorker.#isRunning = false;
+        if (NWorker.#initResolve) {
+            NWorker.#initResolve(false);
+        }
 
-        if (this.#requests) {
-            for (const [id, entry] of this.#requests.entries()) {
+        if (NWorker.#requests) {
+            for (const [id, entry] of NWorker.#requests.entries()) {
                 if (entry.timer) {
                     clearTimeout(entry.timer);
                     entry.timer = null;
@@ -621,160 +750,111 @@ export class NWorker extends NObject {
                     params: entry.params,
                     result: {
                         error: 'WORKER_TERMINATED',
-                        message: `Le worker "${this.#name}" a été arrêté.`
+                        message: 'Le worker a été arrêté.'
                     }
                 });
             }
-            this.#requests.clear();
-            this.#requests = null;
+            NWorker.#requests.clear();
+            NWorker.#requests = null;
         }
 
-        if (this.#worker) {
-            this.#worker.onmessage = null;
-            this.#worker.onerror = null;
+        if (NWorker.#worker) {
+            NWorker.#worker.onmessage = null;
+            NWorker.#worker.onerror = null;
 
-            if (NEnv.isBrowser && typeof this.#worker.terminate === 'function') {
-                this.#worker.terminate();
+            if (NEnv.isBrowser && typeof NWorker.#worker.terminate === 'function') {
+                NWorker.#worker.terminate();
             }
-            this.#worker = null;
+            NWorker.#worker = null;
         }
 
-        if (this.#blobUrl) {
-            URL.revokeObjectURL(this.#blobUrl);
-            this.#blobUrl = null;
-        }
-
-        return this;
+        return NWorker;
     }
 
     /**
-     * Détruit l'instance `NWorker` et nettoie les références mémoire associées.
+     * Arrête le worker et réinitialise ses ressources et écouteurs d'événements.
      *
+     * @static
+     * @method destroy
      * @returns {void}
      *
      * @example <caption>Exemple 1 : Destruction en fin de vie</caption>
-     * worker.destroy();
+     * NWorker.destroy();
      *
-     * @example <caption>Exemple 2 : Confirmation de l'état détruit</caption>
-     * worker.destroy();
-     * console.log(worker.isDestroyed); // true
+     * @example <caption>Exemple 2 : Confirmation de l'état arrêté</caption>
+     * NWorker.destroy();
+     * console.log(NWorker.isRunning); // false
      */
-    destroy() {
-        this.terminate();
-        super.destroy();
+    static destroy() {
+        NWorker.terminate();
+        NWorker.#terminated = false;
     }
 
     // =========================================================================
-    // Méthodes publiques & privées — Requêtes Inverses (Worker -> Main)
+    // Méthodes privées — Requêtes Inverses (Worker -> Main)
     // =========================================================================
-
-    /**
-     * Gestionnaire des requêtes inverses émises par le Worker vers le thread principal.
-     * À surcharger dans une classe enfant pour traiter les actions demandées par le Worker.
-     * La classe de base retourne une erreur si l'action n'est pas gérée.
-     *
-     * @method onRequest
-     * @param {string} action - Nom de l'action demandée par le Worker
-     * @param {Object} params - Paramètres transmis par le Worker
-     * @param {Function|null} onUpdate - Callback de progression optionnel,
-     *   à appeler avec un résultat intermédiaire pour signaler l'avancement
-     * @returns {Promise<any>} Résultat à renvoyer au Worker
-     *
-     * @example <caption>Exemple 1 : Surcharge simple dans une classe enfant</caption>
-     * class AppWorker extends NWorker {
-     *     async onRequest(action, params, onUpdate) {
-     *         switch (action) {
-     *             case 'getConfig':
-     *                 return { theme: 'dark', lang: 'fr' };
-     *             case 'saveData':
-     *                 await Database.save(params.data);
-     *                 return { saved: true };
-     *             default:
-     *                 return super.onRequest(action, params, onUpdate);
-     *         }
-     *     }
-     * }
-     *
-     * @example <caption>Exemple 2 : Avec progression onUpdate</caption>
-     * class AppWorker extends NWorker {
-     *     async onRequest(action, params, onUpdate) {
-     *         if (action === 'loadItems') {
-     *             const items = await DB.getAll();
-     *             for (const item of items) {
-     *                 onUpdate?.({ loaded: item.id });
-     *             }
-     *             return { total: items.length };
-     *         }
-     *         return super.onRequest(action, params, onUpdate);
-     *     }
-     * }
-     *
-     * @example <caption>Exemple 3 : Accès aux propriétés privées de l'instance</caption>
-     * class GestPOSWorker extends NWorker {
-     *     #db = null;
-     *     constructor(options) {
-     *         super(options);
-     *         this.#db = options.db;
-     *     }
-     *     async onRequest(action, params, onUpdate) {
-     *         if (action === 'getProductById') {
-     *             return this.#db.products.findById(params.id);
-     *         }
-     *         return super.onRequest(action, params, onUpdate);
-     *     }
-     * }
-     *
-     * @note Doit toujours appeler super.onRequest() dans le cas default
-     *   pour garantir un message d'erreur propre sur les actions non gérées
-     * @note onUpdate peut être null si le Worker n'a pas passé de handler
-     * @see NWorker#request pour le sens inverse (Main → Worker)
-     * @see NWorker.requestMain pour l'appel depuis le Worker
-     */
-    async onRequest(action, params, onUpdate) {
-        return {
-            success: false,
-            code: 'MAIN_ACTION_NOT_HANDLED',
-            error: 'MAIN_ACTION_NOT_HANDLED',
-            message: `Action "${action}" non gérée. Surcharger onRequest() dans une classe enfant.`
-        };
-    }
 
     /**
      * Traite une requête inverse émise par le Worker vers le thread principal.
-     * Délègue l'exécution à la méthode onRequest() — à surcharger dans les classes enfant.
-     * Renvoie automatiquement le résultat ou l'erreur au Worker via postMessage.
+     * Délègue l'exécution à `document.body._nwindow.requestMain(action, params, onUpdate)`
+     * et renvoie le résultat ou l'erreur au Worker via `postMessage`.
      *
      * @private
-     * @param {object} data - Charge utile reçue du Worker via postMessage
-     * @param {string} data.id - Identifiant unique de la requête
-     * @param {string} data.action - Nom de l'action demandée
-     * @param {any} data.params - Paramètres de la requête
-     * @param {boolean} data.hasUpdateHandler - Indique si le Worker attend des mises à jour intermédiaires
+     * @static
+     * @async
+     * @method #handleReverseRequest
+     * @param {Object} data - Charge utile reçue du Worker via `postMessage`.
+     * @param {string} data.id - Identifiant unique de la requête.
+     * @param {string} data.action - Nom de l'action demandée.
+     * @param {any} data.params - Paramètres de la requête.
+     * @param {boolean} data.hasUpdateHandler - Indique si le Worker attend des mises à jour intermédiaires.
+     * @returns {Promise<void>}
+     *
+     * @example <caption>Exemple 1 : Traiter une requête inverse simple</caption>
+     * await NWorker.#handleReverseRequest({ id: 'rev_1', action: 'getConfig', params: {}, hasUpdateHandler: false });
+     *
+     * @example <caption>Exemple 2 : Traiter une requête inverse avec progression</caption>
+     * await NWorker.#handleReverseRequest({ id: 'rev_2', action: 'loadItems', params: {}, hasUpdateHandler: true });
      */
-    async #handleReverseRequest(data) {
+    static async #handleReverseRequest(data) {
         const { id, action, hasUpdateHandler } = data;
 
-        const rawParams = data.params && typeof data.params === 'object'
+        const rawParams = NJson.isPlainObject(data.params)
             ? data.params
             : { value: data.params };
         const cleanParams = { ...rawParams };
 
         const onUpdate = hasUpdateHandler
             ? (stepResult) => {
-                  this.#worker?.postMessage({
-                      id,
-                      action,
-                      params: cleanParams,
-                      result: stepResult,
-                      reverseResponse: true,
-                      keep: true
-                  });
-              }
+                NWorker.#worker?.postMessage({
+                    id,
+                    action,
+                    params: cleanParams,
+                    result: stepResult,
+                    reverseResponse: true,
+                    keep: true
+                });
+            }
             : null;
 
         try {
-            const result = await this.onRequest(action, rawParams, onUpdate);
-            this.#worker?.postMessage({
+            const nwindow = typeof document !== 'undefined' ? document.body?._nwindow : null;
+            if (!nwindow || typeof nwindow.requestMain !== 'function') {
+                NWorker.#worker?.postMessage({
+                    id,
+                    action,
+                    params: cleanParams,
+                    result: {
+                        error: 'MAIN_ACTION_NOT_HANDLED',
+                        message: `Action "${action}" non gérée : document.body._nwindow.requestMain indisponible.`
+                    },
+                    reverseResponse: true,
+                    keep: false
+                });
+                return;
+            }
+            const result = await nwindow.requestMain(action, rawParams, onUpdate);
+            NWorker.#worker?.postMessage({
                 id,
                 action,
                 params: cleanParams,
@@ -783,7 +863,7 @@ export class NWorker extends NObject {
                 keep: false
             });
         } catch (err) {
-            this.#worker?.postMessage({
+            NWorker.#worker?.postMessage({
                 id,
                 action,
                 params: cleanParams,
@@ -801,26 +881,29 @@ export class NWorker extends NObject {
      * Supprime une requête identifiée de la table interne et réinitialise la Map si elle devient vide.
      *
      * @private
+     * @static
+     * @method #removeRequest
      * @param {string} id - Identifiant de la requête à retirer.
+     * @returns {void}
      *
      * @example <caption>Exemple 1 : Retrait après réponse reçue</caption>
-     * // this.#removeRequest(id);
+     * // NWorker.#removeRequest(id);
      *
      * @example <caption>Exemple 2 : Réinitialisation mémoire automatique</caption>
-     * // if (this.#requests.size === 0) this.#requests = null;
+     * // if (NWorker.#requests.size === 0) NWorker.#requests = null;
      */
-    #removeRequest(id) {
-        if (!this.#requests) {
+    static #removeRequest(id) {
+        if (!NWorker.#requests) {
             return;
         }
-        const entry = this.#requests.get(id);
+        const entry = NWorker.#requests.get(id);
         if (entry?.timer) {
             clearTimeout(entry.timer);
             entry.timer = null;
         }
-        this.#requests.delete(id);
-        if (this.#requests.size === 0) {
-            this.#requests = null;
+        NWorker.#requests.delete(id);
+        if (NWorker.#requests.size === 0) {
+            NWorker.#requests = null;
         }
     }
 
@@ -828,25 +911,28 @@ export class NWorker extends NObject {
      * Réceptionne et traite les messages envoyés par le Web Worker vers le thread principal.
      *
      * @private
+     * @static
+     * @method #onMessage
      * @param {any} data - Charge utile reçue via postMessage.
+     * @returns {void}
      *
      * @example <caption>Exemple 1 : Notification de progression (keep === true)</caption>
-     * // data = { id: 'req_1', params: {}, result: { percent: 50 }, keep: true }
+     * NWorker.#onMessage({ id: 'req_1', params: {}, result: { percent: 50 }, keep: true });
      *
      * @example <caption>Exemple 2 : Réponse finale (keep === false)</caption>
-     * // data = { id: 'req_1', params: {}, result: 'OK', keep: false }
+     * NWorker.#onMessage({ id: 'req_1', params: {}, result: 'OK', keep: false });
      */
-    #onMessage(data) {
-        if (this.#terminated || !data || typeof data !== 'object') {
+    static #onMessage(data) {
+        if (NWorker.#terminated || !NJson.isPlainObject(data)) {
             return;
         }
 
-        if (!this.#requests || !this.#requests.has(data.id)) {
+        if (!NWorker.#requests || !NWorker.#requests.has(data.id)) {
             return;
         }
 
-        const entry = this.#requests.get(data.id);
-        const hasError = Boolean(data.error || (data.result && typeof data.result === 'object' && data.result.error));
+        const entry = NWorker.#requests.get(data.id);
+        const hasError = Boolean(data.error || (NJson.isPlainObject(data.result) && data.result.error));
         const response = {
             success: !hasError,
             id: data.id,
@@ -862,7 +948,6 @@ export class NWorker extends NObject {
             }
         }
 
-        // Si keep === true : message intermédiaire de progression émis par onUpdate() côté Worker
         if (data.keep === true) {
             entry.refreshTimer?.();
             if (typeof entry.onUpdate === 'function') {
@@ -871,8 +956,7 @@ export class NWorker extends NObject {
             return;
         }
 
-        // Si keep === false : réponse finale, on décharge la requête et on résout la promesse
-        this.#removeRequest(data.id);
+        NWorker.#removeRequest(data.id);
         entry.resolve(response);
     }
 
@@ -886,6 +970,8 @@ export class NWorker extends NObject {
      * À appeler UNIQUEMENT depuis le contexte d'un Web Worker.
      *
      * @static
+     * @async
+     * @method requestMain
      * @param {string} action - Nom de l'action Main ciblée.
      * @param {Object} [params={}] - Paramètres transmis au Main (peut contenir `params.timeout`).
      * @param {Function|null} [onUpdate=null] - Callback de progression optionnel.
@@ -927,11 +1013,11 @@ export class NWorker extends NObject {
             const reverseRequests = new Map();
 
             self._NWorkerRequestMain = (action, params = {}, onUpdate = null, timeout = null) => {
-                const id = NUtil.uid('rev_');
+                const id = NWorker.#uid('rev_');
                 const hasUpdateHandler = typeof onUpdate === 'function';
                 const timeoutMs = (typeof timeout === 'number' && timeout >= 0)
                     ? timeout
-                    : ((params && typeof params.timeout === 'number' && params.timeout >= 0)
+                    : ((NJson.isPlainObject(params) && typeof params.timeout === 'number' && params.timeout >= 0)
                         ? params.timeout
                         : 30000);
 
@@ -1025,6 +1111,27 @@ export class NWorker extends NObject {
 
                 // Handshake
                 if (id === 'ping' && action === 'ping') {
+                    try {
+                        if (NJson.isPlainObject(data.params)) {
+                            NConfig.configure(data.params);
+                        }
+                        await NIDB.open();
+
+                        const sqlOpt = NConfig.getObject('sql', null);
+                        if (sqlOpt) {
+                            await NSql.init();
+                        }
+
+                        const langOpt = NConfig.getObject('language', null);
+                        if (langOpt) {
+                            await NLang.init(langOpt);
+                        }
+                    } catch (err) {
+                        NLog.error('NWorker [WorkerContext]: Échec lors de l\'initialisation au ping.', {
+                            code: 'WORKER_PING_INIT_ERROR',
+                            cause: err
+                        });
+                    }
                     self.postMessage({ id, action, result: 1, keep: false });
                     return;
                 }
@@ -1049,7 +1156,7 @@ export class NWorker extends NObject {
                 }
 
                 // Requête normale Main → Worker (code original inchangé)
-                const rawParams = data.params && typeof data.params === 'object'
+                const rawParams = NJson.isPlainObject(data.params)
                     ? data.params
                     : { value: data.params };
                 const cleanParams = { ...rawParams };
@@ -1065,23 +1172,21 @@ export class NWorker extends NObject {
                     };
                 }
 
-                const actionInstance = NWorker.getActionInstance(action);
-                if (!actionInstance || typeof actionInstance.request !== 'function') {
-                    NLog.warn(`NWorker [WorkerContext]: Action "${action}" non enregistrée ou méthode request() absente.`);
-                    self.postMessage({
-                        id, action, params: cleanParams,
-                        result: {
-                            error: 'WORKER_ACTION_ERROR',
-                            message: `Action "${action}" non enregistrée ou méthode request() absente.`
-                        },
-                        keep: false
-                    });
-                    return;
-                }
-
                 try {
-                    const result = await actionInstance.request(rawParams);
-                    self.postMessage({ id, action, params: cleanParams, result, keep: false });
+                    const execution = await NWorker.#executeHandler(action, rawParams);
+                    if (!execution.found) {
+                        NLog.warn(`NWorker [WorkerContext]: Action "${action}" non enregistrée ou invalide.`);
+                        self.postMessage({
+                            id, action, params: cleanParams,
+                            result: {
+                                error: 'WORKER_ACTION_ERROR',
+                                message: `Action "${action}" non enregistrée ou invalide.`
+                            },
+                            keep: false
+                        });
+                        return;
+                    }
+                    self.postMessage({ id, action, params: cleanParams, result: execution.result, keep: false });
                 } catch (err) {
                     NLog.error(`NWorker [WorkerContext]: Erreur lors de l'exécution de l'action "${action}".`, {
                         code: 'WORKER_REQUEST_ERROR',

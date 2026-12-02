@@ -1,0 +1,10 @@
+/**
+ * @file NInputDateTime.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NInputDateTime` (`.n-inputdatetime`).
+ */
+
+.n-inputdatetime__calendar {
+    color: var(--n-text-muted);
+    padding: var(--n-space-1) var(--n-space-2);
+}

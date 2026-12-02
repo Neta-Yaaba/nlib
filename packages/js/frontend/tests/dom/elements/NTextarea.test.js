@@ -1,5 +1,6 @@
 import { describe, it, assert } from '../../index.js';
 import { NTextarea, NTag } from '../../../index.js';
+import { NLang } from '../../../../backend/index.js';
 
 describe('NTextarea (dom/elements/NTextarea.js)', () => {
     it('hérite de NTag, crée une balise textarea et gère rows, cols, wrap, readonly et validation', () => {
@@ -31,6 +32,36 @@ describe('NTextarea (dom/elements/NTextarea.js)', () => {
         ta.setReadOnly(false).setDisabled(false).setRequired(true).clear();
         assert.equal(ta.getValue(), '');
         assert.equal(ta.isValid(), false);
+
+        ta.setText('Via setText');
+        assert.equal(ta.getValue(), 'Via setText');
+
+        ta.destroy();
+    });
+
+    it('gère la traduction du placeholder via setPlaceholderTextId()', async () => {
+        await NLang.init({
+            language: 'fr',
+            fallback: 'en',
+            languages: {
+                fr: { bioHint: 'Votre biographie...' },
+                en: { bioHint: 'Your biography...' }
+            }
+        });
+
+        const ta = new NTextarea().setPlaceholderTextId('bioHint');
+        assert.equal(ta.getPlaceholderTextId(), 'bioHint');
+        assert.equal(ta.getPlaceholder(), 'Votre biographie...');
+        assert.equal(ta.hasClass('n-lang'), true);
+
+        NLang.setLanguage('en');
+        ta.applyLanguage();
+        assert.equal(ta.getPlaceholder(), 'Your biography...');
+
+        ta.setPlaceholder('Fixe');
+        assert.equal(ta.getPlaceholder(), 'Fixe');
+        assert.equal(ta.getPlaceholderTextId(), null);
+        assert.equal(ta.hasClass('n-lang'), false);
 
         ta.destroy();
     });

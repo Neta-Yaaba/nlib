@@ -1,26 +1,27 @@
 /**
  * @file NTableRequest.js
- * @package @nlib/js-backend
- * @description Gestionnaire intelligent et synchronisé de requêtes de données sur une table.
- * Coordonne la persistance locale (SQLite via `NSql`) et les appels réseau distants (`NNet` / `NRequestManager`),
- * avec gestion automatique du mode hors-ligne/en-ligne, synchronisation bidirectionnelle,
- * suivi des événements de synchronisation (`nevent`), recherche textuelle et pagination.
+ * @module @nlib/js-backend/requests/NTableRequest
+ * @description Gestionnaire de requêtes de données locales (`NSql`) et synchronisées (`NNetwork` / `NDataSynchronizer`).
+ * @see NObject
+ * @see NSql
+ * @see NNetwork
+ * @see NDataSynchronizer
  */
 
 import { NObject } from '../core/NObject.js';
+import { NEnv } from '../environment/NEnv.js';
+import NJson from '../utils/NJson.js';
 import { NLog } from '../log/NLog.js';
-import { NUtil } from '../utils/NUtil.js';
 import { NSql } from '../database/NSql.js';
-import { NIndexedDB } from '../database/NIndexedDB.js';
+import { NIDB } from '../database/NIDB.js';
 import { NStorage } from '../database/NStorage.js';
-import { NNet } from './NNet.js';
+import { NNetwork } from './NNetwork.js';
 import { NDataSynchronizer } from './NDataSynchronizer.js';
 
 /**
  * @class NTableRequest
  * @extends NObject
- * @description Fournit des méthodes complètes pour exécuter des requêtes de base de données locales
- * et synchronisées avec le serveur distant pour une table donnée.
+ * @classdesc Gestionnaire de requêtes SQL locales et distantes synchronisées pour une table donnée.
  *
  * @example <caption>Exemple 1 : Instanciation et exécution d'une sélection unique</caption>
  * const tr = new NTableRequest({ table: 'users', primaryKey: 'id' });
@@ -140,7 +141,7 @@ export class NTableRequest extends NObject {
      * @param {NRequestManager|null} [options.request] - Gestionnaire de requête parent `NRequestManager`.
      * @param {string} [options.table=''] - Nom de la table associée.
      * @param {string} [options.primaryKey='id'] - Nom de la colonne clé primaire.
-     * @param {any} [options.db] - Instance explicite de base de données (utilise `NSql.instance()` par défaut).
+     * @param {any} [options.db] - Instance explicite de base de données (utilise `{ sql: NSql, idb: NIDB, store: NStorage }` par défaut).
      * @param {boolean|Object} [options.sync=false] - Active et configure la synchronisation via `NDataSynchronizer`.
      * @param {NDataSynchronizer|null} [options.synchronizer] - Instance explicite de `NDataSynchronizer`.
      *
@@ -155,19 +156,18 @@ export class NTableRequest extends NObject {
      * });
      */
     constructor(options = {}) {
-        super();
-        if (options && typeof options === 'object') {
-            this.#request = options.request || null;
-            this.#table = typeof options.table === 'string' ? options.table.trim() : '';
-            this.#primaryKey = typeof options.primaryKey === 'string' && options.primaryKey.trim() ? options.primaryKey.trim() : 'id';
-            this.#db = options.db || null;
-            if (options.synchronizer instanceof NDataSynchronizer) {
-                this.#synchronizer = options.synchronizer;
-                this.#ownsSynchronizer = false;
-            }
-            if (options.sync === true || (options.sync && typeof options.sync === 'object' && options.sync.enabled !== false)) {
-                this.enableSync(typeof options.sync === 'object' ? options.sync : {});
-            }
+        super(options);
+        const opts = NJson.isPlainObject(options) ? options : {};
+        this.#request = opts.request || null;
+        this.#table = NJson.getString(opts, 'table', '').trim();
+        this.#primaryKey = NJson.getString(opts, 'primaryKey', '').trim() || 'id';
+        this.#db = opts.db || null;
+        if (opts.synchronizer instanceof NDataSynchronizer) {
+            this.#synchronizer = opts.synchronizer;
+            this.#ownsSynchronizer = false;
+        }
+        if (opts.sync === true || (NJson.isPlainObject(opts.sync) && opts.sync.enabled !== false)) {
+            this.enableSync(NJson.isPlainObject(opts.sync) ? opts.sync : {});
         }
     }
 
@@ -276,6 +276,7 @@ export class NTableRequest extends NObject {
 
     /**
      * Indique si la synchronisation via `NDataSynchronizer` est activée.
+     * @readonly
      * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier si la synchronisation est active</caption>
@@ -291,6 +292,7 @@ export class NTableRequest extends NObject {
     /**
      * Retourne l'instance de `NDataSynchronizer` associée à cette table.
      * Utilise le synchroniseur explicite, celui du `NRequestManager` parent, ou crée une instance locale si la synchronisation est activée.
+     * @readonly
      * @type {NDataSynchronizer|null}
      *
      * @example <caption>Exemple 1 : Accéder au synchroniseur de la table</caption>
@@ -315,7 +317,7 @@ export class NTableRequest extends NObject {
 
     /**
      * Retourne la base de données utilisée par cette instance (`{ sql, idb, store }` ou `NSql`).
-     *
+     * @readonly
      * @type {any}
      *
      * @example <caption>Exemple 1 : Accéder à la base de données sous-jacente</caption>
@@ -332,7 +334,7 @@ export class NTableRequest extends NObject {
         if (this.#request && this.#request.db) {
             return this.#request.db;
         }
-        return { sql: NSql.instance(), idb: NIndexedDB.instance, store: NStorage };
+        return { sql: NSql, idb: NIDB, store: NStorage };
     }
 
     // =========================================================================
@@ -341,16 +343,23 @@ export class NTableRequest extends NObject {
 
     /**
      * Extrait le type d'opération textuel depuis le paramètre `type`
-     * (qui peut être une chaîne comme `'GET'` ou un objet comme `{ table: 'users', type: 'GET' }`).
+     * (chaîne comme `'GET'` ou objet comme `{ table: 'users', type: 'GET' }`).
      *
      * @private
+     * @method #resolveActionType
      * @param {any} rawType - Valeur brute du type.
-     * @returns {string} Nom normalisé de l'action en majuscules ('GET', 'GETS', 'INSERT', 'UPDATE', 'DELETE').
+     * @returns {string} Nom normalisé de l'action en majuscules (`'GET'`, `'GETS'`, `'INSERT'`, `'UPDATE'`, `'DELETE'`).
+     *
+     * @example <caption>Exemple 1 : Type sous forme de chaîne</caption>
+     * this.#resolveActionType('insert'); // 'INSERT'
+     *
+     * @example <caption>Exemple 2 : Type sous forme d'objet</caption>
+     * this.#resolveActionType({ table: 'users', type: 'update' }); // 'UPDATE'
      */
     #resolveActionType(rawType) {
         if (!rawType) return 'GET';
-        if (typeof rawType === 'object') {
-            return String(rawType.type || 'GET').toUpperCase().trim();
+        if (NJson.isPlainObject(rawType)) {
+            return NJson.getString(rawType, 'type', 'GET').toUpperCase().trim() || 'GET';
         }
         return String(rawType).toUpperCase().trim();
     }
@@ -613,7 +622,7 @@ export class NTableRequest extends NObject {
      */
     async insert(req = {}) {
         const data = req.data || req.DATA;
-        if (!data || typeof data !== 'object') {
+        if (!NJson.isPlainObject(data)) {
             NLog.error('NTableRequest.insert : le champ data est obligatoire.', {
                 code: 'INVALID_DATA',
                 req
@@ -859,13 +868,13 @@ export class NTableRequest extends NObject {
      * });
      */
     enableSync(config = {}) {
-        const cfg = (config && typeof config === 'object') ? config : {};
+        const cfg = NJson.isPlainObject(config) ? config : {};
         this.#syncConfig = {
-            collection: (typeof cfg.collection === 'string' && cfg.collection.trim()) ? cfg.collection.trim() : this.#table,
-            endpoint: (typeof cfg.endpoint === 'string' && cfg.endpoint.trim()) ? cfg.endpoint.trim() : `/api/${this.#table}`,
-            primaryKey: (typeof cfg.primaryKey === 'string' && cfg.primaryKey.trim()) ? cfg.primaryKey.trim() : this.#primaryKey,
-            versionField: (typeof cfg.versionField === 'string' && cfg.versionField.trim()) ? cfg.versionField.trim() : 'version',
-            conflictStrategy: cfg.conflictStrategy || 'serverWins',
+            collection: NJson.getString(cfg, 'collection', '').trim() || this.#table,
+            endpoint: NJson.getString(cfg, 'endpoint', '').trim() || `/api/${this.#table}`,
+            primaryKey: NJson.getString(cfg, 'primaryKey', '').trim() || this.#primaryKey,
+            versionField: NJson.getString(cfg, 'versionField', '').trim() || 'version',
+            conflictStrategy: NJson.getString(cfg, 'conflictStrategy', 'serverWins') || 'serverWins',
             mergeResolver: typeof cfg.mergeResolver === 'function' ? cfg.mergeResolver : undefined,
             batchSize: cfg.batchSize,
             pullLimit: cfg.pullLimit,
@@ -970,10 +979,19 @@ export class NTableRequest extends NObject {
 
     /**
      * Vérifie si le mode en ligne est actif (navigateur connecté et `NRequestManager` en ligne).
+     *
      * @private
+     * @method #isOnline
+     * @returns {boolean} `true` si la connectivité réseau est active.
+     *
+     * @example <caption>Exemple 1 : Vérifier avant un appel réseau</caption>
+     * if (this.#isOnline()) { await this.#fetchRemote(req); }
+     *
+     * @example <caption>Exemple 2 : Vérifier avant synchronisation</caption>
+     * if (!this.#isOnline()) return false;
      */
     #isOnline() {
-        const isBrowserOnline = Boolean(NUtil?.env?.isOnline ?? true);
+        const isBrowserOnline = NEnv.isOnline;
         if (this.#request && typeof this.#request.isOnlineMode === 'function') {
             return isBrowserOnline && this.#request.isOnlineMode();
         }
@@ -982,26 +1000,49 @@ export class NTableRequest extends NObject {
 
     /**
      * Envoie une requête réseau distante.
+     *
      * @private
+     * @async
+     * @method #fetchRemote
+     * @param {Object} payload - Charge utile de la requête.
+     * @param {string} [requestCode] - Identifiant optionnel de requête.
+     * @returns {Promise<any>} Données retournées par le serveur.
+     *
+     * @example <caption>Exemple 1 : Récupérer un enregistrement distant</caption>
+     * const row = await this.#fetchRemote({ sql: 'SELECT * FROM users WHERE id = 1' });
+     *
+     * @example <caption>Exemple 2 : Envoyer une suppression distante</caption>
+     * await this.#fetchRemote({ type: 'SYNC_DELETE', table: 'users', ids: [1, 2] });
      */
     async #fetchRemote(payload, requestCode) {
         if (this.#request && typeof this.#request.fetchRemote === 'function') {
             return this.#request.fetchRemote(payload, requestCode);
         }
-        // Fallback direct sur NNet
+        // Fallback direct sur NNetwork
         const endpoint = `/api/${this.#table}`;
-        const res = await NNet.post(endpoint, payload);
+        const res = await NNetwork.post(endpoint, payload);
         return res?.data ?? res;
     }
 
     /**
-     * Enregistre les identifiants supprimés localement dans le stockage pour synchronisation.
+     * Enregistre les identifiants supprimés localement dans `NStorage` pour synchronisation ultérieure.
+     *
      * @private
+     * @async
+     * @method #recordDeletedIds
+     * @param {Array<any>} ids - Liste des identifiants supprimés.
+     * @returns {Promise<void>}
+     *
+     * @example <caption>Exemple 1 : Mémoriser des suppressions</caption>
+     * await this.#recordDeletedIds([10, 11]);
+     *
+     * @example <caption>Exemple 2 : Mémoriser un identifiant unique</caption>
+     * await this.#recordDeletedIds(['usr_42']);
      */
     async #recordDeletedIds(ids) {
         try {
             const key = `sync_deleted_${this.#table}`;
-            const existing = NStorage.getJson(key, []);
+            const existing = NStorage.getArray(key, []);
             const updated = Array.from(new Set([...existing, ...ids]));
             NStorage.set(key, updated);
         } catch (err) {
@@ -1013,11 +1054,21 @@ export class NTableRequest extends NObject {
 
     /**
      * Envoie les suppressions locales enregistrées au serveur distant.
+     *
      * @private
+     * @async
+     * @method #syncPendingDeletions
+     * @returns {Promise<void>}
+     *
+     * @example <caption>Exemple 1 : Purger les suppressions en attente</caption>
+     * await this.#syncPendingDeletions();
+     *
+     * @example <caption>Exemple 2 : Synchronisation avant envoi des insertions</caption>
+     * await this.#syncPendingDeletions();
      */
     async #syncPendingDeletions() {
         const key = `sync_deleted_${this.#table}`;
-        const ids = NStorage.getJson(key, []);
+        const ids = NStorage.getArray(key, []);
         if (Array.isArray(ids) && ids.length > 0) {
             try {
                 await this.#fetchRemote({
@@ -1036,7 +1087,19 @@ export class NTableRequest extends NObject {
 
     /**
      * Téléverse un enregistrement local vers le serveur distant.
+     *
      * @private
+     * @async
+     * @method #uploadLocalRecord
+     * @param {Object} record - Enregistrement local à envoyer.
+     * @param {'insert'|'update'} action - Type d'opération distante.
+     * @returns {Promise<void>}
+     *
+     * @example <caption>Exemple 1 : Envoyer une création locale</caption>
+     * await this.#uploadLocalRecord({ id: 1, name: 'Pain' }, 'insert');
+     *
+     * @example <caption>Exemple 2 : Envoyer une mise à jour locale</caption>
+     * await this.#uploadLocalRecord({ id: 1, name: 'Pain complet' }, 'update');
      */
     async #uploadLocalRecord(record, action) {
         const payload = { ...record };
@@ -1062,8 +1125,16 @@ export class NTableRequest extends NObject {
 
     /**
      * Retourne l'identifiant de collection utilisé auprès de `NDataSynchronizer`.
+     *
      * @private
-     * @returns {string}
+     * @method #getSyncCollectionId
+     * @returns {string} Identifiant de collection.
+     *
+     * @example <caption>Exemple 1 : Récupérer la collection configurée</caption>
+     * const col = this.#getSyncCollectionId();
+     *
+     * @example <caption>Exemple 2 : Repli sur le nom de la table</caption>
+     * console.log(this.#getSyncCollectionId()); // 'users'
      */
     #getSyncCollectionId() {
         return this.#syncConfig.collection || this.#table;
@@ -1071,7 +1142,16 @@ export class NTableRequest extends NObject {
 
     /**
      * Enregistre la collection auprès du `NDataSynchronizer` actif et attache les écouteurs `'apply'` et `'confirmed'`.
+     *
      * @private
+     * @method #bindSynchronizer
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Lier le synchroniseur lors de enableSync</caption>
+     * this.#bindSynchronizer();
+     *
+     * @example <caption>Exemple 2 : Réattacher après changement de NRequestManager</caption>
+     * this.#bindSynchronizer();
      */
     #bindSynchronizer() {
         const sync = this.synchronizer;
@@ -1106,7 +1186,16 @@ export class NTableRequest extends NObject {
 
     /**
      * Détache les écouteurs et désenregistre la collection du synchroniseur lié.
+     *
      * @private
+     * @method #unbindSynchronizer
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Détacher lors de disableSync</caption>
+     * this.#unbindSynchronizer();
+     *
+     * @example <caption>Exemple 2 : Détacher avant destruction</caption>
+     * this.#unbindSynchronizer();
      */
     #unbindSynchronizer() {
         if (!this.#boundSynchronizer) return;
@@ -1127,8 +1216,17 @@ export class NTableRequest extends NObject {
 
     /**
      * Applique dans la base SQL locale les changements reçus lors du Pull `NDataSynchronizer`.
+     *
      * @private
+     * @method #handleSyncApply
      * @param {Object} ev - Événement `'apply'` émis par `NDataSynchronizer`.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Appliquer une insertion distante</caption>
+     * this.#handleSyncApply({ collection: 'users', action: 'create', recordId: 1, record: { id: 1, name: 'A' } });
+     *
+     * @example <caption>Exemple 2 : Appliquer une suppression distante</caption>
+     * this.#handleSyncApply({ collection: 'users', action: 'delete', recordId: 1 });
      */
     #handleSyncApply(ev) {
         if (!this.#syncEnabled || !ev || ev.collection !== this.#getSyncCollectionId()) {
@@ -1145,7 +1243,7 @@ export class NTableRequest extends NObject {
                 return;
             }
 
-            if (ev.record && typeof ev.record === 'object') {
+            if (NJson.isPlainObject(ev.record)) {
                 const pkVal = ev.record[this.#primaryKey] ?? ev.recordId;
                 const payload = { ...ev.record, n_local: 1 };
                 const existing = await this.db.sql.selectOne(
@@ -1172,8 +1270,18 @@ export class NTableRequest extends NObject {
 
     /**
      * Met à jour le marqueur `n_local = 1` pour les enregistrements confirmés par le serveur.
+     *
      * @private
+     * @async
+     * @method #handleSyncConfirmed
      * @param {Object} ev - Événement `'confirmed'` émis par `NDataSynchronizer`.
+     * @returns {Promise<void>}
+     *
+     * @example <caption>Exemple 1 : Marquer des enregistrements confirmés</caption>
+     * await this.#handleSyncConfirmed({ collection: 'users', confirmed: [{ action: 'create', recordId: 1 }] });
+     *
+     * @example <caption>Exemple 2 : Ignorer une autre collection</caption>
+     * await this.#handleSyncConfirmed({ collection: 'other', confirmed: [] });
      */
     async #handleSyncConfirmed(ev) {
         if (!this.#syncEnabled || !ev || ev.collection !== this.#getSyncCollectionId()) {
@@ -1195,6 +1303,7 @@ export class NTableRequest extends NObject {
     /**
      * Libère les références vers le gestionnaire parent et la base de données.
      *
+     * @method destroy
      * @returns {void}
      *
      * @example <caption>Exemple 1 : Détruire l'instance NTableRequest</caption>

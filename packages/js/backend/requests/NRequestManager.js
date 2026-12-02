@@ -1,20 +1,22 @@
 /**
  * @file NRequestManager.js
- * @package @nlib/js-backend
- * @description Gestionnaire centralisé des requêtes de tables de l'écosystème NLib.
- * Gère le registre, l'instanciation, la configuration, le routage et l'accès aux instances de `NTableRequest`.
+ * @module @nlib/js-backend/requests/NRequestManager
+ * @description Gestionnaire centralisé des requêtes de tables `NTableRequest`.
+ * @see NObject
+ * @see NTableRequest
+ * @see NDataSynchronizer
  */
 
 import { NObject } from '../core/NObject.js';
 import { NLog } from '../log/NLog.js';
+import NJson from '../utils/NJson.js';
 import { NTableRequest } from './NTableRequest.js';
 import { NDataSynchronizer } from './NDataSynchronizer.js';
 
 /**
  * @class NRequestManager
  * @extends NObject
- * @description Manager de gestion des `NTableRequest`. Permet d'enregistrer, récupérer,
- * vérifier et router l'exécution de requêtes vers les gestionnaires de tables respectifs.
+ * @classdesc Manager de gestion des `NTableRequest` et d'orchestration de `NDataSynchronizer`.
  *
  * @example <caption>Exemple 1 : Instanciation et ajout d'un gestionnaire de table</caption>
  * const manager = new NRequestManager();
@@ -98,20 +100,19 @@ export class NRequestManager extends NObject {
      * });
      */
     constructor(options = {}) {
-        super();
-        if (options && typeof options === 'object' && options.synchronizer instanceof NDataSynchronizer) {
-            this.#synchronizer = options.synchronizer;
+        super(options);
+        const opts = NJson.isPlainObject(options) ? options : {};
+        if (opts.synchronizer instanceof NDataSynchronizer) {
+            this.#synchronizer = opts.synchronizer;
             this.#ownsSynchronizer = false;
         } else {
-            const syncOptions = (options && typeof options === 'object' && options.synchronizer && typeof options.synchronizer === 'object')
-                ? options.synchronizer
-                : {};
+            const syncOptions = NJson.isPlainObject(opts.synchronizer) ? opts.synchronizer : {};
             this.#synchronizer = new NDataSynchronizer(syncOptions);
             this.#ownsSynchronizer = true;
         }
 
-        if (options && typeof options === 'object' && options.tables && typeof options.tables === 'object') {
-            for (const [table, tr] of Object.entries(options.tables)) {
+        if (NJson.isPlainObject(opts.tables)) {
+            for (const [table, tr] of Object.entries(opts.tables)) {
                 if (tr instanceof NTableRequest) {
                     this.addTableRequest(table, tr);
                 }
@@ -125,6 +126,7 @@ export class NRequestManager extends NObject {
 
     /**
      * Retourne la liste des noms de tables enregistrées.
+     * @readonly
      * @type {string[]}
      *
      * @example <caption>Exemple 1 : Lister les tables enregistrées</caption>
@@ -139,6 +141,7 @@ export class NRequestManager extends NObject {
 
     /**
      * Retourne le nombre total de tables managées.
+     * @readonly
      * @type {number}
      *
      * @example <caption>Exemple 1 : Vérifier si le manager contient des tables</caption>
@@ -153,6 +156,7 @@ export class NRequestManager extends NObject {
 
     /**
      * Retourne l'instance de `NDataSynchronizer` gérée par ce gestionnaire.
+     * @readonly
      * @type {NDataSynchronizer|null}
      *
      * @example <caption>Exemple 1 : Accéder au synchroniseur centralisé</caption>
@@ -311,25 +315,30 @@ export class NRequestManager extends NObject {
     // =========================================================================
 
     /**
-     * Résout le nom de la table cible à partir de la requête :
-     * 1. Directement dans `req.table`
-     * 2. Ou dans `req.type.table` si `type` est un objet
+     * Résout le nom de la table cible à partir de `req.table` ou `req.type.table`.
      *
      * @private
+     * @method #resolveTableName
      * @param {Object} req - Requête transmise.
-     * @returns {string|null} Nom de la table ou null.
+     * @returns {string|null} Nom de la table ou `null`.
+     *
+     * @example <caption>Exemple 1 : Table directe dans la requête</caption>
+     * this.#resolveTableName({ table: 'users', type: 'GET' }); // 'users'
+     *
+     * @example <caption>Exemple 2 : Table encapsulée dans req.type</caption>
+     * this.#resolveTableName({ type: { table: 'products', type: 'INSERT' } }); // 'products'
      */
     #resolveTableName(req) {
-        if (!req || typeof req !== 'object') return null;
+        if (!NJson.isPlainObject(req)) return null;
 
-        // 1. Directement dans req.table
-        if (typeof req.table === 'string' && req.table.trim()) {
-            return req.table.trim();
+        const directTable = NJson.getString(req, 'table', '').trim();
+        if (directTable) {
+            return directTable;
         }
 
-        // 2. Dans req.type.table si type est un objet { table, type }
-        if (req.type && typeof req.type === 'object' && typeof req.type.table === 'string' && req.type.table.trim()) {
-            return req.type.table.trim();
+        const nestedTable = NJson.getString(req, 'type.table', '').trim();
+        if (nestedTable) {
+            return nestedTable;
         }
 
         return null;
@@ -403,6 +412,7 @@ export class NRequestManager extends NObject {
     /**
      * Vide le registre des `NTableRequest` et libère les ressources de l'instance.
      *
+     * @method destroy
      * @returns {void}
      *
      * @example <caption>Exemple 1 : Détruire le gestionnaire de requêtes</caption>

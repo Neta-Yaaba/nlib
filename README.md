@@ -118,9 +118,14 @@ const res = await NUtil.db.idb.getAll('ntable'); // IndexedDB : { ok, data, erro
 
 ## Avancement
 
-- Fait : `packages/js/backend` — 12 modules complets (`core`, `log`, `config`, `environment`, `system`, `utils`, `database`, `filesystem`, `cache`, `requests` dont `NService`, `worker` dont `NServiceWorker`, `language` avec `NLanguage`), héritage universel `NObject`, typings TypeScript (`index.d.ts`) et suite de 30 fichiers de tests unitaires (`tests.html` / `tests/index.js`).
-- Fait : `packages/js/frontend` — `NWindow`, 7 éléments `dom/elements/` (`NTag`, `NImage`, `NMedia`, `NVideo`, `NAudio`, `NButton`, `NInput`), `dom/components/frames/NFrame`, `dom/components/panels/` (`NToast`, `NProgress`), styles CSS (`core/`, `base/`, `default/`, `glass/`, `solid/`, etc.), typings TypeScript (`index.d.ts`) et 11 fichiers de tests unitaires (`tests.html` / `tests/index.js`).
-- À venir : autres composants `dom/components/`, serveurs PHP et Node, conteneurs natifs.
+- **Fait (`packages/js/backend`)** : 12 modules complets (`core`, `log`, `config`, `environment`, `system`, `utils`, `database`, `filesystem`, `cache`, `requests` dont `NService`, `worker` dont `NServiceWorker`, `language` avec `NLang`), héritage universel `NObject`, typings TypeScript (`index.d.ts`) et suite de 30 fichiers de tests unitaires (`tests.html` / `tests/index.js`).
+- **Fait (`packages/js/frontend`)** :
+  - `NWindow` et 16 éléments `dom/elements/` (`NTag`, `NImage`, `NMedia`, `NVideo`, `NAudio`, `NButton`, `NCheckButton`, `NRadioButton`, `NCheckBox`, `NRadioBox`, `NTextarea`, `NEditText`, `NEditNumber`, `NEditTag`, `NFilePicker`, `NSelect`).
+  - Frames `dom/components/frames/` : `NFrame`, `NDialog`, `NAlert`, `NSignatureDialog`, `NDateTimePicker`, `NImageEditorDialog`, `NExplorerFrame`, `NExplorerItemFrame`.
+  - Inputs `dom/components/inputs/` : `NInput`, `NInputText`, `NInputNumber`, `NInputSelect`, `NInputUnit`, `NInputSearch`, `NInputPassword`, `NInputChecks`, `NInputFiles`, `NInputAmount`, `NInputDateTime`, `NInputRadio`, `NInputSelectDateTime`, `NInputImage`, `NInputTextArea`, `NInputVideo`, `NInputSignature`, `NInputPhone`, `NInputTextFormated`, `NInputColor`.
+  - Items & Panels `dom/components/items/` et `panels/` : `NItem`, `NOption`, `NCheckOption`, `NRadioOption`, `NFileOption`, `NExplorerItemPanel`, `NExplorerItemDetailPanel` (`NExplorerItemDetail`), `NToast`, `NPopup`, `NRequestPanel`, `NDetail`, `NProgress`, `NColorPanel`, `NSignaturePad`, `NDateTimePanel`, `NImageEditor`, `NDataList`.
+  - Styles CSS par couches (`core/`, `base/`, `default/`, `glass/`, `solid/`, etc.), typings TypeScript (`index.d.ts`) et suite de tests unitaires (`tests.html` / `tests/index.js`).
+- **À venir** : serveurs PHP et Node, conteneurs natifs (`android/`, `harmonyos/`, `ios/`, `macos/`, `windows/`, `linux/`).
 
 ## Licence
 

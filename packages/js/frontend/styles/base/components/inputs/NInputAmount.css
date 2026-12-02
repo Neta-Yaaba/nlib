@@ -1,0 +1,10 @@
+/**
+ * @file NInputAmount.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NInputAmount` (`.n-inputamount`).
+ */
+
+.n-inputamount .n-input__control {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}

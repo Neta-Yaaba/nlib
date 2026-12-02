@@ -1,0 +1,91 @@
+/**
+ * @file NExplorerItemPanel.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour `NExplorerItemPanel` (`.n-exploreritempanel`).
+ */
+
+.n-exploreritempanel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-2);
+}
+
+.n-exploreritempanel--list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-2);
+}
+
+.n-exploreritempanel--details {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-1);
+}
+
+.n-exploreritempanel--icons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--n-space-3);
+}
+
+.n-exploreritempanel--grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+    gap: var(--n-space-3);
+}
+
+.n-exploreritem {
+    display: flex;
+    align-items: center;
+    gap: var(--n-space-2);
+    padding: var(--n-space-2);
+    border: var(--n-border);
+    border-radius: var(--n-radius-md);
+    background: var(--n-surface);
+    cursor: pointer;
+    transition:
+        background var(--n-duration-fast) var(--n-ease-default),
+        border-color var(--n-duration-fast) var(--n-ease-default);
+}
+
+.n-exploreritem--selected {
+    border-color: var(--n-primary);
+    background: var(--n-primary-soft);
+}
+
+.n-exploreritem__thumb {
+    width: 2.5rem;
+    height: 2.5rem;
+    object-fit: cover;
+    border-radius: var(--n-radius-sm);
+    flex-shrink: 0;
+}
+
+.n-exploreritem__content {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.n-exploreritem__title {
+    font-weight: var(--n-weight-medium);
+    color: var(--n-text);
+}
+
+.n-exploreritem__summary {
+    font-size: var(--n-text-sm);
+    color: var(--n-text-muted);
+}
+
+.n-exploreritempanel--icons .n-exploreritem,
+.n-exploreritempanel--grid .n-exploreritem {
+    flex-direction: column;
+    align-items: flex-start;
+}
+
+.n-exploreritempanel--icons .n-exploreritem__thumb,
+.n-exploreritempanel--grid .n-exploreritem__thumb {
+    width: 100%;
+    height: 7rem;
+}

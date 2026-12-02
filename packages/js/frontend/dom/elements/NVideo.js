@@ -1,8 +1,8 @@
 /**
  * @file NVideo.js
- * @package @nlib/js-frontend
- * @description Composant vidéo (`<video>`) héritant de `NMedia`, avec gestion de `poster`,
- * `playsinline` et des dimensions vidéo intrinsèques.
+ * @module @nlib/js-frontend/dom/elements/NVideo
+ * @description Composant vidéo de NLib héritant de `NMedia`.
+ * @see NMedia
  */
 
 import { NMedia } from './NMedia.js';
@@ -10,7 +10,9 @@ import { NMedia } from './NMedia.js';
 /**
  * @class NVideo
  * @extends NMedia
- * @description Représente une balise `<video>` manipulable de manière fluide.
+ * @classdesc Représente un élément `<video>` avec gestion de l'image d'aperçu, de la lecture intégrée et de ses dimensions.
+ *
+ * @see NMedia
  *
  * @example <caption>Exemple 1 : Lecteur vidéo avec contrôles et poster</caption>
  * const player = new NVideo({
@@ -30,6 +32,10 @@ import { NMedia } from './NMedia.js';
  * });
  */
 export class NVideo extends NMedia {
+
+    // =========================================================================
+    // Constructeur
+    // =========================================================================
 
     /**
      * Crée une nouvelle instance `NVideo`.
@@ -75,6 +81,10 @@ export class NVideo extends NMedia {
         }
     }
 
+    // =========================================================================
+    // Getters & Setters
+    // =========================================================================
+
     /**
      * Retourne l'attribut `poster` de la vidéo.
      * @returns {string}
@@ -102,6 +112,10 @@ export class NVideo extends NMedia {
     set poster(value) {
         this.setPoster(value);
     }
+
+    // =========================================================================
+    // Méthodes publiques
+    // =========================================================================
 
     /**
      * Définit l'image d'aperçu (`poster`).

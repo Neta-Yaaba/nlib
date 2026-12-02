@@ -1,9 +1,18 @@
+/**
+ * @file NRadioBox.js
+ * @module @nlib/js-frontend/dom/elements/NRadioBox
+ * @description Composant bouton radio de NLib basé sur `<input type="radio">`.
+ * @see NTag
+ */
+
 import { NTag } from './NTag.js';
 
 /**
  * @class NRadioBox
  * @extends NTag
- * @description Élément natif `<input type="radio">` (`.n-radiobox`) héritant de `NTag`.
+ * @classdesc Bouton radio HTML5 avec gestion de la sélection et validation.
+ *
+ * @see NTag
  *
  * @example <caption>Exemple 1 : Créer un bouton radio</caption>
  * const radio = new NRadioBox({ name: 'plan', value: 'pro', checked: true });
@@ -13,6 +22,10 @@ import { NTag } from './NTag.js';
  * const r2 = new NRadioBox({ name: 'choice', value: 'b', checked: true });
  */
 export class NRadioBox extends NTag {
+
+    // =========================================================================
+    // Constructeur
+    // =========================================================================
 
     /**
      * Crée une nouvelle instance `NRadioBox`.
@@ -47,59 +60,98 @@ export class NRadioBox extends NTag {
         if (opts.autofocus) this.setAttr('autofocus', true);
     }
 
+    // =========================================================================
+    // Getters & Setters
+    // =========================================================================
+
     /**
-     * Nom du groupe (`name`).
-     * @type {string}
+     * Retourne le nom du groupe (`name`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le nom</caption>
      * console.log(radio.name);
      *
-     * @example <caption>Exemple 2 : Modifier le nom</caption>
-     * radio.name = 'payment_method';
+     * @example <caption>Exemple 2 : Radio sans nom</caption>
+     * console.log(new NRadioBox().name); // ''
      */
     get name() {
         return this.element?.name ?? '';
     }
 
+    /**
+     * Définit le nom du groupe (`name`).
+     * @param {string|null} value - Nom du groupe.
+     *
+     * @example <caption>Exemple 1 : Modifier le nom</caption>
+     * radio.name = 'payment_method';
+     *
+     * @example <caption>Exemple 2 : Supprimer le nom</caption>
+     * radio.name = null;
+     */
     set name(value) {
         this.setName(value);
     }
 
     /**
-     * Valeur du bouton radio (`value`).
-     * @type {string}
+     * Retourne la valeur du bouton radio (`value`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire la valeur</caption>
      * console.log(radio.value);
      *
-     * @example <caption>Exemple 2 : Modifier la valeur</caption>
-     * radio.value = 'card';
+     * @example <caption>Exemple 2 : Valeur après affectation</caption>
+     * radio.setValue('card');
+     * console.log(radio.value); // 'card'
      */
     get value() {
         return this.getValue();
     }
 
+    /**
+     * Définit la valeur du bouton radio (`value`).
+     * @param {*} val - Valeur à assigner.
+     *
+     * @example <caption>Exemple 1 : Modifier la valeur</caption>
+     * radio.value = 'card';
+     *
+     * @example <caption>Exemple 2 : Vider la valeur</caption>
+     * radio.value = '';
+     */
     set value(val) {
         this.setValue(val);
     }
 
     /**
-     * État sélectionné (`checked`).
-     * @type {boolean}
+     * Retourne l'état sélectionné (`checked`).
+     * @returns {boolean}
      *
      * @example <caption>Exemple 1 : Lire l'état</caption>
      * console.log(radio.checked);
      *
-     * @example <caption>Exemple 2 : Sélectionner</caption>
-     * radio.checked = true;
+     * @example <caption>Exemple 2 : État par défaut</caption>
+     * console.log(new NRadioBox().checked); // false
      */
     get checked() {
         return this.isChecked();
     }
 
+    /**
+     * Définit l'état sélectionné (`checked`).
+     * @param {boolean} val - `true` pour sélectionner.
+     *
+     * @example <caption>Exemple 1 : Sélectionner</caption>
+     * radio.checked = true;
+     *
+     * @example <caption>Exemple 2 : Désélectionner</caption>
+     * radio.checked = false;
+     */
     set checked(val) {
         this.setChecked(Boolean(val));
     }
+
+    // =========================================================================
+    // Méthodes publiques — Configuration et état
+    // =========================================================================
 
     /**
      * Définit ou retire l'attribut `name`.
@@ -153,6 +205,22 @@ export class NRadioBox extends NTag {
      */
     getValue() {
         return this.element ? this.element.value : '';
+    }
+
+    /**
+     * Redirige `setText()` vers `setValue()` pour la balise `<input>`.
+     *
+     * @param {*} text - Valeur à assigner.
+     * @returns {this} L'instance courante.
+     *
+     * @example <caption>Exemple 1 : Définir la valeur via setText()</caption>
+     * radio.setText('EUR');
+     *
+     * @example <caption>Exemple 2 : Vider via setText()</caption>
+     * radio.setText('');
+     */
+    setText(text) {
+        return this.setValue(text);
     }
 
     /**
@@ -256,6 +324,10 @@ export class NRadioBox extends NTag {
     isRequired() {
         return Boolean(this.element?.required || this.hasAttr('required'));
     }
+
+    // =========================================================================
+    // Méthodes publiques — Validation
+    // =========================================================================
 
     /**
      * Vérifie la validité HTML5 du bouton radio.

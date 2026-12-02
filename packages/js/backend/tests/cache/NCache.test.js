@@ -55,6 +55,11 @@ describe('NCache (cache/NCache.js)', () => {
         assert.deepEqual(matched, { ok: true });
         await NCache.deleteUrl('https://nlib.dev/api/ping');
 
+        NCache.configure({ defaultTtl: 120, defaultNamespace: 'test_ns', maxMemoryEntries: 200 });
+        await NCache.set('cfg_key', 'ok', { driver: 'memory' });
+        assert.equal(await NCache.get('cfg_key', { driver: 'memory' }), 'ok');
+        NCache.configure({ defaultTtl: 0, defaultNamespace: 'default', maxMemoryEntries: 500 });
+
         await NCache.clear();
     });
 });

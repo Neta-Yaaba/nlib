@@ -1,26 +1,20 @@
 /**
  * @file NFile.js
- * @package @nlib/js-backend
- * @description Classe utilitaire de gestion des fichiers pour l'écosystème NLib,
- * classe utilitaire statique accessible directement via `NFile` ou `NFile`.
- *
- * Stratégie de stockage adaptative multiplateforme à 3 niveaux :
- * 1. **Conteneur Natif / WebView (`native`)** : si `NEnv.isWebView` est actif, délègue les opérations
- *    au système d'exploitation hôte via `NSys.invokeNative`.
- * 2. **File System Access API / OPFS (`fs`)** : si l'API `navigator.storage.getDirectory` (Origin Private
- *    File System / File System Access API) est disponible, opère sur le système de fichiers local
- *    du navigateur ou Web Worker.
- * 3. **IndexedDB (`idb`)** : s'appuie sur `NIndexedDB.instance` (magasin `ntable`) pour persister les fichiers
- *    (binaires, textes, JSON).
- *
- * Les erreurs sont journalisées via `NLog` avec retours normalisés.
+ * @module @nlib/js-backend/filesystem/NFile
+ * @description Gestionnaire statique de fichiers multiplateforme (Pont Natif, OPFS/File System Access API et IndexedDB).
+ * @see NEnv
+ * @see NSys
+ * @see NIDB
+ * @see NCrypto
+ * @see NNumber
  */
 
 import { NLog } from '../log/NLog.js';
-import { NUtil } from '../utils/NUtil.js';
+import { NEnv } from '../environment/NEnv.js';
+import { NJson } from '../utils/NJson.js';
 import { NCrypto } from '../utils/NCrypto.js';
-import { NIndexedDB } from '../database/NIndexedDB.js';
-import { NNum } from '../utils/NNum.js';
+import { NIDB } from '../database/NIDB.js';
+import { NNumber } from '../utils/NNumber.js';
 import { NSys } from '../system/NSys.js';
 
 /**
@@ -52,9 +46,7 @@ import { NSys } from '../system/NSys.js';
 
 /**
  * @class NFile
- * @description Service utilitaire de manipulation et de persistance des fichiers (CRUD, métadonnées,
- * chemins, conversions binaires/texte/Base64/JSON) avec bascule automatique entre Pont Natif (`invokeNative`),
- * File System Access API (`navigator.storage.getDirectory`) et IndexedDB (`NIndexedDB.instance`).
+ * @classdesc Service statique de manipulation, conversion et persistance de fichiers.
  *
  * @example <caption>Exemple 1 : Écrire et lire un fichier texte et JSON via NFile</caption>
  * await NFile.writeText('configs/welcome.txt', 'Bienvenue sur NLib');
@@ -154,16 +146,16 @@ export class NFile {
     };
 
     // =========================================================================
-    // Accesseurs d'instance — Détection du moteur de stockage
+    // Accesseurs statiques — Détection du moteur de stockage
     // =========================================================================
 
     /**
      * Retourne le moteur de stockage actif sélectionné automatiquement selon l'environnement :
-     * - `'native'` : Application native / WebView (`NEnv.isWebView`) via `NSys.invokeNative`.
-     * - `'fs'` : File System Access API / OPFS (`navigator.storage.getDirectory`).
-     * - `'idb'` : Repli universel sur IndexedDB (`NIndexedDB.instance`).
+     * `'native'`, `'fs'` ou `'idb'`.
      *
-     * @returns {'native'|'fs'|'idb'} Identifiant du moteur de stockage actif.
+     * @readonly
+     * @static
+     * @type {'native'|'fs'|'idb'}
      *
      * @example <caption>Exemple 1 : Identifier le moteur actif</caption>
      * console.log(NFile.driver); // 'native' | 'fs' | 'idb'
@@ -184,7 +176,9 @@ export class NFile {
     /**
      * Indique si le pont de système de fichiers natif (WebView / conteneur OS) est actif.
      *
-     * @returns {boolean} `true` si l'environnement est une application native NLib.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Tester la disponibilité du mode natif</caption>
      * console.log(NFile.isNativeAvailable);
@@ -193,14 +187,16 @@ export class NFile {
      * console.log(typeof NFile.isNativeAvailable); // 'boolean'
      */
     static get isNativeAvailable() {
-        return Boolean(NUtil?.env?.isWebView);
+        return Boolean(NEnv.isWebView);
     }
 
     /**
      * Indique si l'API File System Access / OPFS (`navigator.storage.getDirectory`) est disponible
      * dans l'environnement courant (Navigateur moderne ou Web Worker).
      *
-     * @returns {boolean} `true` si `navigator.storage.getDirectory` est disponible.
+     * @readonly
+     * @static
+     * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier le support de File System Access API</caption>
      * console.log(NFile.isFsApiAvailable);
@@ -226,6 +222,8 @@ export class NFile {
      * en résolvant les segments relatifs (`.` et `..`), en éliminant les doublons de slashs
      * et en retirant les slashs de début et de fin superflus.
      *
+     * @static
+     * @method normalizePath
      * @param {string} path - Chemin brut à normaliser.
      * @returns {string} Chemin normalisé propre (ou `''` si invalide).
      *
@@ -273,6 +271,8 @@ export class NFile {
     /**
      * Joint proprement plusieurs segments de chemin en un chemin unique normalisé.
      *
+     * @static
+     * @method joinPath
      * @param {...string} segments - Segments de chemin à assembler.
      * @returns {string} Chemin assemblé et normalisé.
      *
@@ -295,6 +295,8 @@ export class NFile {
      * Décompose un chemin de fichier en ses composants structurels :
      * `{ path, directory, name, baseName, extension }`.
      *
+     * @static
+     * @method splitPath
      * @param {string} path - Chemin du fichier à analyser.
      * @returns {{ path: string, directory: string, name: string, baseName: string, extension: string }} Composants du chemin.
      *
@@ -333,6 +335,8 @@ export class NFile {
     /**
      * Extrait le chemin du dossier parent d'un chemin de fichier.
      *
+     * @static
+     * @method getDirName
      * @param {string} path - Chemin du fichier.
      * @returns {string} Dossier parent (ou `''` si le fichier est à la racine).
      *
@@ -349,6 +353,8 @@ export class NFile {
     /**
      * Extrait le nom complet du fichier (avec son extension) depuis un chemin.
      *
+     * @static
+     * @method getFileName
      * @param {string} path - Chemin du fichier.
      * @returns {string} Nom du fichier avec extension.
      *
@@ -365,6 +371,8 @@ export class NFile {
     /**
      * Extrait le nom de base du fichier (sans son extension) depuis un chemin.
      *
+     * @static
+     * @method getBaseName
      * @param {string} path - Chemin du fichier.
      * @returns {string} Nom du fichier sans extension.
      *
@@ -381,6 +389,8 @@ export class NFile {
     /**
      * Extrait l'extension d'un fichier en minuscules.
      *
+     * @static
+     * @method getExtension
      * @param {string} path - Chemin ou nom du fichier.
      * @param {boolean} [includeDot=false] - Si `true`, préfixe l'extension avec un point (ex: `'.pdf'`).
      * @returns {string} Extension en minuscules (ou `''` si aucune extension).
@@ -402,6 +412,8 @@ export class NFile {
     /**
      * Détermine le type MIME correspondant à un chemin de fichier ou à une extension.
      *
+     * @static
+     * @method getMimeType
      * @param {string} pathOrExt - Chemin complet, nom de fichier ou extension (ex: `'doc.pdf'`, `'pdf'`, `'.pdf'`).
      * @param {string} [fallback='application/octet-stream'] - Type MIME par défaut si l'extension est inconnue.
      * @returns {string} Type MIME correspondant.
@@ -434,6 +446,9 @@ export class NFile {
      * Convertit n'importe quelle source de données (`Uint8Array`, `ArrayBuffer`, `string`, `Blob`, `Array`, `Object`)
      * en `Uint8Array`.
      *
+     * @async
+     * @static
+     * @method toUint8Array
      * @param {any} data - Données sources à convertir.
      * @returns {Promise<Uint8Array>} Octets sous forme de `Uint8Array`.
      *
@@ -478,12 +493,8 @@ export class NFile {
             return arr;
         }
         if (typeof data === 'object') {
-            try {
-                const json = JSON.stringify(data);
-                return await NFile.toUint8Array(json);
-            } catch {
-                return new Uint8Array(0);
-            }
+            const json = NJson.stringify(data, { fallback: '' });
+            return json ? await NFile.toUint8Array(json) : new Uint8Array(0);
         }
         return await NFile.toUint8Array(String(data));
     }
@@ -491,6 +502,9 @@ export class NFile {
     /**
      * Convertit des données binaires (`Uint8Array`, `ArrayBuffer`, `Blob`) ou texte en chaîne de caractères.
      *
+     * @async
+     * @static
+     * @method toText
      * @param {any} data - Données à décoder en texte.
      * @param {string} [encoding='utf-8'] - Encodage de caractères (`'utf-8'` par défaut).
      * @returns {Promise<string>} Chaîne de caractères décodée.
@@ -527,6 +541,9 @@ export class NFile {
     /**
      * Encode des données (`Uint8Array`, `ArrayBuffer`, `string`, `Blob`) en chaîne Base64.
      *
+     * @async
+     * @static
+     * @method toBase64
      * @param {any} data - Données à encoder.
      * @returns {Promise<string>} Chaîne encodée en Base64.
      *
@@ -560,6 +577,8 @@ export class NFile {
     /**
      * Décode une chaîne Base64 ou une Data URL (`data:...;base64,...`) en `Uint8Array`.
      *
+     * @static
+     * @method fromBase64
      * @param {string} base64OrDataUrl - Chaîne Base64 ou Data URL à décoder.
      * @returns {Uint8Array} Octets décodés.
      *
@@ -607,6 +626,9 @@ export class NFile {
     /**
      * Convertit des données en URL de données (`data:<mimeType>;base64,...`).
      *
+     * @async
+     * @static
+     * @method toDataUrl
      * @param {any} data - Données du fichier.
      * @param {string} [mimeType='application/octet-stream'] - Type MIME ou nom de fichier pour déduire le MIME.
      * @returns {Promise<string>} Chaîne Data URL complète.
@@ -631,6 +653,9 @@ export class NFile {
     /**
      * Convertit des données en instance `Blob` (si `Blob` est supporté par l'environnement).
      *
+     * @async
+     * @static
+     * @method toBlob
      * @param {any} data - Données sources.
      * @param {string} [mimeType='application/octet-stream'] - Type MIME du Blob.
      * @returns {Promise<Blob|null>} Instance `Blob` ou `null` si non supporté.
@@ -661,6 +686,9 @@ export class NFile {
     /**
      * Vérifie si un fichier existe au chemin spécifié.
      *
+     * @async
+     * @static
+     * @method exists
      * @param {string} path - Chemin du fichier à vérifier.
      * @param {Object} [options={}] - Options éventuelles (`{ driver: 'auto'|'native'|'fs'|'idb' }`).
      * @returns {Promise<boolean>} `true` si le fichier existe, sinon `false`.
@@ -678,7 +706,8 @@ export class NFile {
             return false;
         }
 
-        const activeDriver = NFile.#resolveDriver(options?.driver);
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const activeDriver = NFile.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
 
         try {
             if (activeDriver === 'native') {
@@ -697,7 +726,11 @@ export class NFile {
             }
 
             // Repli IndexedDB
-            const idbRes = await NIndexedDB.instance.get(NFile.#idbStoreName, NFile.#toIdbKey(normPath));
+            const idbCtx = NFile.#getIdbContext();
+            if (!idbCtx) {
+                return false;
+            }
+            const idbRes = await idbCtx.idb.get(idbCtx.storeName, NFile.#toIdbKey(normPath));
             return Boolean(idbRes?.ok && idbRes?.data && idbRes.data.isFile !== false);
         } catch {
             return false;
@@ -707,6 +740,9 @@ export class NFile {
     /**
      * Récupère les métadonnées complètes d'un fichier (`size`, `mimeType`, `createdAt`, `updatedAt`, `extension`, etc.).
      *
+     * @async
+     * @static
+     * @method stat
      * @param {string} path - Chemin du fichier.
      * @param {Object} [options={}] - Options éventuelles (`{ driver }`).
      * @returns {Promise<NFileResponse>} Objet `{ ok, data: NFileInfo, error, code }`.
@@ -726,7 +762,8 @@ export class NFile {
             return NFile.#fail('Chemin de fichier invalide ou vide.', 'ERR_FILE_INVALID_PATH');
         }
 
-        const activeDriver = NFile.#resolveDriver(options?.driver);
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const activeDriver = NFile.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
         const pathParts = NFile.splitPath(normPath);
         const mimeType = NFile.getMimeType(normPath);
 
@@ -749,7 +786,7 @@ export class NFile {
                     extension: pathParts.extension,
                     directory: pathParts.directory,
                     size,
-                    formattedSize: NNum.formatBytes(size),
+                    formattedSize: NNumber.formatBytes(size),
                     mimeType: raw.mimeType || mimeType,
                     createdAt: Number(raw.createdAt) || now,
                     updatedAt: Number(raw.updatedAt || raw.lastModified) || now,
@@ -774,7 +811,7 @@ export class NFile {
                     extension: pathParts.extension,
                     directory: pathParts.directory,
                     size,
-                    formattedSize: NNum.formatBytes(size),
+                    formattedSize: NNumber.formatBytes(size),
                     mimeType: fileObj.type || mimeType,
                     createdAt: updatedAt,
                     updatedAt,
@@ -785,7 +822,11 @@ export class NFile {
             }
 
             // Repli IndexedDB
-            const idbRes = await NIndexedDB.instance.get(NFile.#idbStoreName, NFile.#toIdbKey(normPath));
+            const idbCtx = NFile.#getIdbContext();
+            if (!idbCtx) {
+                return NFile.#fail('IndexedDB indisponible.', 'ERR_FILE_IDB_UNAVAILABLE');
+            }
+            const idbRes = await idbCtx.idb.get(idbCtx.storeName, NFile.#toIdbKey(normPath));
             if (!idbRes?.ok || !idbRes?.data) {
                 return NFile.#fail(`Fichier introuvable : "${normPath}".`, 'ERR_FILE_NOT_FOUND');
             }
@@ -799,7 +840,7 @@ export class NFile {
                 extension: pathParts.extension,
                 directory: pathParts.directory,
                 size,
-                formattedSize: NNum.formatBytes(size),
+                formattedSize: NNumber.formatBytes(size),
                 mimeType: record.mimeType || mimeType,
                 createdAt: Number(record.createdAt) || Date.now(),
                 updatedAt: Number(record.updatedAt) || Date.now(),
@@ -820,6 +861,9 @@ export class NFile {
     /**
      * Alias de `stat(path, options)` retournant les métadonnées descriptives du fichier.
      *
+     * @async
+     * @static
+     * @method info
      * @param {string} path - Chemin du fichier.
      * @param {Object} [options={}] - Options éventuelles.
      * @returns {Promise<NFileResponse>} Objet `{ ok, data: NFileInfo, error, code }`.
@@ -841,6 +885,9 @@ export class NFile {
      * Écrit ou remplace un fichier au chemin spécifié.
      * Crée automatiquement les dossiers parents nécessaires.
      *
+     * @async
+     * @static
+     * @method write
      * @param {string} path - Chemin complet du fichier.
      * @param {string|Uint8Array|ArrayBuffer|Blob|Object} data - Contenu à écrire.
      * @param {Object} [options={}] - Options d'écriture.
@@ -866,8 +913,9 @@ export class NFile {
             return NFile.#fail('Chemin de fichier invalide ou vide.', 'ERR_FILE_INVALID_PATH');
         }
 
-        const overwrite = options?.overwrite !== false;
-        const activeDriver = NFile.#resolveDriver(options?.driver);
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const overwrite = NJson.getBoolean(opts, 'overwrite', true);
+        const activeDriver = NFile.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
 
         try {
             if (!overwrite) {
@@ -880,16 +928,17 @@ export class NFile {
             let bytes = await NFile.toUint8Array(data);
 
             // Chiffrement optionnel
-            if (options?.encrypt) {
+            if (NJson.getBoolean(opts, 'encrypt', false)) {
                 const plainText = await NFile.toBase64(bytes);
-                const cipherText = options?.secretKey
-                    ? await NCrypto.encryptSymmetric(plainText, options.secretKey)
+                const secretKey = NJson.getString(opts, 'secretKey', '');
+                const cipherText = secretKey
+                    ? await NCrypto.encryptSymmetric(plainText, secretKey)
                     : await NCrypto.encryptLocal(plainText);
                 bytes = await NFile.toUint8Array(cipherText);
             }
 
             const pathParts = NFile.splitPath(normPath);
-            const mimeType = options?.mimeType || NFile.getMimeType(normPath);
+            const mimeType = NJson.getString(opts, 'mimeType', '') || NFile.getMimeType(normPath);
             const now = Date.now();
 
             if (activeDriver === 'native') {
@@ -916,7 +965,7 @@ export class NFile {
                     extension: pathParts.extension,
                     directory: pathParts.directory,
                     size: bytes.byteLength,
-                    formattedSize: NNum.formatBytes(bytes.byteLength),
+                    formattedSize: NNumber.formatBytes(bytes.byteLength),
                     mimeType,
                     createdAt: now,
                     updatedAt: now,
@@ -943,7 +992,7 @@ export class NFile {
                     extension: pathParts.extension,
                     directory: pathParts.directory,
                     size: bytes.byteLength,
-                    formattedSize: NNum.formatBytes(bytes.byteLength),
+                    formattedSize: NNumber.formatBytes(bytes.byteLength),
                     mimeType,
                     createdAt: now,
                     updatedAt: now,
@@ -954,8 +1003,12 @@ export class NFile {
             }
 
             // Repli IndexedDB
+            const idbCtx = NFile.#getIdbContext();
+            if (!idbCtx) {
+                return NFile.#fail('IndexedDB indisponible.', 'ERR_FILE_IDB_UNAVAILABLE');
+            }
             const idbKey = NFile.#toIdbKey(normPath);
-            const existing = await NIndexedDB.instance.get(NFile.#idbStoreName, idbKey);
+            const existing = await idbCtx.idb.get(idbCtx.storeName, idbKey);
             const createdAt = existing?.ok && existing?.data?.createdAt ? existing.data.createdAt : now;
 
             const record = {
@@ -974,7 +1027,7 @@ export class NFile {
                 isDirectory: false
             };
 
-            const putRes = await NIndexedDB.instance.put(NFile.#idbStoreName, record);
+            const putRes = await idbCtx.idb.put(idbCtx.storeName, record);
             if (!putRes?.ok) {
                 return NFile.#fail(
                     putRes?.error || `Échec de la sauvegarde IndexedDB du fichier "${normPath}".`,
@@ -989,7 +1042,7 @@ export class NFile {
                 extension: pathParts.extension,
                 directory: pathParts.directory,
                 size: bytes.byteLength,
-                formattedSize: NNum.formatBytes(bytes.byteLength),
+                formattedSize: NNumber.formatBytes(bytes.byteLength),
                 mimeType,
                 createdAt,
                 updatedAt: now,
@@ -1010,6 +1063,9 @@ export class NFile {
     /**
      * Écrit une chaîne de caractères (UTF-8) dans un fichier.
      *
+     * @async
+     * @static
+     * @method writeText
      * @param {string} path - Chemin du fichier.
      * @param {string} text - Texte à écrire.
      * @param {Object} [options={}] - Options d'écriture.
@@ -1031,6 +1087,9 @@ export class NFile {
     /**
      * Sérialise et écrit une valeur JavaScript (objet, tableau, primitive) au format JSON dans un fichier.
      *
+     * @async
+     * @static
+     * @method writeJson
      * @param {string} path - Chemin du fichier JSON.
      * @param {any} value - Valeur à sérialiser en JSON.
      * @param {Object} [options={}] - Options d'écriture (`{ space: 2, encrypt, overwrite, driver }`).
@@ -1043,26 +1102,33 @@ export class NFile {
      * await NFile.writeJson('data/items.json', [{ id: 1 }, { id: 2 }]);
      */
     static async writeJson(path, value, options = {}) {
-        try {
-            const space = typeof options?.space === 'number' ? options.space : 2;
-            const jsonString = JSON.stringify(value ?? null, null, space);
-            return await NFile.write(path, jsonString, {
-                ...options,
-                mimeType: options?.mimeType || 'application/json; charset=utf-8'
-            });
-        } catch (err) {
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const space = NJson.getNumber(opts, 'space', 2);
+        const sentinel = '__NFILE_JSON_ERR__';
+        const jsonString = NJson.stringify(value ?? null, {
+            pretty: space > 0,
+            indent: space,
+            fallback: sentinel
+        });
+        if (jsonString === sentinel) {
             NLog.error(`NFile.writeJson : Échec de sérialisation JSON pour "${path}".`, {
                 code: 'ERR_FILE_JSON_STRINGIFY',
-                path,
-                error: err?.message
+                path
             });
-            return NFile.#fail(err?.message || 'Objet JSON non sérialisable.', 'ERR_FILE_JSON_STRINGIFY');
+            return NFile.#fail('Objet JSON non sérialisable.', 'ERR_FILE_JSON_STRINGIFY');
         }
+        return await NFile.write(path, jsonString, {
+            ...opts,
+            mimeType: NJson.getString(opts, 'mimeType', '') || 'application/json; charset=utf-8'
+        });
     }
 
     /**
      * Écrit des octets binaires (`Uint8Array` ou `ArrayBuffer`) dans un fichier.
      *
+     * @async
+     * @static
+     * @method writeBytes
      * @param {string} path - Chemin du fichier.
      * @param {Uint8Array|ArrayBuffer|Array<number>} bytes - Données binaires à écrire.
      * @param {Object} [options={}] - Options d'écriture.
@@ -1084,6 +1150,9 @@ export class NFile {
     /**
      * Décode une chaîne Base64 (ou Data URL) et écrit les octets résultants dans un fichier.
      *
+     * @async
+     * @static
+     * @method writeBase64
      * @param {string} path - Chemin du fichier cible.
      * @param {string} base64OrDataUrl - Données encodées en Base64 ou Data URL.
      * @param {Object} [options={}] - Options d'écriture.
@@ -1105,6 +1174,9 @@ export class NFile {
     /**
      * Ajoute des données à la fin d'un fichier existant, ou crée le fichier s'il n'existe pas encore.
      *
+     * @async
+     * @static
+     * @method append
      * @param {string} path - Chemin du fichier.
      * @param {string|Uint8Array|ArrayBuffer} data - Données à concaténer à la fin du fichier.
      * @param {Object} [options={}] - Options (`{ separator: '', driver }`).
@@ -1126,15 +1198,20 @@ export class NFile {
             return NFile.#fail('Chemin de fichier invalide ou vide.', 'ERR_FILE_INVALID_PATH');
         }
 
-        const activeDriver = NFile.#resolveDriver(options?.driver);
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const activeDriver = NFile.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
         const appendBytes = await NFile.toUint8Array(data);
-        const separatorBytes = options?.separator
-            ? await NFile.toUint8Array(String(options.separator))
+        const rawSeparator = NJson.getString(opts, 'separator', '');
+        const separatorBytes = rawSeparator
+            ? await NFile.toUint8Array(rawSeparator)
             : new Uint8Array(0);
 
         const existingRes = await NFile.read(normPath, { format: 'bytes', driver: activeDriver });
-        if (!existingRes.ok || !existingRes.data) {
-            return await NFile.write(normPath, appendBytes, { ...options, driver: activeDriver });
+        if (!existingRes.ok) {
+            if (existingRes.code !== 'ERR_FILE_NOT_FOUND') {
+                return existingRes;
+            }
+            return await NFile.write(normPath, appendBytes, { ...opts, driver: activeDriver });
         }
 
         const currentBytes = existingRes.data;
@@ -1146,12 +1223,15 @@ export class NFile {
         }
         combined.set(appendBytes, currentBytes.byteLength + separatorBytes.byteLength);
 
-        return await NFile.write(normPath, combined, { ...options, overwrite: true, driver: activeDriver });
+        return await NFile.write(normPath, combined, { ...opts, overwrite: true, driver: activeDriver });
     }
 
     /**
      * Lit un fichier et retourne son contenu dans le format demandé (`'bytes'`, `'text'`, `'json'`, `'base64'`, `'dataUrl'`, `'blob'`, `'arrayBuffer'`).
      *
+     * @async
+     * @static
+     * @method read
      * @param {string} path - Chemin du fichier à lire.
      * @param {Object} [options={}] - Options de lecture.
      * @param {'bytes'|'text'|'json'|'base64'|'dataUrl'|'blob'|'arrayBuffer'} [options.format='bytes'] - Format de sortie souhaité.
@@ -1176,8 +1256,9 @@ export class NFile {
             return NFile.#fail('Chemin de fichier invalide ou vide.', 'ERR_FILE_INVALID_PATH');
         }
 
-        const activeDriver = NFile.#resolveDriver(options?.driver);
-        const format = options?.format || 'bytes';
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const activeDriver = NFile.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
+        const format = NJson.getString(opts, 'format', 'bytes') || 'bytes';
         const mimeType = NFile.getMimeType(normPath);
 
         try {
@@ -1208,7 +1289,11 @@ export class NFile {
                 bytes = new Uint8Array(arrayBuffer);
             } else {
                 // Repli IndexedDB
-                const idbRes = await NIndexedDB.instance.get(NFile.#idbStoreName, NFile.#toIdbKey(normPath));
+                const idbCtx = NFile.#getIdbContext();
+                if (!idbCtx) {
+                    return NFile.#fail('IndexedDB indisponible.', 'ERR_FILE_IDB_UNAVAILABLE');
+                }
+                const idbRes = await idbCtx.idb.get(idbCtx.storeName, NFile.#toIdbKey(normPath));
                 if (!idbRes?.ok || !idbRes?.data) {
                     return NFile.#fail(`Fichier introuvable : "${normPath}".`, 'ERR_FILE_NOT_FOUND');
                 }
@@ -1216,10 +1301,11 @@ export class NFile {
             }
 
             // Déchiffrement optionnel
-            if (options?.decrypt) {
+            if (NJson.getBoolean(opts, 'decrypt', false)) {
                 const cipherText = await NFile.toText(bytes);
-                const decryptedB64 = options?.secretKey
-                    ? await NCrypto.decryptSymmetric(cipherText, options.secretKey)
+                const secretKey = NJson.getString(opts, 'secretKey', '');
+                const decryptedB64 = secretKey
+                    ? await NCrypto.decryptSymmetric(cipherText, secretKey)
                     : await NCrypto.decryptLocal(cipherText);
                 if (!decryptedB64) {
                     return NFile.#fail(`Échec du déchiffrement du fichier "${normPath}".`, 'ERR_FILE_DECRYPT_FAILED');
@@ -1227,7 +1313,7 @@ export class NFile {
                 bytes = NFile.fromBase64(decryptedB64);
             }
 
-            const formattedData = await NFile.#formatReadOutput(bytes, format, mimeType, options?.encoding);
+            const formattedData = await NFile.#formatReadOutput(bytes, format, mimeType, NJson.getString(opts, 'encoding', 'utf-8'));
             if (format === 'json' && formattedData === undefined) {
                 return NFile.#fail(`Contenu JSON invalide dans le fichier "${normPath}".`, 'ERR_FILE_INVALID_JSON');
             }
@@ -1255,6 +1341,9 @@ export class NFile {
     /**
      * Lit un fichier et retourne directement son contenu texte (ou `fallback` si introuvable).
      *
+     * @async
+     * @static
+     * @method readText
      * @param {string} path - Chemin du fichier.
      * @param {Object} [options={}] - Options de lecture (`{ fallback: null, decrypt, secretKey, encoding, driver }`).
      * @returns {Promise<string|null>} Contenu texte du fichier ou `fallback` (`null` par défaut).
@@ -1267,14 +1356,18 @@ export class NFile {
      * console.log(await NFile.readText('notes/absent.txt', { fallback: 'Vide' })); // 'Vide'
      */
     static async readText(path, options = {}) {
-        const fallback = options?.fallback !== undefined ? options.fallback : null;
-        const res = await NFile.read(path, { ...options, format: 'text' });
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const fallback = opts.fallback !== undefined ? opts.fallback : null;
+        const res = await NFile.read(path, { ...opts, format: 'text' });
         return res.ok ? res.data : fallback;
     }
 
     /**
      * Lit un fichier JSON, le parse et retourne directement la valeur JavaScript (ou `fallback` en cas d'erreur/absence).
      *
+     * @async
+     * @static
+     * @method readJson
      * @param {string} path - Chemin du fichier JSON.
      * @param {Object} [options={}] - Options de lecture (`{ fallback: null, decrypt, secretKey, driver }`).
      * @returns {Promise<any>} Objet/tableau JSON parsé ou `fallback` (`null` par défaut).
@@ -1289,14 +1382,18 @@ export class NFile {
      * console.log(def.dark); // false
      */
     static async readJson(path, options = {}) {
-        const fallback = options?.fallback !== undefined ? options.fallback : null;
-        const res = await NFile.read(path, { ...options, format: 'json' });
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const fallback = opts.fallback !== undefined ? opts.fallback : null;
+        const res = await NFile.read(path, { ...opts, format: 'json' });
         return res.ok ? res.data : fallback;
     }
 
     /**
      * Lit un fichier et retourne directement ses octets sous forme de `Uint8Array` (ou `null` si introuvable).
      *
+     * @async
+     * @static
+     * @method readBytes
      * @param {string} path - Chemin du fichier.
      * @param {Object} [options={}] - Options de lecture.
      * @returns {Promise<Uint8Array|null>} Octets du fichier ou `null`.
@@ -1317,6 +1414,9 @@ export class NFile {
     /**
      * Lit un fichier et retourne directement son contenu encodé en Base64 (ou `null` si introuvable).
      *
+     * @async
+     * @static
+     * @method readBase64
      * @param {string} path - Chemin du fichier.
      * @param {Object} [options={}] - Options de lecture.
      * @returns {Promise<string|null>} Chaîne Base64 ou `null`.
@@ -1336,6 +1436,9 @@ export class NFile {
     /**
      * Lit un fichier et retourne directement son contenu sous forme de Data URL (`data:<mime>;base64,...`).
      *
+     * @async
+     * @static
+     * @method readDataUrl
      * @param {string} path - Chemin du fichier.
      * @param {Object} [options={}] - Options de lecture.
      * @returns {Promise<string|null>} Chaîne Data URL ou `null`.
@@ -1356,6 +1459,9 @@ export class NFile {
     /**
      * Lit un fichier et retourne directement une instance `Blob` (ou `null` si introuvable).
      *
+     * @async
+     * @static
+     * @method readBlob
      * @param {string} path - Chemin du fichier.
      * @param {Object} [options={}] - Options de lecture.
      * @returns {Promise<Blob|null>} Instance `Blob` ou `null`.
@@ -1376,6 +1482,9 @@ export class NFile {
     /**
      * Supprime un fichier du stockage.
      *
+     * @async
+     * @static
+     * @method delete
      * @param {string} path - Chemin du fichier à supprimer.
      * @param {Object} [options={}] - Options (`{ driver }`).
      * @returns {Promise<NFileResponse>} Résultat `{ ok, data: { path, deleted }, error, code }`.
@@ -1395,7 +1504,8 @@ export class NFile {
             return NFile.#fail('Chemin de fichier invalide ou vide.', 'ERR_FILE_INVALID_PATH');
         }
 
-        const activeDriver = NFile.#resolveDriver(options?.driver);
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const activeDriver = NFile.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
 
         try {
             if (activeDriver === 'native') {
@@ -1415,7 +1525,11 @@ export class NFile {
             }
 
             // Repli IndexedDB
-            const delRes = await NIndexedDB.instance.delete(NFile.#idbStoreName, NFile.#toIdbKey(normPath));
+            const idbCtx = NFile.#getIdbContext();
+            if (!idbCtx) {
+                return NFile.#fail('IndexedDB indisponible.', 'ERR_FILE_IDB_UNAVAILABLE');
+            }
+            const delRes = await idbCtx.idb.delete(idbCtx.storeName, NFile.#toIdbKey(normPath));
             if (!delRes?.ok) {
                 return NFile.#fail(
                     delRes?.error || `Échec de suppression IndexedDB de "${normPath}".`,
@@ -1436,6 +1550,9 @@ export class NFile {
     /**
      * Alias de `delete(path, options)` pour supprimer un fichier.
      *
+     * @async
+     * @static
+     * @method remove
      * @param {string} path - Chemin du fichier à supprimer.
      * @param {Object} [options={}] - Options éventuelles.
      * @returns {Promise<NFileResponse>} Résultat `{ ok, data: { path, deleted }, error, code }`.
@@ -1455,6 +1572,9 @@ export class NFile {
     /**
      * Copie un fichier d'un chemin source vers un chemin de destination.
      *
+     * @async
+     * @static
+     * @method copy
      * @param {string} sourcePath - Chemin du fichier source.
      * @param {string} destinationPath - Chemin du fichier de destination.
      * @param {Object} [options={}] - Options (`{ overwrite: true, driver }`).
@@ -1477,8 +1597,9 @@ export class NFile {
             return NFile.#fail('Chemin source ou destination invalide.', 'ERR_FILE_INVALID_PATH');
         }
 
-        const overwrite = options?.overwrite !== false;
-        const activeDriver = NFile.#resolveDriver(options?.driver);
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const overwrite = NJson.getBoolean(opts, 'overwrite', true);
+        const activeDriver = NFile.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
 
         if (normSrc === normDest) {
             return await NFile.stat(normSrc, { driver: activeDriver });
@@ -1509,7 +1630,7 @@ export class NFile {
         }
 
         return await NFile.write(normDest, readRes.data, {
-            ...options,
+            ...opts,
             overwrite,
             driver: activeDriver
         });
@@ -1518,6 +1639,9 @@ export class NFile {
     /**
      * Déplace un fichier d'un chemin source vers un chemin de destination.
      *
+     * @async
+     * @static
+     * @method move
      * @param {string} sourcePath - Chemin actuel du fichier.
      * @param {string} destinationPath - Nouveau chemin complet du fichier.
      * @param {Object} [options={}] - Options (`{ overwrite: true, driver }`).
@@ -1539,13 +1663,14 @@ export class NFile {
             return NFile.#fail('Chemin source ou destination invalide.', 'ERR_FILE_INVALID_PATH');
         }
 
-        const activeDriver = NFile.#resolveDriver(options?.driver);
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const activeDriver = NFile.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
         if (normSrc === normDest) {
             return await NFile.stat(normSrc, { driver: activeDriver });
         }
 
         if (activeDriver === 'native') {
-            const overwrite = options?.overwrite !== false;
+            const overwrite = NJson.getBoolean(opts, 'overwrite', true);
             const nativeRes = await NFile.#invokeNativeFile('move', {
                 sourcePath: normSrc,
                 destinationPath: normDest,
@@ -1560,7 +1685,7 @@ export class NFile {
             );
         }
 
-        const copyRes = await NFile.copy(normSrc, normDest, { ...options, driver: activeDriver });
+        const copyRes = await NFile.copy(normSrc, normDest, { ...opts, driver: activeDriver });
         if (!copyRes.ok) {
             return copyRes;
         }
@@ -1572,6 +1697,9 @@ export class NFile {
     /**
      * Renomme un fichier au sein de son même répertoire parent.
      *
+     * @async
+     * @static
+     * @method rename
      * @param {string} path - Chemin actuel du fichier.
      * @param {string} newFileName - Nouveau nom du fichier (ex: `'nouveau_nom.txt'`).
      * @param {Object} [options={}] - Options (`{ overwrite: true, driver }`).
@@ -1601,6 +1729,9 @@ export class NFile {
     /**
      * Calcule l'empreinte cryptographique SHA-256 hexadécimale du contenu d'un fichier.
      *
+     * @async
+     * @static
+     * @method checksum
      * @param {string} path - Chemin du fichier.
      * @param {Object} [options={}] - Options (`{ driver }`).
      * @returns {Promise<string|null>} Empreinte SHA-256 en hexadécimal (64 caractères) ou `null` si introuvable.
@@ -1627,9 +1758,18 @@ export class NFile {
 
     /**
      * Résout le moteur de stockage à utiliser selon l'option passée ou la détection automatique.
+     *
+     * @static
      * @private
+     * @method #resolveDriver
      * @param {'auto'|'native'|'fs'|'idb'} [requestedDriver='auto'] - Moteur demandé.
      * @returns {'native'|'fs'|'idb'} Moteur effectif.
+     *
+     * @example <caption>Exemple 1 : Résolution automatique</caption>
+     * const driver = NFile.#resolveDriver('auto');
+     *
+     * @example <caption>Exemple 2 : Forcer IndexedDB</caption>
+     * const driver = NFile.#resolveDriver('idb'); // 'idb'
      */
     static #resolveDriver(requestedDriver = 'auto') {
         if (requestedDriver === 'native' && NFile.isNativeAvailable) {
@@ -1646,20 +1786,67 @@ export class NFile {
 
     /**
      * Construit la clé IndexedDB interne pour un chemin de fichier normalisé.
+     *
+     * @static
      * @private
+     * @method #toIdbKey
      * @param {string} normPath - Chemin normalisé.
      * @returns {string} Clé unique pour le store `ntable`.
+     *
+     * @example <caption>Exemple 1 : Générer une clé IndexedDB</caption>
+     * const key = NFile.#toIdbKey('docs/readme.txt'); // '__nfile__:docs/readme.txt'
+     *
+     * @example <caption>Exemple 2 : Clé à la racine</caption>
+     * const key = NFile.#toIdbKey('app.json'); // '__nfile__:app.json'
      */
     static #toIdbKey(normPath) {
         return `${NFile.#idbKeyPrefix}${normPath}`;
     }
 
     /**
-     * Invoque le pont natif OS pour une opération de fichier.
+     * Retourne le contexte IndexedDB disponible (`idb` et `storeName`) ou `null`.
+     *
+     * @static
      * @private
+     * @method #getIdbContext
+     * @returns {{ idb: NIndexedDB, storeName: string }|null} Contexte IndexedDB actif ou `null`.
+     *
+     * @example <caption>Exemple 1 : Obtenir le contexte IndexedDB</caption>
+     * const ctx = NFile.#getIdbContext();
+     *
+     * @example <caption>Exemple 2 : Vérifier la disponibilité avant lecture</caption>
+     * if (NFile.#getIdbContext()) { console.log('IndexedDB prêt'); }
+     */
+    static #getIdbContext() {
+        if (!NIDB.isAvailable) {
+            return null;
+        }
+        return {
+            storeName: NFile.#idbStoreName,
+            idb: {
+                get: (_store, key) => NIDB.get(key),
+                put: (_store, record) => NIDB.put(record.id, record),
+                delete: (_store, key) => NIDB.delete(key)
+            }
+        };
+    }
+
+    /**
+     * Invoque le pont natif OS pour une opération de fichier.
+     *
+     * @async
+     * @static
+     * @private
+     * @method #invokeNativeFile
      * @param {string} action - Action sur le fichier (`read`, `write`, `delete`, `stat`, `exists`, `copy`, `move`).
-     * @param {Object} params - Paramètres de l'action.
-     * @returns {Promise<any>}
+     * @param {Object} [params={}] - Paramètres de l'action.
+     * @returns {Promise<any>} Réponse du pont natif.
+     *
+     * @example <caption>Exemple 1 : Vérifier l'existence d'un fichier natif</caption>
+     * const res = await NFile.#invokeNativeFile('exists', { path: 'docs/a.txt' });
+     *
+     * @example <caption>Exemple 2 : Lire les métadonnées natives</caption>
+     * const res = await NFile.#invokeNativeFile('stat', { path: 'docs/a.txt' });
      */
     static async #invokeNativeFile(action, params = {}) {
         return await NSys.invokeNative({
@@ -1671,10 +1858,20 @@ export class NFile {
     /**
      * Obtient un `FileSystemFileHandle` via l'API File System Access / OPFS (`navigator.storage.getDirectory`).
      * Parcourt et crée les répertoires parents si `create === true`.
+     *
+     * @async
+     * @static
      * @private
+     * @method #getFsFileHandle
      * @param {string} normPath - Chemin normalisé du fichier.
      * @param {boolean} [create=false] - Créer les dossiers parents et le fichier s'ils n'existent pas.
      * @returns {Promise<any|null>} Instance `FileSystemFileHandle` ou `null`.
+     *
+     * @example <caption>Exemple 1 : Ouvrir un fichier existant</caption>
+     * const handle = await NFile.#getFsFileHandle('docs/test.txt', false);
+     *
+     * @example <caption>Exemple 2 : Créer le fichier et ses dossiers parents</caption>
+     * const handle = await NFile.#getFsFileHandle('logs/2026/app.log', true);
      */
     static async #getFsFileHandle(normPath, create = false) {
         try {
@@ -1701,10 +1898,20 @@ export class NFile {
 
     /**
      * Écrit un `Uint8Array` dans un `FileSystemFileHandle` via `createWritable()` (ou `createSyncAccessHandle()` en Worker).
+     *
+     * @async
+     * @static
      * @private
+     * @method #writeFsFileHandle
      * @param {any} fileHandle - Handle du fichier OPFS.
      * @param {Uint8Array} bytes - Octets à écrire.
      * @returns {Promise<boolean>} `true` si l'écriture a réussi.
+     *
+     * @example <caption>Exemple 1 : Écrire des octets dans un handle OPFS</caption>
+     * const ok = await NFile.#writeFsFileHandle(handle, new Uint8Array([1, 2, 3]));
+     *
+     * @example <caption>Exemple 2 : Écrire du texte encodé</caption>
+     * const ok = await NFile.#writeFsFileHandle(handle, await NFile.toUint8Array('Bonjour'));
      */
     static async #writeFsFileHandle(fileHandle, bytes) {
         try {
@@ -1737,9 +1944,19 @@ export class NFile {
 
     /**
      * Supprime une entrée de fichier via l'API File System Access / OPFS.
+     *
+     * @async
+     * @static
      * @private
+     * @method #removeFsFileEntry
      * @param {string} normPath - Chemin normalisé du fichier.
      * @returns {Promise<boolean>} `true` si supprimé ou déjà absent.
+     *
+     * @example <caption>Exemple 1 : Supprimer un fichier OPFS</caption>
+     * const removed = await NFile.#removeFsFileEntry('temp/cache.txt');
+     *
+     * @example <caption>Exemple 2 : Suppression d'un chemin imbriqué</caption>
+     * const removed = await NFile.#removeFsFileEntry('logs/2026/old.log');
      */
     static async #removeFsFileEntry(normPath) {
         try {
@@ -1760,19 +1977,29 @@ export class NFile {
             const fileName = parts[parts.length - 1];
             await currentDir.removeEntry(fileName);
             return true;
-        } catch {
-            return true;
+        } catch (err) {
+            return err?.name === 'NotFoundError';
         }
     }
 
     /**
      * Formate les octets lus selon le format demandé par l'appelant.
+     *
+     * @async
+     * @static
      * @private
+     * @method #formatReadOutput
      * @param {Uint8Array} bytes - Octets bruts.
      * @param {string} format - Format cible (`'bytes'`, `'text'`, `'json'`, `'base64'`, `'dataUrl'`, `'blob'`, `'arrayBuffer'`).
      * @param {string} mimeType - Type MIME du fichier.
      * @param {string} [encoding='utf-8'] - Encodage texte.
      * @returns {Promise<any>} Données converties.
+     *
+     * @example <caption>Exemple 1 : Formater en texte</caption>
+     * const txt = await NFile.#formatReadOutput(bytes, 'text', 'text/plain');
+     *
+     * @example <caption>Exemple 2 : Formater en JSON</caption>
+     * const obj = await NFile.#formatReadOutput(bytes, 'json', 'application/json');
      */
     static async #formatReadOutput(bytes, format, mimeType, encoding = 'utf-8') {
         switch (format) {
@@ -1780,11 +2007,9 @@ export class NFile {
                 return await NFile.toText(bytes, encoding);
             case 'json': {
                 const text = await NFile.toText(bytes, encoding);
-                try {
-                    return JSON.parse(text);
-                } catch {
-                    return undefined;
-                }
+                const invalidSentinel = Symbol('INVALID_JSON');
+                const parsed = NJson.parse(text, invalidSentinel);
+                return parsed === invalidSentinel ? undefined : parsed;
             }
             case 'base64':
                 return await NFile.toBase64(bytes);
@@ -1802,9 +2027,18 @@ export class NFile {
 
     /**
      * Construit une réponse standardisée de succès.
+     *
+     * @static
      * @private
+     * @method #ok
      * @param {any} data - Données de retour.
-     * @returns {NFileResponse}
+     * @returns {NFileResponse} Réponse normalisée de succès.
+     *
+     * @example <caption>Exemple 1 : Retourner des métadonnées</caption>
+     * const res = NFile.#ok({ path: 'a.txt', size: 10 });
+     *
+     * @example <caption>Exemple 2 : Retourner un statut de suppression</caption>
+     * const res = NFile.#ok({ path: 'a.txt', deleted: true });
      */
     static #ok(data) {
         return {
@@ -1817,10 +2051,19 @@ export class NFile {
 
     /**
      * Construit une réponse standardisée d'échec.
+     *
+     * @static
      * @private
+     * @method #fail
      * @param {string} error - Message d'erreur.
-     * @param {string} code - Code d'erreur.
-     * @returns {NFileResponse}
+     * @param {string} [code='ERR_FILE_OPERATION'] - Code d'erreur.
+     * @returns {NFileResponse} Réponse normalisée d'échec.
+     *
+     * @example <caption>Exemple 1 : Retourner une erreur de fichier introuvable</caption>
+     * const res = NFile.#fail('Fichier introuvable.', 'ERR_FILE_NOT_FOUND');
+     *
+     * @example <caption>Exemple 2 : Retourner une erreur de chemin invalide</caption>
+     * const res = NFile.#fail('Chemin invalide.', 'ERR_FILE_INVALID_PATH');
      */
     static #fail(error, code = 'ERR_FILE_OPERATION') {
         return {

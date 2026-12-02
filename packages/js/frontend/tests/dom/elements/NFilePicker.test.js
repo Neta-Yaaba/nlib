@@ -22,6 +22,11 @@ describe('NFilePicker (dom/elements/NFilePicker.js)', () => {
         fb.setDisabled(true);
         assert.equal(fb.isDisabled(), true);
 
+        assert.equal(fb.setText('ignored'), fb);
+        assert.equal(fb.element.textContent, '');
+        fb.clear();
+        assert.deepEqual(fb.getFiles(), []);
+
         fb.destroy();
     });
 });

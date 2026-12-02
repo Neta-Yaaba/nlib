@@ -1,6 +1,6 @@
 # @nlib/js-frontend
 
-Moteur d'interface **100 % JavaScript** de NLib, basé sur `@nlib/js-backend` (`NObject`, `NEvent`, `NUtil`, `NLanguage`).
+Moteur d'interface **100 % JavaScript** de NLib, basé sur `@nlib/js-backend` (`NObject`, `NEvent`, `NUtil`, `NLang`).
 
 ## Structure
 
@@ -18,10 +18,50 @@ frontend/
 │   │   └── NInput.js
 │   └── components/
 │       ├── frames/
-│       │   └── NFrame.js
+│       │   ├── NFrame.js
+│       │   ├── NDialog.js
+│       │   ├── NAlert.js
+│       │   ├── NSignatureDialog.js
+│       │   ├── NDateTimePicker.js
+│       │   └── NImageEditorDialog.js
+│       ├── inputs/
+│       │   ├── NInput.js
+│       │   ├── NInputText.js
+│       │   ├── NInputNumber.js
+│       │   ├── NInputSelect.js
+│       │   ├── NInputUnit.js
+│       │   ├── NInputSearch.js
+│       │   ├── NInputPassword.js
+│       │   ├── NInputChecks.js
+│       │   ├── NInputFiles.js
+│       │   ├── NInputAmount.js
+│       │   ├── NInputDateTime.js
+│       │   ├── NInputRadio.js
+│       │   ├── NInputSelectDateTime.js
+│       │   ├── NInputImage.js
+│       │   ├── NInputTextArea.js
+│       │   ├── NInputVideo.js
+│       │   ├── NInputSignature.js
+│       │   ├── NInputPhone.js
+│       │   ├── NInputTextFormated.js
+│       │   └── NInputColor.js
+│       ├── items/
+│       │   ├── NItem.js
+│       │   ├── NOption.js
+│       │   ├── NCheckOption.js
+│       │   ├── NRadioOption.js
+│       │   └── NFileOption.js
 │       └── panels/
 │           ├── NToast.js
-│           └── NProgress.js
+│           ├── NPopup.js
+│           ├── NRequestPanel.js
+│           ├── NDetail.js
+│           ├── NProgress.js
+│           ├── NColorPanel.js
+│           ├── NSignaturePad.js
+│           ├── NDateTimePanel.js
+│           ├── NImageEditor.js
+│           └── NDataList.js
 ├── styles/
 ├── tests/
 ├── index.js
@@ -41,7 +81,7 @@ Toutes les classes CSS générées par les composants NLib suivent une conventio
 
 ### Classes par composant
 
-- **`NTag`** : classe de base générique sans classe CSS imposée par défaut.
+- **`NTag`** : classe de base générique sans classe CSS imposée par défaut (ajoute `n-lang` uniquement lorsqu'une clé `NLang` est associée via `setTextId()` ou `setAttrTextId()`).
 - **`NImage`** : `n-image`
 - **`NMedia`** : classe de base commune à `NVideo` et `NAudio` (`tagName: 'audio' | 'video'`, sans classe CSS propre).
 - **`NVideo`** : `n-video`
@@ -54,17 +94,55 @@ Toutes les classes CSS générées par les composants NLib suivent une conventio
   - Racine : `n-input`
   - États : `n-input--disabled`, `n-input--readonly`, `n-input--invalid`
 - **`NWindow`** :
-  - Racine : `n-window`
-  - Enfants internes : `n-window__pull` (`n-window__pull--ready`, `n-window__pull--refreshing`)
+  - Racine (`document.body`) : `n-window`
+  - Enfants internes : `n-window__container`, `n-window__pull` (`n-window__pull--ready`, `n-window__pull--refreshing`)
+- **`NItem`** : `n-item` (`n-item--selected`, `n-item--loading`, `n-item--disabled`) — élément de liste de base gérant identifiant métier (`itemId`, `primaryKey`), données (`setData`, `updateData`, `requestData`, `displayData`), correspondance (`matchesData`), traduction (`applyLanguage`) et synchronisation différée (`notifyChange`).
+- **`NOption`** : `n-option` (`n-option__media`, `n-option__image`, `n-option__content`, `n-option__title`, `n-option__text`)
+- **`NCheckOption`** : `n-checkoption` (`n-checkoption__control`, `n-checkoption__checkbox`)
+- **`NRadioOption`** : `n-radiooption` (`n-radiooption__control`, `n-radiooption__radio`)
+- **`NFileOption`** : `n-fileoption` (`n-fileoption__actions`, `n-fileoption__menu-button`, `n-fileoption__popup`, `n-fileoption__popup-button`, `n-fileoption__popup-button--danger`)
 - **`NFrame`** :
   - Racine : `n-frame`
   - États / enfants : `n-frame--overlay`, `n-frame__alert`, `n-frame__alert-icon`, `n-frame__alert-text`
+- **`NDialog`** :
+  - Racine : `n-dialog` (`n-dialog--size-max`, `n-dialog--modal`)
+  - Enfants internes : `n-dialog__panel`, `n-dialog__header`, `n-dialog__header-back`, `n-dialog__header-title`, `n-dialog__body`, `n-dialog__footer`, `n-dialog__footer-back`, `n-dialog__footer-title`
+- **`NAlert`** :
+  - Racine : `n-alert` (`n-alert--info`, `n-alert--warning`, `n-alert--error`, `n-alert--success`)
+  - Enfants internes : `n-alert__message`, `n-alert__actions`, `n-alert__btn`, `n-alert__btn--yes`, `n-alert__btn--no`
+- **`NSignatureDialog`** : `n-signaturedialog` (embarque `NSignaturePad` dans `NDialog`)
+- **`NDateTimePicker`** : `n-datetimepicker` (`n-datetimepicker__container`, `n-datetimepicker__panel`, `n-datetimepicker__actions`, `n-datetimepicker__btn--define`, `n-datetimepicker__btn--cancel`)
+- **`NImageEditorDialog`** : `n-imageeditordialog` (embarque `NImageEditor` dans `NDialog`)
 - **`NToast`** :
   - Racine : `n-toast`
   - Variantes / positions : `n-toast--info`, `n-toast--success`, `n-toast--warning`, `n-toast--error`, `n-toast--top`, `n-toast--bottom`
+- **`NPopup`** :
+  - Racine : `n-popup`
+  - État : `n-popup--visible`
+- **`NRequestPanel`** :
+  - Racine : `n-requestpanel` (`n-requestpanel--loading`)
+  - Enfants internes : `n-requestpanel__item`
+- **`NDetail`** :
+  - Racine : `n-detail` (`n-detail--line`, `n-detail--line-double`, `n-detail--line-equal`, `n-detail--auto`)
+  - Enfants internes : `n-detail__title`, `n-detail__value`
 - **`NProgress`** :
   - Racine : `n-progress` (`n-progress--fixed`)
   - Enfants internes : `n-progress__box`, `n-progress__text`, `n-progress__track`, `n-progress__bar` (`n-progress__bar--indeterminate`)
+- **`NColorPanel`** :
+  - Racine : `n-colorpanel`
+  - Enfants internes : `n-colorpanel__root`, `n-colorpanel__presets`, `n-colorpanel__preset`, `n-colorpanel__picker-row`, `n-colorpanel__satval-area`, `n-colorpanel__satval-layer`, `n-colorpanel__hue-slider`, `n-colorpanel__pointer`, `n-colorpanel__bottom-row`, `n-colorpanel__preview`, `n-colorpanel__hex-wrapper`, `n-colorpanel__hex-input`
+- **`NSignaturePad`** :
+  - Racine : `n-signaturepad`
+  - Enfants internes : `n-signaturepad__tabs`, `n-signaturepad__tab`, `n-signaturepad__body`, `n-signaturepad__view`, `n-signaturepad__canvas`, `n-signaturepad__type-input`, `n-signaturepad__upload-preview`, `n-signaturepad__footer`, `n-signaturepad__colors`, `n-signaturepad__font-dropdown`, `n-signaturepad__btn-confirm`
+- **`NDateTimePanel`** :
+  - Racine : `n-datetimepanel` (`n-datetimepanel--date`, `n-datetimepanel--time`, `n-datetimepanel--datetime`)
+  - Enfants internes : `n-datetimepanel__date`, `n-datetimepanel__date-header`, `n-datetimepanel__date-grid`, `n-datetimepanel__time`, `n-datetimepanel__time-header`, `n-datetimepanel__time-grid`, `n-datetimepanel__cell`
+- **`NImageEditor`** :
+  - Racine : `n-imageeditor`
+  - Enfants internes : `n-imageeditor__card`, `n-imageeditor__viewport`, `n-imageeditor__canvas`, `n-imageeditor__crop-box`, `n-imageeditor__grid`, `n-imageeditor__controls`, `n-imageeditor__slider-zoom`, `n-imageeditor__footer`, `n-imageeditor__btn-confirm`
+- **`NDataList`** :
+  - Racine : `n-datalist`
+  - Enfants internes : `n-datalist__panel`
 
 ## Importation
 
@@ -77,6 +155,7 @@ import {
     NAudio,
     NButton,
     NInput,
+    NItem,
     NFrame,
     NToast,
     NProgress,
@@ -89,7 +168,7 @@ import {
 - `dom/` crée et gère les éléments DOM (`NTag` et ses sous-classes) ; les classes CSS normalisées permettent aux utilisateurs de styler chaque composant de manière prévisible.
 - Les styles structurels (`styles/base/`) utilisent des sélecteurs simples (`.n-*`) dans `@layer nlib.base`, et l'arborescence de `styles/base/` reflète exactement celle de `dom/`.
 - Les variantes de style (`styles/default/`, `styles/glass/`, `styles/solid/`, etc.) redéfinissent les variables `--n-*` de `styles/core/variables.css` et ciblent les composants avec `:where([data-n-style="..."] .n-*, .n-*[data-n-style="..."])` dans `@layer nlib.style` pour conserver une spécificité minimale et uniforme.
-- Dépend de `@nlib/js-backend` (`NObject`, `NEvent`, `NUtil`, `NLanguage`). Le backend n'importe jamais le frontend.
+- Dépend de `@nlib/js-backend` (`NObject`, `NEvent`, `NUtil`, `NLang`). Le backend n'importe jamais le frontend.
 
 ## Licence
 

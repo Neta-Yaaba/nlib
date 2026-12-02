@@ -1,0 +1,48 @@
+/**
+ * @file NDetail.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NDetail` (`.n-detail`).
+ */
+
+.n-detail {
+    display: flex;
+    gap: var(--n-space-2);
+    align-items: baseline;
+    font-size: var(--n-text-sm);
+    line-height: var(--n-leading-normal);
+}
+
+.n-detail__title {
+    color: var(--n-text-muted);
+    font-weight: var(--n-weight-medium);
+}
+
+.n-detail__value {
+    color: var(--n-text);
+}
+
+.n-detail--line {
+    flex-direction: row;
+    justify-content: space-between;
+}
+
+.n-detail--line-double {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--n-space-1);
+}
+
+.n-detail--line-equal {
+    flex-direction: row;
+    align-items: flex-start;
+}
+
+.n-detail--line-equal .n-detail__title,
+.n-detail--line-equal .n-detail__value {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.n-detail--auto {
+    flex-wrap: wrap;
+}

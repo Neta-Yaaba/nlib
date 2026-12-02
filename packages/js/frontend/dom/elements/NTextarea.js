@@ -1,9 +1,18 @@
+/**
+ * @file NTextarea.js
+ * @module @nlib/js-frontend/dom/elements/NTextarea
+ * @description Composant zone de texte multiligne de NLib basé sur `<textarea>`.
+ * @see NTag
+ */
+
 import { NTag } from './NTag.js';
 
 /**
  * @class NTextarea
  * @extends NTag
- * @description Élément natif `<textarea>` (`.n-textarea`) héritant de `NTag`.
+ * @classdesc Zone de saisie multiligne HTML5 avec gestion des dimensions et validation.
+ *
+ * @see NTag
  *
  * @example <caption>Exemple 1 : Créer une zone de texte</caption>
  * const bio = new NTextarea({ name: 'bio', placeholder: 'Votre biographie...', rows: 4 });
@@ -13,6 +22,10 @@ import { NTag } from './NTag.js';
  * notes.setValue('Mis à jour');
  */
 export class NTextarea extends NTag {
+
+    // =========================================================================
+    // Constructeur
+    // =========================================================================
 
     /**
      * Crée une nouvelle instance `NTextarea`.
@@ -60,95 +73,153 @@ export class NTextarea extends NTag {
         if (opts.required !== undefined) this.setRequired(Boolean(opts.required));
     }
 
+    // =========================================================================
+    // Getters & Setters
+    // =========================================================================
+
     /**
-     * Nom du champ (`name`).
-     * @type {string}
+     * Retourne le nom du champ (`name`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le nom</caption>
      * console.log(ta.name);
      *
-     * @example <caption>Exemple 2 : Modifier le nom</caption>
-     * ta.name = 'description';
+     * @example <caption>Exemple 2 : Champ sans nom</caption>
+     * console.log(new NTextarea().name); // ''
      */
     get name() {
         return this.element?.name ?? '';
     }
 
+    /**
+     * Définit le nom du champ (`name`).
+     * @param {string|null} value - Nom du champ.
+     *
+     * @example <caption>Exemple 1 : Modifier le nom</caption>
+     * ta.name = 'description';
+     *
+     * @example <caption>Exemple 2 : Supprimer le nom</caption>
+     * ta.name = null;
+     */
     set name(value) {
         this.setName(value);
     }
 
     /**
-     * Valeur textuelle courante (`value`).
-     * @type {string}
+     * Retourne la valeur textuelle courante (`value`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire la valeur</caption>
      * console.log(ta.value);
      *
-     * @example <caption>Exemple 2 : Modifier la valeur</caption>
-     * ta.value = 'Bonjour';
+     * @example <caption>Exemple 2 : Zone vide</caption>
+     * console.log(new NTextarea().value); // ''
      */
     get value() {
         return this.getValue();
     }
 
+    /**
+     * Définit la valeur textuelle courante (`value`).
+     * @param {*} val - Texte à assigner.
+     *
+     * @example <caption>Exemple 1 : Modifier la valeur</caption>
+     * ta.value = 'Bonjour';
+     *
+     * @example <caption>Exemple 2 : Vider le contenu</caption>
+     * ta.value = '';
+     */
     set value(val) {
         this.setValue(val);
     }
 
     /**
-     * Texte indicatif (`placeholder`).
-     * @type {string}
+     * Retourne le texte indicatif (`placeholder`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le placeholder</caption>
      * console.log(ta.placeholder);
      *
-     * @example <caption>Exemple 2 : Modifier le placeholder</caption>
-     * ta.placeholder = 'Saisissez un texte...';
+     * @example <caption>Exemple 2 : Sans placeholder</caption>
+     * console.log(new NTextarea().placeholder); // ''
      */
     get placeholder() {
         return this.element?.placeholder ?? '';
     }
 
+    /**
+     * Définit le texte indicatif (`placeholder`).
+     * @param {string|null} value - Texte indicatif.
+     *
+     * @example <caption>Exemple 1 : Modifier le placeholder</caption>
+     * ta.placeholder = 'Saisissez un texte...';
+     *
+     * @example <caption>Exemple 2 : Supprimer le placeholder</caption>
+     * ta.placeholder = null;
+     */
     set placeholder(value) {
         this.setPlaceholder(value);
     }
 
     /**
-     * Nombre de lignes (`rows`).
-     * @type {number}
+     * Retourne le nombre de lignes (`rows`).
+     * @returns {number}
      *
      * @example <caption>Exemple 1 : Lire rows</caption>
      * console.log(ta.rows);
      *
-     * @example <caption>Exemple 2 : Modifier rows</caption>
-     * ta.rows = 8;
+     * @example <caption>Exemple 2 : Valeur par défaut</caption>
+     * console.log(new NTextarea().rows); // 2
      */
     get rows() {
         return this.element?.rows ?? 2;
     }
 
+    /**
+     * Définit le nombre de lignes (`rows`).
+     * @param {number|null} value - Nombre de lignes.
+     *
+     * @example <caption>Exemple 1 : Modifier rows</caption>
+     * ta.rows = 8;
+     *
+     * @example <caption>Exemple 2 : Réinitialiser rows</caption>
+     * ta.rows = null;
+     */
     set rows(value) {
         this.setRows(value);
     }
 
     /**
-     * Nombre de colonnes (`cols`).
-     * @type {number}
+     * Retourne le nombre de colonnes (`cols`).
+     * @returns {number}
      *
      * @example <caption>Exemple 1 : Lire cols</caption>
      * console.log(ta.cols);
      *
-     * @example <caption>Exemple 2 : Modifier cols</caption>
-     * ta.cols = 40;
+     * @example <caption>Exemple 2 : Valeur par défaut</caption>
+     * console.log(new NTextarea().cols); // 20
      */
     get cols() {
         return this.element?.cols ?? 20;
     }
 
+    /**
+     * Définit le nombre de colonnes (`cols`).
+     * @param {number|null} value - Nombre de colonnes.
+     *
+     * @example <caption>Exemple 1 : Modifier cols</caption>
+     * ta.cols = 40;
+     *
+     * @example <caption>Exemple 2 : Réinitialiser cols</caption>
+     * ta.cols = null;
+     */
     set cols(value) {
         this.setCols(value);
     }
+
+    // =========================================================================
+    // Méthodes publiques — Configuration et valeur
+    // =========================================================================
 
     /**
      * Définit ou retire l'attribut `name`.
@@ -202,6 +273,22 @@ export class NTextarea extends NTag {
      */
     getValue() {
         return this.element ? this.element.value : '';
+    }
+
+    /**
+     * Redirige `setText()` vers `setValue()` pour la balise `<textarea>`.
+     *
+     * @param {*} text - Texte à assigner.
+     * @returns {this} L'instance courante.
+     *
+     * @example <caption>Exemple 1 : Définir le texte via setText()</caption>
+     * ta.setText('Bonjour');
+     *
+     * @example <caption>Exemple 2 : Vider via setText()</caption>
+     * ta.setText('');
+     */
+    setText(text) {
+        return this.setValue(text);
     }
 
     /**
@@ -340,6 +427,10 @@ export class NTextarea extends NTag {
         }
         return this.setAttr('autocomplete', String(value));
     }
+
+    // =========================================================================
+    // Méthodes publiques — État et validation
+    // =========================================================================
 
     /**
      * Active ou désactive la zone de texte.

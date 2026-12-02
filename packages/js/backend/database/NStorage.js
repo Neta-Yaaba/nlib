@@ -1,30 +1,23 @@
 /**
  * @file NStorage.js
- * @package @nlib/js-backend
- * @description Gestionnaire de stockage clé-valeur pour NLib s'appuyant sur `localStorage` et `sessionStorage` :
- * - Sélection automatique ou explicite du pilote (`localStorage` / `sessionStorage`) avec repli automatique.
- * - Isolation multi-espaces par préfixe technique (`prefix`) et contexte applicatif (`context`, `withContext()`).
- * - Gestion de la durée de vie des entrées via TTL en secondes avec purge automatique à la lecture.
- * - Sérialisation JSON avec gestion de `BigInt` et accesseurs typés (`get()`, `getString()`, `getNumber()`, `getBoolean()`, `getJson()`, `getArray()`).
+ * @module @nlib/js-backend/database/NStorage
+ * @description Gestionnaire de stockage clé-valeur pour `localStorage`, `sessionStorage` et repli mémoire.
+ * @see NJson
+ * @see NLog
  */
 
-import { NObject } from '../core/NObject.js';
+import { NConfig } from '../config/NConfig.js';
+import NJson from '../utils/NJson.js';
+import NStr from '../utils/NStr.js';
 import { NLog } from '../log/NLog.js';
 
 /**
- * Options de contexte et de durée de vie pour les opérations NStorage.
- * @typedef {Object} NStorageOptions
- * @property {number} [ttl=0] - Durée de validité en secondes (0 = infini).
- * @property {string} [context=''] - Contexte applicatif ciblé pour l'opération (ex: 'app', 'admin', 'site').
- */
-
-/**
  * @class NStorage
- * @description Gestionnaire de stockage clé/valeur basé sur `localStorage` / `sessionStorage` avec support des contextes et du TTL.
+ * @classdesc Gestionnaire statique de stockage clé/valeur basé sur `localStorage`, `sessionStorage` ou un stockage mémoire de repli avec support des contextes et du TTL.
  *
  * @example <caption>Exemple 1 : Utilisation standard avec typage automatique et objets</caption>
-  * NStorage.set('user', { id: 1, name: 'Alice', role: 'admin' });
- * const user = storage.get('user');
+ * NStorage.set('user', { id: 1, name: 'Alice', role: 'admin' });
+ * const user = NStorage.get('user');
  * console.log(user?.name); // 'Alice'
  *
  * @example <caption>Exemple 2 : Cloisonnement par contexte applicatif (app, admin, site) sur un même domaine</caption>
@@ -36,9 +29,9 @@ import { NLog } from '../log/NLog.js';
  * console.log(siteStorage.getString('theme'));  // 'light'
  *
  * @example <caption>Exemple 3 : Dérivation fluide avec withContext et TTL</caption>
- * NStorage.configure({ prefix: 'my_pos:', ttl: 3600 });
- * const appStore = baseStore.withContext('app');
- * appStore.set('jwt', 'token_sec_123');
+ * NConfig.configure({ name: 'my_pos', context: 'app' });
+ * const appStore = NStorage.withContext('app');
+ * appStore.set('jwt', 'token_sec_123', 3600);
  * console.log(appStore.getString('jwt')); // 'token_sec_123'
  */
 export class NStorage {
@@ -48,94 +41,100 @@ export class NStorage {
     // =========================================================================
 
     /**
-     * Moteur de stockage effectif résolu ('localStorage', 'sessionStorage' ou null si indisponible).
-     * @type {'localStorage'|'sessionStorage'|null}
+     * Moteur de stockage effectif résolu (`'localStorage'`, `'sessionStorage'` ou `'memory'`).
+     * @type {'localStorage'|'sessionStorage'|'memory'|null}
      * @private
      */
     static #driver = null;
 
     /**
-     * Adaptateur sous-jacent (Storage navigateur native : localStorage ou sessionStorage).
+     * Adaptateur sous-jacent (`localStorage`, `sessionStorage` ou adaptateur mémoire de repli).
      * @type {Storage|null}
      * @private
      */
     static #adapter = null;
 
     /**
-     * Préfixe technique optionnel appliqué à toutes les clés pour éviter les collisions globales.
-     * @type {string}
+     * Stockage mémoire interne utilisé lorsque `localStorage` et `sessionStorage` sont indisponibles.
+     * @type {Map<string, string>}
      * @private
      */
-    static #prefix = '';
+    static #memory = new Map();
 
     /**
-     * Contexte applicatif pour distinguer les données d'un même domaine (ex: 'app', 'admin', 'site').
-     * @type {string}
+     * Adaptateur compatible `Storage` adossé au stockage mémoire interne.
+     * @type {Storage}
      * @private
      */
-    static #context = '';
+    static #memoryAdapter = {
+        get length() {
+            return NStorage.#memory.size;
+        },
+        key(index) {
+            if (typeof index !== 'number' || index < 0 || index >= NStorage.#memory.size) {
+                return null;
+            }
+            return Array.from(NStorage.#memory.keys())[index] ?? null;
+        },
+        getItem(key) {
+            return NStorage.#memory.has(key) ? NStorage.#memory.get(key) : null;
+        },
+        setItem(key, value) {
+            NStorage.#memory.set(key, String(value));
+        },
+        removeItem(key) {
+            NStorage.#memory.delete(key);
+        },
+        clear() {
+            NStorage.#memory.clear();
+        }
+    };
 
     /**
-     * Durée de vie par défaut en secondes (0 = pas d'expiration).
-     * @type {number}
+     * Indique si le pilote de stockage a déjà été initialisé.
+     * @type {boolean}
      * @private
      */
-    static #defaultTtl = 0;
-
-    /** @type {boolean} */
     static #initialized = false;
 
     // =========================================================================
-    // Configuration & Getters / Setters
+    // Getters statiques
     // =========================================================================
 
     /**
-     * Configure les options globales de `NStorage` et initialise le pilote demandé.
-     *
-     * @param {Object} [options={}] - Options de configuration du stockage.
-     * @param {'auto'|'localStorage'|'sessionStorage'} [options.driver='auto'] - Pilote demandé.
-     * @param {string} [options.prefix=''] - Préfixe technique global ajouté devant toutes les clés.
-     * @param {string} [options.context=''] - Contexte applicatif (ex: 'app', 'admin', 'site').
-     * @param {number} [options.ttl=0] - Durée de validité par défaut en secondes (0 = sans expiration).
-     * @returns {typeof NStorage}
-     *
-     * @example <caption>Exemple 1 : Configurer un préfixe et un contexte</caption>
-     * NStorage.configure({ prefix: 'my_pos:', context: 'admin', ttl: 3600 });
-     *
-     * @example <caption>Exemple 2 : Forcer sessionStorage</caption>
-     * NStorage.configure({ driver: 'sessionStorage' });
-     */
-    static configure(options = {}) {
-        const opts = options && typeof options === 'object' ? options : {};
-        NStorage.#prefix = typeof opts.prefix === 'string' ? opts.prefix : '';
-        NStorage.#context = (typeof opts.context === 'string' && opts.context.trim()) ? opts.context.trim() : '';
-        NStorage.#defaultTtl = (typeof opts.ttl === 'number' && Number.isFinite(opts.ttl) && opts.ttl > 0)
-            ? Math.floor(opts.ttl)
-            : 0;
-        NStorage.#initDriver(opts.driver || 'auto');
-        NStorage.#initialized = true;
-        return NStorage;
-    }
-
-    /**
      * Initialise le pilote de stockage par défaut lors du premier accès.
+     *
      * @private
+     * @static
+     * @method #ensureDriver
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation automatique</caption>
+     * NStorage.#ensureDriver();
+     *
+     * @example <caption>Exemple 2 : Vérification avant lecture</caption>
+     * NStorage.#ensureDriver();
+     * console.log(NStorage.driver);
      */
     static #ensureDriver() {
         if (!NStorage.#initialized) {
-            NStorage.#initDriver('auto');
+            NStorage.#initDriver();
             NStorage.#initialized = true;
         }
     }
+
     /**
-     * Retourne le nom du pilote de stockage actuellement actif (`'localStorage'`, `'sessionStorage'` ou `null`).
-     * @type {'localStorage'|'sessionStorage'|null}
+     * Retourne le nom du pilote de stockage actuellement actif (`'localStorage'`, `'sessionStorage'`, `'memory'` ou `null`).
+     *
+     * @static
+     * @readonly
+     * @type {'localStorage'|'sessionStorage'|'memory'|null}
      *
      * @example <caption>Exemple 1 : Consulter le pilote actif</caption>
-     * console.log(storage.driver); // 'localStorage'
+     * console.log(NStorage.driver); // 'localStorage' ou 'memory'
      *
      * @example <caption>Exemple 2 : Conditionner un traitement selon le pilote actif</caption>
-     * if (storage.driver === 'sessionStorage') {
+     * if (NStorage.driver === 'sessionStorage') {
      *     console.log('Stockage de session actif');
      * }
      */
@@ -145,14 +144,17 @@ export class NStorage {
     }
 
     /**
-     * Indique si un pilote de stockage valide (localStorage ou sessionStorage) est disponible et accessible.
+     * Indique si un pilote de stockage valide est disponible et accessible.
+     *
+     * @static
+     * @readonly
      * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier la disponibilité du stockage</caption>
-     * console.log(storage.isAvailable); // true ou false
+     * console.log(NStorage.isAvailable); // true
      *
      * @example <caption>Exemple 2 : Condition avant écriture critique</caption>
-     * if (storage.isAvailable) { storage.set('session', { token: 'abc' }); }
+     * if (NStorage.isAvailable) { NStorage.set('session', { token: 'abc' }); }
      */
     static get isAvailable() {
         NStorage.#ensureDriver();
@@ -160,57 +162,52 @@ export class NStorage {
     }
 
     /**
-     * Retourne le préfixe technique configuré pour cette instance.
+     * Retourne le préfixe technique résolu depuis `NConfig` (`name`).
+     *
+     * @static
+     * @readonly
      * @type {string}
      *
      * @example <caption>Exemple 1 : Lire le préfixe défini</caption>
-     * console.log(storage.prefix); // 'my_pos:'
+     * console.log(NStorage.prefix); // 'my_pos:' ou ''
      *
      * @example <caption>Exemple 2 : Vérifier si un préfixe est actif</caption>
-     * if (storage.prefix.length > 0) { console.log('Préfixe technique actif'); }
+     * if (NStorage.prefix.length > 0) { console.log('Préfixe technique actif'); }
      */
     static get prefix() {
-        return NStorage.#prefix;
+        const name = NStr.slugify(NConfig.getString('name', ''));
+        return name ? `${name}:` : '';
     }
 
     /**
-     * Retourne le contexte applicatif actif de cette instance (ex: 'app', 'admin', 'site').
-     * Retourne une chaîne vide si l'instance est en mode généralisé (sans contexte).
+     * Retourne le contexte applicatif résolu depuis `NConfig` (`context`).
+     *
+     * @static
+     * @readonly
      * @type {string}
      *
      * @example <caption>Exemple 1 : Consulter le contexte courant</caption>
-     * console.log(storage.context); // 'admin' ou ''
+     * console.log(NStorage.context); // 'admin' ou ''
      *
-     * @example <caption>Exemple 2 : Vérifier si l'instance est cloisonnée dans un contexte</caption>
-     * if (storage.context.length > 0) { console.log(`Espace : ${storage.context}`); }
+     * @example <caption>Exemple 2 : Vérifier si le stockage est cloisonné dans un contexte</caption>
+     * if (NStorage.context.length > 0) { console.log(`Espace : ${NStorage.context}`); }
      */
     static get context() {
-        return NStorage.#context;
+        return NStr.slugify(NConfig.getString('context', ''));
     }
 
     /**
-     * Modifie le contexte applicatif de l'instance en cours d'exécution.
-     * @param {string} val - Nouveau contexte (ou chaîne vide pour repasser en mode généralisé).
+     * Retourne le nombre d'éléments actuellement stockés (tenant compte du préfixe et du contexte).
      *
-     * @example <caption>Exemple 1 : Définir un contexte après instanciation</caption>
-     * NStorage.context = 'admin';
-     *
-     * @example <caption>Exemple 2 : Réinitialiser au mode généralisé</caption>
-     * NStorage.context = '';
-     */
-    static set context(val) {
-        NStorage.#context = typeof val === 'string' ? val.trim() : '';
-    }
-
-    /**
-     * Retourne le nombre d'éléments actuellement stockés pour cette instance (tenant compte du préfixe et du contexte).
+     * @static
+     * @readonly
      * @type {number}
      *
      * @example <caption>Exemple 1 : Consulter le nombre d'éléments dans le contexte courant</caption>
-     * console.log(`Éléments stockés : ${storage.length}`);
+     * console.log(`Éléments stockés : ${NStorage.length}`);
      *
      * @example <caption>Exemple 2 : Vérifier si le stockage est vide</caption>
-     * if (storage.length === 0) { console.log('Stockage vide'); }
+     * if (NStorage.length === 0) { console.log('Stockage vide'); }
      */
     static get length() {
         NStorage.#ensureDriver();
@@ -222,48 +219,44 @@ export class NStorage {
     // =========================================================================
 
     /**
-     * Crée et retourne une nouvelle instance de `NStorage` partageant la même configuration
+     * Crée et retourne une façade de `NStorage` partageant la même configuration
      * mais isolée dans le contexte applicatif spécifié.
      *
+     * @static
      * @method withContext
-     * @param {string} context - Nom du contexte applicatif (ex: 'admin', 'app', 'site' ou chaîne vide pour généralisé).
-     * @returns {NStorage} Nouvelle instance clonée et cloisonnée dans le contexte.
+     * @param {string} context - Nom du contexte applicatif (ex: `'admin'`, `'app'`, `'site'` ou chaîne vide).
+     * @returns {Object} Façade de stockage cloisonnée dans le contexte.
      *
      * @example <caption>Exemple 1 : Dériver un stockage dédié à l'espace administration</caption>
-     * NStorage.configure({ prefix: 'my_pos:' });
-     * const adminStore = storage.withContext('admin');
+     * NConfig.configure({ name: 'my_pos' });
+     * const adminStore = NStorage.withContext('admin');
      * adminStore.set('session_id', 'adm_123');
      * console.log(adminStore.getString('session_id')); // 'adm_123'
      *
      * @example <caption>Exemple 2 : Dériver plusieurs contextes pour un même domaine</caption>
-     * const appStore = storage.withContext('app');
-     * const siteStore = storage.withContext('site');
+     * const appStore = NStorage.withContext('app');
+     * const siteStore = NStorage.withContext('site');
      * appStore.set('lang', 'fr');
      * siteStore.set('lang', 'en');
      * console.log(appStore.getString('lang')); // 'fr'
      * console.log(siteStore.getString('lang')); // 'en'
      */
-        static withContext(context) {
+    static withContext(context) {
         const ctx = typeof context === 'string' ? context.trim() : '';
         return {
             get context() { return ctx; },
-            set: (key, value, optionsOrTtl) => {
-                const opts = typeof optionsOrTtl === 'number'
-                    ? { ttl: optionsOrTtl, context: ctx }
-                    : { ...(optionsOrTtl && typeof optionsOrTtl === 'object' ? optionsOrTtl : {}), context: ctx };
-                return NStorage.set(key, value, opts);
-            },
-            get: (key, defaultValue = null, options = {}) => NStorage.get(key, defaultValue, { ...options, context: ctx }),
-            getString: (key, defaultValue = '', options = {}) => NStorage.getString(key, defaultValue, { ...options, context: ctx }),
-            getNumber: (key, defaultValue = 0, options = {}) => NStorage.getNumber(key, defaultValue, { ...options, context: ctx }),
-            getBoolean: (key, defaultValue = false, options = {}) => NStorage.getBoolean(key, defaultValue, { ...options, context: ctx }),
-            getJson: (key, defaultValue = {}, options = {}) => NStorage.getJson(key, defaultValue, { ...options, context: ctx }),
-            getArray: (key, defaultValue = [], options = {}) => NStorage.getArray(key, defaultValue, { ...options, context: ctx }),
-            has: (key, options = {}) => NStorage.has(key, { ...options, context: ctx }),
-            remove: (key, options = {}) => NStorage.remove(key, { ...options, context: ctx }),
-            clear: () => NStorage.clear({ context: ctx }),
-            keys: () => NStorage.keys({ context: ctx }),
-            toObject: () => NStorage.toObject({ context: ctx })
+            set: (key, value, ttl = 0) => NStorage.#set(key, value, ttl, ctx),
+            get: (key, defaultValue = null) => NStorage.#get(key, defaultValue, ctx),
+            getString: (key, defaultValue = '') => NStorage.#getString(key, defaultValue, ctx),
+            getNumber: (key, defaultValue = 0) => NStorage.#getNumber(key, defaultValue, ctx),
+            getBoolean: (key, defaultValue = false) => NStorage.#getBoolean(key, defaultValue, ctx),
+            getJson: (key, defaultValue = {}) => NStorage.#getJson(key, defaultValue, ctx),
+            getArray: (key, defaultValue = []) => NStorage.#getArray(key, defaultValue, ctx),
+            has: (key) => NStorage.#has(key, ctx),
+            remove: (key) => NStorage.#remove(key, ctx),
+            clear: () => NStorage.#clear(ctx),
+            keys: () => NStorage.#keys(ctx),
+            toObject: () => NStorage.#toObject(ctx)
         };
     }
 
@@ -272,25 +265,275 @@ export class NStorage {
     // =========================================================================
 
     /**
-     * Enregistre une valeur associée à une clé.
-     * Prend en charge le contexte applicatif et la durée de vie (`ttl`).
+     * Enregistre une valeur associée à une clé avec une durée de vie optionnelle (`ttl`).
      *
+     * @static
      * @method set
      * @param {string} key - Clé de stockage (chaîne non vide).
      * @param {any} value - Valeur à enregistrer.
-     * @param {number|NStorageOptions} [optionsOrTtl] - TTL en secondes ou objet d'options complet.
+     * @param {number} [ttl=0] - Durée de validité en secondes (0 = sans expiration).
      * @returns {boolean} `true` si l'enregistrement a réussi, `false` sinon.
      *
-     * @example <caption>Exemple 1 : Enregistrer une clé standard avec TTL</caption>
-     * NStorage.set('session', { token: 'abc' }, 3600);
+     * @example <caption>Exemple 1 : Enregistrer une clé sans expiration</caption>
+     * NStorage.set('theme', 'dark');
      *
-     * @example <caption>Exemple 2 : Enregistrer avec contexte ponctuel</caption>
-     * NStorage.set('api_key', 'sec_123', { context: 'admin', ttl: 600 });
+     * @example <caption>Exemple 2 : Enregistrer une clé avec TTL de 3600 secondes</caption>
+     * NStorage.set('session', { token: 'abc' }, 3600);
      */
-    static set(key, value, optionsOrTtl) {
+    static set(key, value, ttl = 0) {
+        return NStorage.#set(key, value, ttl);
+    }
+
+    /**
+     * Récupère la valeur désérialisée associée à une clé.
+     * Si la clé est expirée, inexistante ou corrompue, retourne `defaultValue`.
+     *
+     * @static
+     * @method get
+     * @param {string} key - Clé recherchée.
+     * @param {any} [defaultValue=null] - Valeur par défaut retournée si introuvable ou expirée.
+     * @returns {any} Valeur désérialisée ou `defaultValue`.
+     *
+     * @example <caption>Exemple 1 : Récupérer une valeur standard</caption>
+     * const user = NStorage.get('user', { role: 'guest' });
+     * console.log(user?.role);
+     *
+     * @example <caption>Exemple 2 : Récupérer avec valeur par défaut nulle</caption>
+     * const token = NStorage.get('token', null);
+     */
+    static get(key, defaultValue = null) {
+        return NStorage.#get(key, defaultValue);
+    }
+
+    /**
+     * Récupère une valeur sous forme de chaîne de caractères (`string`).
+     *
+     * @static
+     * @method getString
+     * @param {string} key - Clé recherchée.
+     * @param {string} [defaultValue=''] - Valeur par défaut.
+     * @returns {string} Valeur convertie en chaîne ou `defaultValue`.
+     *
+     * @example <caption>Exemple 1 : Obtenir un jeton de session</caption>
+     * const token = NStorage.getString('token', '');
+     * console.log(token);
+     *
+     * @example <caption>Exemple 2 : Obtenir une langue par défaut</caption>
+     * const lang = NStorage.getString('lang', 'fr');
+     */
+    static getString(key, defaultValue = '') {
+        return NStorage.#getString(key, defaultValue);
+    }
+
+    /**
+     * Récupère une valeur sous forme de nombre (`number`).
+     *
+     * @static
+     * @method getNumber
+     * @param {string} key - Clé recherchée.
+     * @param {number} [defaultValue=0] - Valeur par défaut.
+     * @returns {number} Valeur convertie en nombre ou `defaultValue`.
+     *
+     * @example <caption>Exemple 1 : Obtenir un compteur numérique</caption>
+     * const visits = NStorage.getNumber('visits', 0);
+     * console.log('Visites :', visits);
+     *
+     * @example <caption>Exemple 2 : Obtenir un délai avec repli</caption>
+     * const timeout = NStorage.getNumber('timeout', 30);
+     */
+    static getNumber(key, defaultValue = 0) {
+        return NStorage.#getNumber(key, defaultValue);
+    }
+
+    /**
+     * Récupère une valeur sous forme de booléen (`boolean`).
+     *
+     * @static
+     * @method getBoolean
+     * @param {string} key - Clé recherchée.
+     * @param {boolean} [defaultValue=false] - Valeur par défaut.
+     * @returns {boolean} Valeur évaluée en booléen.
+     *
+     * @example <caption>Exemple 1 : Obtenir un paramètre actif</caption>
+     * const isDarkMode = NStorage.getBoolean('darkMode', false);
+     * console.log('Mode sombre :', isDarkMode);
+     *
+     * @example <caption>Exemple 2 : Vérifier une préférence activée par défaut</caption>
+     * const notifications = NStorage.getBoolean('notifications', true);
+     */
+    static getBoolean(key, defaultValue = false) {
+        return NStorage.#getBoolean(key, defaultValue);
+    }
+
+    /**
+     * Récupère une valeur sous forme d'objet JSON (`Object`).
+     *
+     * @static
+     * @method getJson
+     * @param {string} key - Clé recherchée.
+     * @param {Object} [defaultValue={}] - Objet par défaut si absent ou invalide.
+     * @returns {Object} Objet désérialisé ou `defaultValue`.
+     *
+     * @example <caption>Exemple 1 : Obtenir un profil utilisateur</caption>
+     * const profile = NStorage.getJson('profile', {});
+     * console.log(profile);
+     *
+     * @example <caption>Exemple 2 : Obtenir une configuration avec valeurs par défaut</caption>
+     * const settings = NStorage.getJson('settings', { theme: 'light' });
+     */
+    static getJson(key, defaultValue = {}) {
+        return NStorage.#getJson(key, defaultValue);
+    }
+
+    /**
+     * Récupère une valeur sous forme de tableau (`Array`).
+     *
+     * @static
+     * @method getArray
+     * @param {string} key - Clé recherchée.
+     * @param {Array} [defaultValue=[]] - Tableau par défaut si absent ou invalide.
+     * @returns {Array} Tableau désérialisé ou `defaultValue`.
+     *
+     * @example <caption>Exemple 1 : Obtenir la liste des identifiants favoris</caption>
+     * const favorites = NStorage.getArray('fav_ids', []);
+     * console.log('Favoris :', favorites.length);
+     *
+     * @example <caption>Exemple 2 : Obtenir une liste de rôles avec repli</caption>
+     * const roles = NStorage.getArray('roles', ['user']);
+     */
+    static getArray(key, defaultValue = []) {
+        return NStorage.#getArray(key, defaultValue);
+    }
+
+    /**
+     * Vérifie si une clé existe dans le stockage et n'est pas expirée.
+     *
+     * @static
+     * @method has
+     * @param {string} key - Clé à tester.
+     * @returns {boolean} `true` si la clé existe et est valide.
+     *
+     * @example <caption>Exemple 1 : Tester la présence d'une clé</caption>
+     * if (NStorage.has('session_id')) { console.log('Session active'); }
+     *
+     * @example <caption>Exemple 2 : Tester une clé dans un contexte</caption>
+     * if (NStorage.withContext('admin').has('token')) { console.log('Admin connecté'); }
+     */
+    static has(key) {
+        return NStorage.#has(key);
+    }
+
+    /**
+     * Supprime un élément par sa clé.
+     *
+     * @static
+     * @method remove
+     * @param {string} key - Clé à supprimer.
+     * @returns {boolean} `true` si la suppression s'est déroulée sans erreur, `false` sinon.
+     *
+     * @example <caption>Exemple 1 : Supprimer une clé standard</caption>
+     * const ok = NStorage.remove('authToken');
+     * console.log('Supprimé :', ok);
+     *
+     * @example <caption>Exemple 2 : Supprimer une clé dans un contexte</caption>
+     * NStorage.withContext('admin').remove('session');
+     */
+    static remove(key) {
+        return NStorage.#remove(key);
+    }
+
+    /**
+     * Supprime tous les éléments gérés par `NStorage`.
+     * Si un contexte est défini, ne supprime que les éléments de ce contexte.
+     *
+     * @static
+     * @method clear
+     * @returns {boolean} `true` si tous les éléments ont été supprimés avec succès.
+     *
+     * @example <caption>Exemple 1 : Vider tout le stockage d'un contexte 'admin'</caption>
+     * const adminStore = NStorage.withContext('admin');
+     * adminStore.clear(); // Supprime uniquement les clés débutant par 'admin:'
+     *
+     * @example <caption>Exemple 2 : Vidage complet généralisé</caption>
+     * NStorage.clear();
+     */
+    static clear() {
+        return NStorage.#clear();
+    }
+
+    /**
+     * Retourne la liste de toutes les clés enregistrées.
+     * Si un contexte est configuré, ne retourne que les clés de ce contexte (sans le préfixe ni le contexte).
+     *
+     * @static
+     * @method keys
+     * @returns {string[]} Liste des noms de clés.
+     *
+     * @example <caption>Exemple 1 : Lister les clés de l'espace 'admin'</caption>
+     * const adminStore = NStorage.withContext('admin');
+     * console.log(adminStore.keys()); // ['theme', 'token']
+     *
+     * @example <caption>Exemple 2 : Lister toutes les clés en mode généralisé</caption>
+     * console.log(NStorage.keys());
+     */
+    static keys() {
+        return NStorage.#keys();
+    }
+
+    /**
+     * Exporte l'intégralité du stockage sous forme d'un objet clé/valeur en clair.
+     *
+     * @static
+     * @method toObject
+     * @returns {Object<string, any>} Copie clé/valeur de toutes les entrées actives du contexte.
+     *
+     * @example <caption>Exemple 1 : Sérialiser le contexte pour export</caption>
+     * const backup = NStorage.withContext('admin').toObject();
+     * console.log(JSON.stringify(backup));
+     *
+     * @example <caption>Exemple 2 : Inspecter le contenu complet</caption>
+     * console.log(NStorage.toObject());
+     */
+    static toObject() {
+        return NStorage.#toObject();
+    }
+
+    // =========================================================================
+    // Méthodes Internes Privées (Opérations, Lecture Adaptateur, Contextes et Pilotes)
+    // =========================================================================
+
+    /**
+     * Construit la clé complète avec préfixe technique et préfixe de contexte.
+     *
+     * @private
+     * @static
+     * @method #buildFullKey
+     * @param {string} keyStr - Clé normalisée.
+     * @param {string} [context] - Contexte cible.
+     * @returns {string} Clé complète prête pour l'adaptateur.
+     */
+    static #buildFullKey(keyStr, context) {
+        const ctxPrefix = NStorage.#resolveContextPrefix(context);
+        const contextualKey = ctxPrefix ? `${ctxPrefix}${keyStr}` : keyStr;
+        return NStorage.prefix ? `${NStorage.prefix}${contextualKey}` : contextualKey;
+    }
+
+    /**
+     * Implémentation interne de `set` avec support d'un contexte cible.
+     *
+     * @private
+     * @static
+     * @method #set
+     * @param {string} key - Clé de stockage.
+     * @param {any} value - Valeur à enregistrer.
+     * @param {number} [ttl=0] - Durée de validité en secondes.
+     * @param {string} [context] - Contexte cible.
+     * @returns {boolean} `true` si l'enregistrement a réussi.
+     */
+    static #set(key, value, ttl = 0, context = undefined) {
         NStorage.#ensureDriver();
         if (!NStorage.#adapter) {
-            NLog.warn('NStorage.set : Aucun adaptateur de stockage disponible (localStorage/sessionStorage inaccessible ou désactivé).', {
+            NLog.warn('NStorage.set : Aucun adaptateur de stockage disponible.', {
                 code: 'WARN_STORAGE_NOT_AVAILABLE',
                 key
             });
@@ -313,13 +556,7 @@ export class NStorage {
             return false;
         }
 
-        const options = typeof optionsOrTtl === 'object' && optionsOrTtl !== null
-            ? optionsOrTtl
-            : { ttl: typeof optionsOrTtl === 'number' ? optionsOrTtl : 0 };
-
-        const effectiveTtl = typeof options.ttl === 'number' && Number.isFinite(options.ttl) && options.ttl > 0
-            ? Math.floor(options.ttl)
-            : NStorage.#defaultTtl;
+        const effectiveTtl = typeof ttl === 'number' && Number.isFinite(ttl) && ttl > 0 ? Math.trunc(ttl) : 0;
 
         const payload = {
             v: value,
@@ -339,9 +576,7 @@ export class NStorage {
             return false;
         }
 
-        const ctxPrefix = NStorage.#resolveContextPrefix(options.context);
-        const contextualKey = ctxPrefix ? `${ctxPrefix}${keyStr}` : keyStr;
-        const fullKey = NStorage.#prefix ? `${NStorage.#prefix}${contextualKey}` : contextualKey;
+        const fullKey = NStorage.#buildFullKey(keyStr, context);
 
         try {
             NStorage.#adapter.setItem(fullKey, serialized);
@@ -359,119 +594,77 @@ export class NStorage {
     }
 
     /**
-     * Récupère la valeur désérialisée associée à une clé.
-     * Si la clé est expirée, inexistante ou corrompue, retourne `defaultValue`.
+     * Implémentation interne de `get` avec support d'un contexte cible.
      *
-     * @method get
+     * @private
+     * @static
+     * @method #get
      * @param {string} key - Clé recherchée.
-     * @param {any} [defaultValue=null] - Valeur par défaut retournée si introuvable ou expirée.
-     * @param {NStorageOptions} [options={}] - Options de contexte spécifiques.
+     * @param {any} [defaultValue=null] - Valeur par défaut.
+     * @param {string} [context] - Contexte cible.
      * @returns {any} Valeur désérialisée ou `defaultValue`.
-     *
-     * @example <caption>Exemple 1 : Récupérer une valeur standard</caption>
-     * const user = storage.get('user', { role: 'guest' });
-     * console.log(user?.role);
-     *
-     * @example <caption>Exemple 2 : Récupérer dans un contexte précis</caption>
-     * const token = storage.get('token', null, { context: 'admin' });
      */
-    static get(key, defaultValue = null, options = {}) {
+    static #get(key, defaultValue = null, context = undefined) {
+        NStorage.#ensureDriver();
         if (!NStorage.#adapter) return defaultValue;
         if (key === null || key === undefined) return defaultValue;
 
         const keyStr = String(key).trim();
         if (keyStr.length === 0) return defaultValue;
 
-        const opts = typeof options === 'object' && options !== null ? options : {};
-        const ctxPrefix = NStorage.#resolveContextPrefix(opts.context);
-        const contextualKey = ctxPrefix ? `${ctxPrefix}${keyStr}` : keyStr;
-        const fullKey = NStorage.#prefix ? `${NStorage.#prefix}${contextualKey}` : contextualKey;
-
+        const fullKey = NStorage.#buildFullKey(keyStr, context);
         const raw = NStorage.#readRawFromAdapter(fullKey);
 
         if (raw === null || raw === undefined) {
             return defaultValue;
         }
 
-        try {
-            const parsed = JSON.parse(raw);
-            if (parsed && typeof parsed === 'object' && 'v' in parsed && 'e' in parsed) {
-                // Vérification de la date d'expiration (TTL)
-                if (typeof parsed.e === 'number' && parsed.e > 0 && Date.now() > parsed.e) {
-                    NStorage.remove(keyStr, opts);
-                    return defaultValue;
-                }
-
-                return parsed.v !== undefined ? parsed.v : defaultValue;
+        const parsed = NJson.parse(raw, { fallback: raw });
+        if (NJson.isPlainObject(parsed) && 'v' in parsed && 'e' in parsed) {
+            if (typeof parsed.e === 'number' && parsed.e > 0 && Date.now() > parsed.e) {
+                NStorage.#remove(keyStr, context);
+                return defaultValue;
             }
-
-            return parsed !== undefined ? parsed : defaultValue;
-        } catch {
-            return raw;
+            return parsed.v !== undefined ? parsed.v : defaultValue;
         }
+
+        return parsed !== undefined ? parsed : defaultValue;
     }
 
     /**
-     * Récupère une valeur sous forme de chaîne de caractères (`string`).
+     * Implémentation interne de `getString`.
      *
-     * @method getString
-     * @param {string} key - Clé recherchée.
-     * @param {string} [defaultValue=''] - Valeur par défaut.
-     * @param {NStorageOptions} [options={}] - Options complémentaires.
-     * @returns {string} Valeur convertie en chaîne ou `defaultValue`.
-     *
-     * @example <caption>Exemple 1 : Obtenir un jeton de session</caption>
-     * const token = storage.getString('token', '');
-     * console.log(token);
-     *
-     * @example <caption>Exemple 2 : Avec contexte applicatif ciblé</caption>
-     * const adminKey = storage.getString('apiKey', '', { context: 'admin' });
+     * @private
+     * @static
+     * @method #getString
      */
-    static getString(key, defaultValue = '', options = {}) {
-        const val = NStorage.get(key, defaultValue, options);
+    static #getString(key, defaultValue = '', context = undefined) {
+        const val = NStorage.#get(key, defaultValue, context);
         return val !== null && val !== undefined ? String(val) : defaultValue;
     }
 
     /**
-     * Récupère une valeur sous forme de nombre (`number`).
+     * Implémentation interne de `getNumber`.
      *
-     * @method getNumber
-     * @param {string} key - Clé recherchée.
-     * @param {number} [defaultValue=0] - Valeur par défaut.
-     * @param {NStorageOptions} [options={}] - Options complémentaires.
-     * @returns {number} Valeur convertie en nombre ou `defaultValue`.
-     *
-     * @example <caption>Exemple 1 : Obtenir un compteur numérique</caption>
-     * const visits = storage.getNumber('visits', 0);
-     * console.log('Visites :', visits);
-     *
-     * @example <caption>Exemple 2 : Compteur avec contexte</caption>
-     * const adminVisits = storage.getNumber('visits', 0, { context: 'admin' });
+     * @private
+     * @static
+     * @method #getNumber
      */
-    static getNumber(key, defaultValue = 0, options = {}) {
-        const val = NStorage.get(key, defaultValue, options);
+    static #getNumber(key, defaultValue = 0, context = undefined) {
+        const val = NStorage.#get(key, defaultValue, context);
         const parsed = Number(val);
         return typeof parsed === 'number' && Number.isFinite(parsed) ? parsed : defaultValue;
     }
 
     /**
-     * Récupère une valeur sous forme de booléen (`boolean`).
+     * Implémentation interne de `getBoolean`.
      *
-     * @method getBoolean
-     * @param {string} key - Clé recherchée.
-     * @param {boolean} [defaultValue=false] - Valeur par défaut.
-     * @param {NStorageOptions} [options={}] - Options complémentaires.
-     * @returns {boolean} Valeur évaluée en booléen.
-     *
-     * @example <caption>Exemple 1 : Obtenir un paramètre actif</caption>
-     * const isDarkMode = storage.getBoolean('darkMode', false);
-     * console.log('Mode sombre :', isDarkMode);
-     *
-     * @example <caption>Exemple 2 : Évaluation booléenne dans un contexte</caption>
-     * const isAdminActive = storage.getBoolean('isActive', true, { context: 'admin' });
+     * @private
+     * @static
+     * @method #getBoolean
      */
-    static getBoolean(key, defaultValue = false, options = {}) {
-        const val = NStorage.get(key, defaultValue, options);
+    static #getBoolean(key, defaultValue = false, context = undefined) {
+        const val = NStorage.#get(key, defaultValue, context);
         if (typeof val === 'boolean') return val;
         if (typeof val === 'string') {
             const lower = val.toLowerCase().trim();
@@ -483,62 +676,37 @@ export class NStorage {
     }
 
     /**
-     * Récupère une valeur sous forme d'objet JSON (`Object`).
+     * Implémentation interne de `getJson`.
      *
-     * @method getJson
-     * @param {string} key - Clé recherchée.
-     * @param {Object} [defaultValue={}] - Objet par défaut si absent ou invalide.
-     * @param {NStorageOptions} [options={}] - Options complémentaires.
-     * @returns {Object} Objet désérialisé ou `defaultValue`.
-     *
-     * @example <caption>Exemple 1 : Obtenir un profil utilisateur</caption>
-     * const profile = storage.getJson('profile', {});
-     * console.log(profile);
-     *
-     * @example <caption>Exemple 2 : Paramètres par contexte</caption>
-     * const siteConfig = storage.getJson('config', {}, { context: 'site' });
+     * @private
+     * @static
+     * @method #getJson
      */
-    static getJson(key, defaultValue = {}, options = {}) {
-        const val = NStorage.get(key, defaultValue, options);
-        return val && typeof val === 'object' && !Array.isArray(val) ? val : defaultValue;
+    static #getJson(key, defaultValue = {}, context = undefined) {
+        const val = NStorage.#get(key, defaultValue, context);
+        return NJson.isPlainObject(val) ? val : defaultValue;
     }
 
     /**
-     * Récupère une valeur sous forme de tableau (`Array`).
+     * Implémentation interne de `getArray`.
      *
-     * @method getArray
-     * @param {string} key - Clé recherchée.
-     * @param {Array} [defaultValue=[]] - Tableau par défaut si absent ou invalide.
-     * @param {NStorageOptions} [options={}] - Options complémentaires.
-     * @returns {Array} Tableau désérialisé ou `defaultValue`.
-     *
-     * @example <caption>Exemple 1 : Obtenir la liste des identifiants favoris</caption>
-     * const favorites = storage.getArray('fav_ids', []);
-     * console.log('Favoris :', favorites.length);
-     *
-     * @example <caption>Exemple 2 : Tableau par contexte</caption>
-     * const adminRoles = storage.getArray('roles', [], { context: 'admin' });
+     * @private
+     * @static
+     * @method #getArray
      */
-    static getArray(key, defaultValue = [], options = {}) {
-        const val = NStorage.get(key, defaultValue, options);
+    static #getArray(key, defaultValue = [], context = undefined) {
+        const val = NStorage.#get(key, defaultValue, context);
         return Array.isArray(val) ? val : defaultValue;
     }
 
     /**
-     * Vérifie si une clé existe dans le stockage et n'est pas expirée (gère les contextes).
+     * Implémentation interne de `has`.
      *
-     * @method has
-     * @param {string} key - Clé à tester.
-     * @param {NStorageOptions} [options={}] - Options complémentaires.
-     * @returns {boolean} `true` si la clé existe et est valide.
-     *
-     * @example <caption>Exemple 1 : Tester la présence d'une clé</caption>
-     * if (storage.has('session_id')) { console.log('Session active'); }
-     *
-     * @example <caption>Exemple 2 : Vérification d'une clé dans un contexte</caption>
-     * if (storage.has('token', { context: 'admin' })) { console.log('Admin connecté'); }
+     * @private
+     * @static
+     * @method #has
      */
-    static has(key, options = {}) {
+    static #has(key, context = undefined) {
         NStorage.#ensureDriver();
         if (!NStorage.#adapter) return false;
         if (key === null || key === undefined) return false;
@@ -546,47 +714,31 @@ export class NStorage {
         const keyStr = String(key).trim();
         if (keyStr.length === 0) return false;
 
-        const opts = typeof options === 'object' && options !== null ? options : {};
-        const ctxPrefix = NStorage.#resolveContextPrefix(opts.context);
-        const contextualKey = ctxPrefix ? `${ctxPrefix}${keyStr}` : keyStr;
-        const fullKey = NStorage.#prefix ? `${NStorage.#prefix}${contextualKey}` : contextualKey;
-
+        const fullKey = NStorage.#buildFullKey(keyStr, context);
         const raw = NStorage.#readRawFromAdapter(fullKey);
 
         if (raw === null || raw === undefined) {
             return false;
         }
 
-        try {
-            const parsed = JSON.parse(raw);
-            if (parsed && typeof parsed === 'object' && 'e' in parsed) {
-                if (typeof parsed.e === 'number' && parsed.e > 0 && Date.now() > parsed.e) {
-                    NStorage.remove(keyStr, opts);
-                    return false;
-                }
+        const parsed = NJson.parse(raw, { fallback: null });
+        if (NJson.isPlainObject(parsed) && 'e' in parsed) {
+            if (typeof parsed.e === 'number' && parsed.e > 0 && Date.now() > parsed.e) {
+                NStorage.#remove(keyStr, context);
+                return false;
             }
-            return true;
-        } catch {
-            return true;
         }
+        return true;
     }
 
     /**
-     * Supprime un élément par sa clé.
+     * Implémentation interne de `remove`.
      *
-     * @method remove
-     * @param {string} key - Clé à supprimer.
-     * @param {NStorageOptions} [options={}] - Options complémentaires.
-     * @returns {boolean} `true` si la suppression s'est déroulée sans erreur, `false` sinon.
-     *
-     * @example <caption>Exemple 1 : Supprimer une clé standard</caption>
-     * const ok = storage.remove('authToken');
-     * console.log('Supprimé :', ok);
-     *
-     * @example <caption>Exemple 2 : Nettoyage d'une clé dans un contexte</caption>
-     * NStorage.remove('session', { context: 'admin' });
+     * @private
+     * @static
+     * @method #remove
      */
-    static remove(key, options = {}) {
+    static #remove(key, context = undefined) {
         NStorage.#ensureDriver();
         if (!NStorage.#adapter) return false;
         if (key === null || key === undefined) return false;
@@ -594,10 +746,7 @@ export class NStorage {
         const keyStr = String(key).trim();
         if (keyStr.length === 0) return false;
 
-        const opts = typeof options === 'object' && options !== null ? options : {};
-        const ctxPrefix = NStorage.#resolveContextPrefix(opts.context);
-        const contextualKey = ctxPrefix ? `${ctxPrefix}${keyStr}` : keyStr;
-        const fullKey = NStorage.#prefix ? `${NStorage.#prefix}${contextualKey}` : contextualKey;
+        const fullKey = NStorage.#buildFullKey(keyStr, context);
 
         try {
             NStorage.#adapter.removeItem(fullKey);
@@ -614,36 +763,27 @@ export class NStorage {
     }
 
     /**
-     * Supprime tous les éléments gérés par cette instance.
-     * Si l'instance a un contexte défini, ne supprime QUE les éléments de ce contexte (laissant les autres intacts).
+     * Implémentation interne de `clear`.
      *
-     * @method clear
-     * @returns {boolean} `true` si tous les éléments ont été supprimés avec succès.
-     *
-     * @example <caption>Exemple 1 : Vider tout le stockage d'un contexte 'admin'</caption>
-     * const adminStore = storage.withContext('admin');
-     * adminStore.clear(); // Supprime uniquement les clés débutant par 'admin:'
-     *
-     * @example <caption>Exemple 2 : Vidage complet généralisé</caption>
-          * NStorage.clear();
+     * @private
+     * @static
+     * @method #clear
      */
-    static clear(options = {}) {
+    static #clear(context = undefined) {
         NStorage.#ensureDriver();
         if (!NStorage.#adapter) return false;
-        const ctx = typeof options?.context === 'string' ? options.context.trim() : NStorage.#context;
+        const ctx = typeof context === 'string' ? context.trim() : NStorage.context;
 
         try {
-            // Si pas de préfixe ET pas de contexte, effacement global direct
-            if (!NStorage.#prefix && !ctx && typeof NStorage.#adapter.clear === 'function') {
+            if (!NStorage.prefix && !ctx && typeof NStorage.#adapter.clear === 'function') {
                 NStorage.#adapter.clear();
                 return true;
             }
 
-            // Sinon, suppression ciblée des clés appartenant au préfixe/contexte
-            const allKeys = NStorage.keys(options);
+            const allKeys = NStorage.#keys(ctx);
             let allSuccess = true;
             for (const k of allKeys) {
-                const removed = NStorage.remove(k, options);
+                const removed = NStorage.#remove(k, ctx);
                 if (!removed) {
                     allSuccess = false;
                 }
@@ -652,8 +792,8 @@ export class NStorage {
         } catch (err) {
             NLog.error('NStorage.clear : Échec du vidage du stockage.', {
                 code: 'ERR_STORAGE_CLEAR_FAILED',
-                prefix: NStorage.#prefix,
-                context: NStorage.#context,
+                prefix: NStorage.prefix,
+                context: NStorage.context,
                 driver: NStorage.#driver,
                 error: err,
                 stack: err?.stack
@@ -663,25 +803,18 @@ export class NStorage {
     }
 
     /**
-     * Retourne la liste de toutes les clés enregistrées pour cette instance.
-     * Si un contexte est configuré, ne retourne que les clés de ce contexte (sans le préfixe ni le contexte).
+     * Implémentation interne de `keys`.
      *
-     * @method keys
-     * @returns {string[]} Liste des noms de clés.
-     *
-     * @example <caption>Exemple 1 : Lister les clés de l'espace 'admin'</caption>
-     * const adminStore = storage.withContext('admin');
-     * console.log(adminStore.keys()); // ['theme', 'token']
-     *
-     * @example <caption>Exemple 2 : Lister toutes les clés en mode généralisé</caption>
-     * console.log(storage.keys());
+     * @private
+     * @static
+     * @method #keys
      */
-    static keys(options = {}) {
+    static #keys(context = undefined) {
         NStorage.#ensureDriver();
         if (!NStorage.#adapter) return [];
 
         const result = [];
-        const ctxPrefix = NStorage.#resolveContextPrefix(options?.context);
+        const ctxPrefix = NStorage.#resolveContextPrefix(context);
 
         try {
             const rawKeysList = [];
@@ -693,11 +826,11 @@ export class NStorage {
                 }
             }
 
+            const prefix = NStorage.prefix;
             for (const fullKey of rawKeysList) {
-                if (!NStorage.#prefix || fullKey.startsWith(NStorage.#prefix)) {
-                    const plainContextualKey = NStorage.#prefix ? fullKey.slice(NStorage.#prefix.length) : fullKey;
+                if (!prefix || fullKey.startsWith(prefix)) {
+                    const plainContextualKey = prefix ? fullKey.slice(prefix.length) : fullKey;
 
-                    // Si un contexte est configuré sur l'instance, filtrer strictement sur ce contexte
                     if (ctxPrefix) {
                         if (plainContextualKey.startsWith(ctxPrefix)) {
                             const finalKey = plainContextualKey.slice(ctxPrefix.length);
@@ -705,11 +838,8 @@ export class NStorage {
                                 result.push(finalKey);
                             }
                         }
-                    } else {
-                        // Mode généralisé : retourne toutes les clés de l'espace
-                        if (!result.includes(plainContextualKey)) {
-                            result.push(plainContextualKey);
-                        }
+                    } else if (!result.includes(plainContextualKey)) {
+                        result.push(plainContextualKey);
                     }
                 }
             }
@@ -717,8 +847,8 @@ export class NStorage {
             NLog.error('NStorage.keys : Erreur lors de l\'énumération des clés.', {
                 code: 'ERR_STORAGE_KEYS_FAILED',
                 driver: NStorage.#driver,
-                prefix: NStorage.#prefix,
-                context: NStorage.#context,
+                prefix: NStorage.prefix,
+                context: NStorage.context,
                 error: err,
                 stack: err?.stack
             });
@@ -728,23 +858,17 @@ export class NStorage {
     }
 
     /**
-     * Exporte l'intégralité du stockage de l'instance sous forme d'un objet clé/valeur standard en clair.
+     * Implémentation interne de `toObject`.
      *
-     * @method toObject
-     * @returns {Object<string, any>} Copie clé/valeur de toutes les entrées actives du contexte.
-     *
-     * @example <caption>Exemple 1 : Sérialiser le contexte pour export</caption>
-     * const backup = adminStore.toObject();
-     * console.log(JSON.stringify(backup));
-     *
-     * @example <caption>Exemple 2 : Inspecter le contenu complet</caption>
-     * console.log(storage.toObject());
+     * @private
+     * @static
+     * @method #toObject
      */
-    static toObject() {
+    static #toObject(context = undefined) {
         const obj = {};
-        const activeKeys = NStorage.keys();
+        const activeKeys = NStorage.#keys(context);
         for (const k of activeKeys) {
-            const val = NStorage.get(k);
+            const val = NStorage.#get(k, null, context);
             if (val !== undefined && val !== null) {
                 obj[k] = val;
             }
@@ -752,15 +876,20 @@ export class NStorage {
         return obj;
     }
 
-    // =========================================================================
-    // Méthodes Internes Privées (Lecture Adaptateur, Contextes et Pilotes)
-    // =========================================================================
-
     /**
      * Lit la valeur brute dans l'adaptateur et retourne `null` en cas d'erreur.
+     *
      * @private
+     * @static
+     * @method #readRawFromAdapter
      * @param {string} fullKey - Clé complète avec préfixe.
-     * @returns {string|null}
+     * @returns {string|null} Valeur brute stockée ou `null`.
+     *
+     * @example <caption>Exemple 1 : Lire une clé brute</caption>
+     * const raw = NStorage.#readRawFromAdapter('my_pos:token');
+     *
+     * @example <caption>Exemple 2 : Clé absente</caption>
+     * const raw = NStorage.#readRawFromAdapter('inexistante'); // null
      */
     static #readRawFromAdapter(fullKey) {
         NStorage.#ensureDriver();
@@ -777,15 +906,22 @@ export class NStorage {
     // =========================================================================
 
     /**
-     * Résout le préfixe de contexte applicable (avec séparateur deux-points ':').
-     * Si aucun contexte n'est configuré ou si un contexte vide est fourni, retourne une chaîne vide (mode généralisé).
+     * Résout le préfixe de contexte applicable (avec séparateur deux-points `:`).
      *
      * @private
+     * @static
+     * @method #resolveContextPrefix
      * @param {string} [customContext] - Surcharge ponctuelle du contexte.
-     * @returns {string} Préfixe de contexte formaté (ex: 'admin:' ou '').
+     * @returns {string} Préfixe de contexte formaté (ex: `'admin:'` ou `''`).
+     *
+     * @example <caption>Exemple 1 : Contexte personnalisé</caption>
+     * NStorage.#resolveContextPrefix('admin'); // 'admin:'
+     *
+     * @example <caption>Exemple 2 : Contexte déjà suffixé</caption>
+     * NStorage.#resolveContextPrefix('site:'); // 'site:'
      */
     static #resolveContextPrefix(customContext) {
-        let ctx = NStorage.#context;
+        let ctx = NStorage.context;
         if (customContext !== undefined && customContext !== null) {
             ctx = typeof customContext === 'string' ? customContext.trim() : '';
         }
@@ -794,48 +930,23 @@ export class NStorage {
     }
 
     /**
-     * Initialise le pilote parmi `localStorage` et `sessionStorage` selon la demande et la disponibilité.
+     * Initialise le pilote parmi `localStorage`, `sessionStorage` et `memory`.
      *
      * @private
-     * @param {'auto'|'localStorage'|'sessionStorage'} requestedDriver - Pilote demandé.
+     * @static
+     * @method #initDriver
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Résolution automatique du pilote</caption>
+     * NStorage.#initDriver();
+     *
+     * @example <caption>Exemple 2 : Vérifier le pilote résolu</caption>
+     * NStorage.#initDriver();
+     * console.log(NStorage.driver);
      */
-    static #initDriver(requestedDriver) {
+    static #initDriver() {
         const scope = NStorage.#getGlobalScope();
-        const req = typeof requestedDriver === 'string' ? requestedDriver.toLowerCase().trim() : 'auto';
 
-        if (req === 'sessionstorage') {
-            if (NStorage.#isStorageAvailable('sessionStorage')) {
-                NStorage.#driver = 'sessionStorage';
-                NStorage.#adapter = scope.sessionStorage;
-                return;
-            }
-            if (NStorage.#isStorageAvailable('localStorage')) {
-                NStorage.#driver = 'localStorage';
-                NStorage.#adapter = scope.localStorage;
-                return;
-            }
-            NStorage.#driver = null;
-            NStorage.#adapter = null;
-            return;
-        }
-
-        if (req === 'localstorage') {
-            if (NStorage.#isStorageAvailable('localStorage')) {
-                NStorage.#driver = 'localStorage';
-                NStorage.#adapter = scope.localStorage;
-                return;
-            }
-            if (NStorage.#isStorageAvailable('sessionStorage')) {
-                NStorage.#driver = 'sessionStorage';
-                NStorage.#adapter = scope.sessionStorage;
-                return;
-            }
-            NStorage.#driver = null;
-            NStorage.#adapter = null;
-            return;
-        }
-
-        // Mode 'auto' : priorité à localStorage, repli sur sessionStorage
         if (NStorage.#isStorageAvailable('localStorage')) {
             NStorage.#driver = 'localStorage';
             NStorage.#adapter = scope.localStorage;
@@ -843,18 +954,25 @@ export class NStorage {
             NStorage.#driver = 'sessionStorage';
             NStorage.#adapter = scope.sessionStorage;
         } else {
-            NStorage.#driver = null;
-            NStorage.#adapter = null;
+            NStorage.#driver = 'memory';
+            NStorage.#adapter = NStorage.#memoryAdapter;
         }
     }
 
     /**
-     * Teste réellement si un storage navigateur est accessible en lecture ET écriture.
-     * Protège contre les exceptions SecurityError (mode navigation privée strict, iframe sans allow-same-origin).
+     * Teste si un storage navigateur est accessible en lecture et écriture.
      *
      * @private
+     * @static
+     * @method #isStorageAvailable
      * @param {'localStorage'|'sessionStorage'} type - Type de stockage à tester.
-     * @returns {boolean} `true` si le stockage est pleinement fonctionnel.
+     * @returns {boolean} `true` si le stockage est fonctionnel.
+     *
+     * @example <caption>Exemple 1 : Tester localStorage</caption>
+     * const ok = NStorage.#isStorageAvailable('localStorage');
+     *
+     * @example <caption>Exemple 2 : Tester sessionStorage</caption>
+     * const ok = NStorage.#isStorageAvailable('sessionStorage');
      */
     static #isStorageAvailable(type) {
         try {
@@ -874,10 +992,18 @@ export class NStorage {
     }
 
     /**
-     * Retourne la portée globale sécurisée de l'environnement courant.
+     * Retourne la portée globale de l'environnement courant.
      *
      * @private
-     * @returns {any} Contexte global (globalThis, window, self ou objet vide).
+     * @static
+     * @method #getGlobalScope
+     * @returns {any} Contexte global (`globalThis`, `window`, `self` ou objet vide).
+     *
+     * @example <caption>Exemple 1 : Récupérer le scope global</caption>
+     * const scope = NStorage.#getGlobalScope();
+     *
+     * @example <caption>Exemple 2 : Accéder à localStorage via le scope</caption>
+     * const ls = NStorage.#getGlobalScope()?.localStorage;
      */
     static #getGlobalScope() {
         if (typeof globalThis !== 'undefined') return globalThis;
@@ -887,12 +1013,20 @@ export class NStorage {
     }
 
     /**
-     * Replacer JSON sécurisé pour gérer les types non standards (BigInt, etc.).
+     * Replacer JSON pour convertir les valeurs `BigInt` en nombres.
      *
      * @private
+     * @static
+     * @method #jsonReplacer
      * @param {string} _key - Nom de la propriété.
      * @param {any} value - Valeur à sérialiser.
      * @returns {any} Valeur adaptée pour JSON.
+     *
+     * @example <caption>Exemple 1 : Conversion d'un BigInt</caption>
+     * NStorage.#jsonReplacer('id', 42n); // 42
+     *
+     * @example <caption>Exemple 2 : Valeur standard inchangée</caption>
+     * NStorage.#jsonReplacer('name', 'Alice'); // 'Alice'
      */
     static #jsonReplacer(_key, value) {
         if (typeof value === 'bigint') {
@@ -902,29 +1036,26 @@ export class NStorage {
     }
 
     /**
-     * Libère les références internes de pilote et d'état de l'instance.
+     * Réinitialise les références internes de pilote et le stockage mémoire de `NStorage`.
      *
+     * @static
+     * @method destroy
      * @returns {void}
      *
-     * @example <caption>Exemple 1 : Détruire l'instance NStorage</caption>
-     * NStorage.configure({ prefix: 'tmp:' });
+     * @example <caption>Exemple 1 : Réinitialiser NStorage</caption>
      * NStorage.destroy();
-     * console.log(storage.isDestroyed); // true
      *
-     * @example <caption>Exemple 2 : Vérifier la disponibilité après destruction</caption>
+     * @example <caption>Exemple 2 : Nettoyer entre deux tests</caption>
      * NStorage.destroy();
-     * console.log(storage.isAvailable); // false
+     * console.log(NStorage.length); // 0
      */
     static destroy() {
+        NStorage.#memory.clear();
         NStorage.#adapter = null;
         NStorage.#driver = null;
-        NStorage.#prefix = '';
-        NStorage.#context = '';
-        NStorage.#defaultTtl = 0;
         NStorage.#initialized = false;
     }
 }
 
-NObject.registerStorage(NStorage);
 
 export default NStorage;

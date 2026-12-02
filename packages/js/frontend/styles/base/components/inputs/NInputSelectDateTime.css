@@ -1,0 +1,27 @@
+/**
+ * @file NInputSelectDateTime.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NInputSelectDateTime` (`.n-inputselectdatetime`).
+ */
+
+.n-inputselectdatetime__box {
+    padding: var(--n-space-1) var(--n-space-2);
+}
+
+.n-inputselectdatetime__fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--n-space-2);
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.n-inputselectdatetime__field {
+    flex: 1 1 5rem;
+    min-width: 4.5rem;
+}
+
+.n-inputselectdatetime__month {
+    flex: 1.5 1 7rem;
+}

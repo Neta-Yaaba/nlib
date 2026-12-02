@@ -1,26 +1,22 @@
 /**
  * @file NDataSynchronizer.js
- * @package @nlib/js-backend
- * @description Moteur générique de synchronisation bidirectionnelle offline-first entre le client
- * et un serveur distant via `NNet` dans l'écosystème NLib :
- * - Enregistrement multi-collections avec configuration indépendante (`register`, `unregister`).
- * - File d'attente persistante des modifications locales (`trackChange` : `create`, `update`, `delete`).
- * - Synchronisation Push par lots avec identifiants d'opération uniques, confirmations individuelles et reprise après interruption.
- * - Synchronisation Pull paginée par curseur persistant avec émission d'événements `'apply'` et `'pull'` (déléguant l'écriture applicative à l'appelant).
- * - Détection et résolution des conflits par versionnement (`serverWins`, `clientWins`, `manual`, `merge`).
- * - Déclenchement manuel ou automatique (démarrage, retour en ligne, modification locale, intervalle).
+ * @module @nlib/js-backend/requests/NDataSynchronizer
+ * @description Moteur de synchronisation bidirectionnelle offline-first via `NNetwork`.
+ * @see NObject
+ * @see NIDB
+ * @see NNetwork
  */
 
 import { NObject } from '../core/NObject.js';
-import { NIndexedDB } from '../database/NIndexedDB.js';
-import { NUtil } from '../utils/NUtil.js';
+import { NIDB } from '../database/NIDB.js';
+import NJson from '../utils/NJson.js';
 import { NLog } from '../log/NLog.js';
-import { NNet } from './NNet.js';
+import { NNetwork } from './NNetwork.js';
 
 /**
  * @class NDataSynchronizer
  * @extends NObject
- * @description Moteur événementiel de synchronisation bidirectionnelle (Push/Pull) offline-first pour NLib.
+ * @classdesc Moteur événementiel de synchronisation bidirectionnelle (Push/Pull) offline-first pour NLib.
  *
  * @example <caption>Exemple 1 : Configuration multi-collections et application des changements via événements</caption>
  * const syncEngine = new NDataSynchronizer({ network: myNetwork });
@@ -50,7 +46,7 @@ export class NDataSynchronizer extends NObject {
     // =========================================================================
 
     /**
-     * Instance `NNet` utilisée pour les échanges HTTP/HTTPS avec le serveur.
+     * Instance `NNetwork` utilisée pour les échanges HTTP/HTTPS avec le serveur.
      * @type {any}
      * @private
      */
@@ -201,7 +197,7 @@ export class NDataSynchronizer extends NObject {
      *
      * @constructor
      * @param {Object} [options={}] - Options de configuration du moteur de synchronisation.
-     * @param {any} [options.network] - Instance `NNet` (par défaut `NNet`).
+     * @param {any} [options.network] - Instance `NNetwork` (par défaut `NNetwork`).
      * @param {NIndexedDB} [options.metaDb] - Base `NIndexedDB` dédiée aux métadonnées de synchronisation.
      * @param {string} [options.metaDbName='nlib_sync_meta'] - Nom de la base de métadonnées créée automatiquement si `metaDb` est omis.
      * @param {Object} [options.retry] - Politique de tentatives (`{ maxAttempts, baseDelayMs, maxDelayMs }`).
@@ -220,38 +216,57 @@ export class NDataSynchronizer extends NObject {
      */
     constructor(options = {}) {
         super(options);
-        const opts = (options && typeof options === 'object') ? options : {};
+        const opts = NJson.isPlainObject(options) ? options : {};
 
-        this.#network = opts.network || NNet || null;
+        this.#network = opts.network || NNetwork || null;
 
         if (opts.metaDb) {
             this.#metaDb = opts.metaDb;
         } else {
-            const metaName = (typeof opts.metaDbName === 'string' && opts.metaDbName.trim())
-                ? opts.metaDbName.trim()
-                : 'nlib_sync_meta';
-            this.#metaDb = new NIndexedDB({
-                name: metaName,
-                version: 1,
-                stores: [
-                    { name: 'outbox', keyPath: 'operationId', autoIncrement: false, indexes: [{ name: 'by_collection', keyPath: 'collection' }] },
-                    { name: 'cursors', keyPath: 'collection', autoIncrement: false },
-                    { name: 'conflicts', keyPath: 'conflictId', autoIncrement: false, indexes: [{ name: 'by_collection', keyPath: 'collection' }] }
-                ]
-            });
+            const metaName = NJson.getString(opts, 'metaDbName', '').trim() || 'nlib_sync_meta';
+            const prefix = `__sync__:${metaName}:`;
+            this.#metaDb = {
+                isAvailable: NIDB.isAvailable,
+                async put(storeName, value) {
+                    const pk = storeName === 'outbox'
+                        ? value?.operationId
+                        : (storeName === 'conflicts' ? value?.conflictId : value?.collection);
+                    return NIDB.put(`${prefix}${storeName}:${pk}`, value);
+                },
+                async get(storeName, key) {
+                    return NIDB.get(`${prefix}${storeName}:${key}`);
+                },
+                async delete(storeName, key) {
+                    return NIDB.delete(`${prefix}${storeName}:${key}`);
+                },
+                async getAll(storeName) {
+                    const res = await NIDB.getAll();
+                    if (!res?.ok || !Array.isArray(res.data)) {
+                        return res;
+                    }
+                    const storePrefix = `${prefix}${storeName}:`;
+                    return {
+                        ...res,
+                        data: res.data
+                            .filter((item) => item && typeof item.id === 'string' && item.id.startsWith(storePrefix))
+                            .map((item) => item.data)
+                    };
+                },
+                close() {}
+            };
         }
 
-        if (opts.retry && typeof opts.retry === 'object') {
+        if (NJson.isPlainObject(opts.retry)) {
             this.#retryConfig = {
-                maxAttempts: Math.max(1, Math.trunc(opts.retry.maxAttempts ?? 3)),
-                baseDelayMs: Math.max(50, Math.trunc(opts.retry.baseDelayMs ?? 500)),
-                maxDelayMs: Math.max(500, Math.trunc(opts.retry.maxDelayMs ?? 10000))
+                maxAttempts: Math.max(1, NJson.getInt(opts.retry, 'maxAttempts', 3)),
+                baseDelayMs: Math.max(50, NJson.getInt(opts.retry, 'baseDelayMs', 500)),
+                maxDelayMs: Math.max(500, NJson.getInt(opts.retry, 'maxDelayMs', 10000))
             };
         }
 
         this.#protocol = this.#buildProtocol(opts.protocol);
-        this.#allowUnappliedPull = Boolean(opts.allowUnappliedPull);
-        this.#usingMemoryFallback = Boolean(this.#metaDb && this.#metaDb.isAvailable === false);
+        this.#allowUnappliedPull = NJson.getBoolean(opts, 'allowUnappliedPull', false);
+        this.#usingMemoryFallback = !this.#isMetaDbAvailable();
         this.configureAutoSync(opts.autoSync);
         this.#applyAutoSyncTriggers();
     }
@@ -390,20 +405,19 @@ export class NDataSynchronizer extends NObject {
         }
 
         const id = collectionId.trim();
-        const cfg = (config && typeof config === 'object') ? config : {};
+        const cfg = NJson.isPlainObject(config) ? config : {};
 
-        if (typeof cfg.endpoint !== 'string' || !cfg.endpoint.trim()) {
+        const endpoint = NJson.getString(cfg, 'endpoint', '').trim();
+        if (!endpoint) {
             NLog?.warn?.(`NDataSynchronizer.register: Endpoint requis pour la collection "${id}".`);
             return false;
         }
-
-        const endpoint = cfg.endpoint.trim();
         if (endpoint.startsWith('http://') && !endpoint.startsWith('http://localhost') && !endpoint.startsWith('http://127.0.0.1')) {
             NLog?.warn?.(`NDataSynchronizer.register: Il est recommandé d'utiliser HTTPS pour "${id}".`, { endpoint });
         }
 
         const allowedStrategies = ['serverWins', 'clientWins', 'manual', 'merge'];
-        const conflictStrategy = cfg.conflictStrategy || 'serverWins';
+        const conflictStrategy = NJson.getString(cfg, 'conflictStrategy', 'serverWins') || 'serverWins';
         if (!allowedStrategies.includes(conflictStrategy)) {
             NLog?.warn?.(`NDataSynchronizer.register: Stratégie de conflit invalide "${conflictStrategy}" pour "${id}".`);
             return false;
@@ -412,14 +426,14 @@ export class NDataSynchronizer extends NObject {
         const normalized = {
             id,
             endpoint,
-            primaryKey: (typeof cfg.primaryKey === 'string' && cfg.primaryKey.trim()) ? cfg.primaryKey.trim() : 'id',
-            versionField: (typeof cfg.versionField === 'string' && cfg.versionField.trim()) ? cfg.versionField.trim() : 'version',
-            enabled: cfg.enabled !== undefined ? Boolean(cfg.enabled) : true,
+            primaryKey: NJson.getString(cfg, 'primaryKey', '').trim() || 'id',
+            versionField: NJson.getString(cfg, 'versionField', '').trim() || 'version',
+            enabled: NJson.getBoolean(cfg, 'enabled', true),
             conflictStrategy,
             mergeResolver: typeof cfg.mergeResolver === 'function' ? cfg.mergeResolver : null,
-            batchSize: Math.max(1, Math.trunc(cfg.batchSize ?? 50)),
-            pullLimit: Math.max(1, Math.trunc(cfg.pullLimit ?? 100)),
-            maxPages: Math.max(1, Math.trunc(cfg.maxPages ?? 50))
+            batchSize: Math.max(1, NJson.getInt(cfg, 'batchSize', 50)),
+            pullLimit: Math.max(1, NJson.getInt(cfg, 'pullLimit', 100)),
+            maxPages: Math.max(1, NJson.getInt(cfg, 'maxPages', 50))
         };
 
         this.#collections.set(id, normalized);
@@ -450,7 +464,7 @@ export class NDataSynchronizer extends NObject {
         const id = collectionId.trim();
         const timer = this.#listeners.debounceTimers.get(id);
         if (timer) {
-            NUtil.clearTimeout(timer);
+            clearTimeout(timer);
             this.#listeners.debounceTimers.delete(id);
         }
         this.#controlFlags.delete(id);
@@ -473,14 +487,14 @@ export class NDataSynchronizer extends NObject {
     configureAutoSync(autoSyncOptions = {}) {
         if (typeof autoSyncOptions === 'boolean') {
             this.#autoSync.enabled = autoSyncOptions;
-        } else if (autoSyncOptions && typeof autoSyncOptions === 'object') {
+        } else if (NJson.isPlainObject(autoSyncOptions)) {
             this.#autoSync = {
-                enabled: Boolean(autoSyncOptions.enabled ?? this.#autoSync.enabled),
-                onStart: Boolean(autoSyncOptions.onStart ?? this.#autoSync.onStart),
-                onOnline: autoSyncOptions.onOnline !== undefined ? Boolean(autoSyncOptions.onOnline) : this.#autoSync.onOnline,
-                onLocalChange: Boolean(autoSyncOptions.onLocalChange ?? this.#autoSync.onLocalChange),
-                onLocalChangeDelay: Math.max(100, Math.trunc(autoSyncOptions.onLocalChangeDelay ?? this.#autoSync.onLocalChangeDelay)),
-                interval: Math.max(0, Math.trunc(autoSyncOptions.interval ?? this.#autoSync.interval))
+                enabled: NJson.getBoolean(autoSyncOptions, 'enabled', this.#autoSync.enabled),
+                onStart: NJson.getBoolean(autoSyncOptions, 'onStart', this.#autoSync.onStart),
+                onOnline: NJson.getBoolean(autoSyncOptions, 'onOnline', this.#autoSync.onOnline),
+                onLocalChange: NJson.getBoolean(autoSyncOptions, 'onLocalChange', this.#autoSync.onLocalChange),
+                onLocalChangeDelay: Math.max(100, NJson.getInt(autoSyncOptions, 'onLocalChangeDelay', this.#autoSync.onLocalChangeDelay)),
+                interval: Math.max(0, NJson.getInt(autoSyncOptions, 'interval', this.#autoSync.interval))
             };
         }
 
@@ -529,18 +543,19 @@ export class NDataSynchronizer extends NObject {
             return null;
         }
 
-        const baseVersion = options.baseVersion ?? (
-            (recordOrKey && typeof recordOrKey === 'object') ? (recordOrKey[col.versionField] ?? null) : null
+        const opts = NJson.isPlainObject(options) ? options : {};
+        const baseVersion = opts.baseVersion ?? (
+            NJson.isPlainObject(recordOrKey) ? (recordOrKey[col.versionField] ?? null) : null
         );
 
         const operation = {
-            operationId: options.operationId || NUtil.uuid(),
+            operationId: opts.operationId || this.#generateUuid(),
             collection: col.id,
             action: normalizedAction,
             recordId,
-            data: (normalizedAction !== 'delete' && recordOrKey && typeof recordOrKey === 'object') ? { ...recordOrKey } : null,
+            data: (normalizedAction !== 'delete' && NJson.isPlainObject(recordOrKey)) ? { ...recordOrKey } : null,
             baseVersion,
-            force: Boolean(options.force),
+            force: NJson.getBoolean(opts, 'force', false),
             createdAt: Date.now(),
             attempts: 0,
             lastError: null
@@ -857,7 +872,7 @@ export class NDataSynchronizer extends NObject {
         } else if (resolution === 'clientWins') {
             const enqueued = await this.#enqueueClientWin(col, conflict);
             if (!enqueued) return false;
-        } else if (resolution && typeof resolution === 'object' && !Array.isArray(resolution) && Object.keys(resolution).length > 0) {
+        } else if (NJson.isPlainObject(resolution) && NJson.size(resolution) > 0) {
             const merged = {
                 ...resolution,
                 [col.primaryKey]: conflict.recordId,
@@ -1267,10 +1282,23 @@ export class NDataSynchronizer extends NObject {
     /**
      * Vérifie un changement distant par rapport à la file `outbox`, gère un éventuel conflit,
      * et émet `'apply'` pour déléguer la persistance métier à l'application.
+     *
      * @private
+     * @async
+     * @method #processRemoteChange
+     * @param {Object} col - Configuration de la collection.
+     * @param {Object} st - État de la collection.
+     * @param {Object} change - Changement distant reçu.
+     * @returns {Promise<boolean>} `true` si le changement a été appliqué ou géré.
+     *
+     * @example <caption>Exemple 1 : Traiter une mise à jour distante</caption>
+     * await this.#processRemoteChange(col, st, { action: 'update', id: 'c1', data: { id: 'c1', nom: 'A' } });
+     *
+     * @example <caption>Exemple 2 : Traiter une suppression distante</caption>
+     * await this.#processRemoteChange(col, st, { action: 'delete', id: 'c1' });
      */
     async #processRemoteChange(col, st, change) {
-        if (!change || typeof change !== 'object') {
+        if (!NJson.isPlainObject(change)) {
             NLog?.warn?.(`NDataSynchronizer: Modification distante invalide sur "${col.id}".`, {
                 code: 'INVALID_REMOTE_CHANGE',
                 change
@@ -1428,12 +1456,25 @@ export class NDataSynchronizer extends NObject {
 
     /**
      * Détecte et résout un conflit selon la stratégie configurée sur la collection.
+     *
      * @private
+     * @async
+     * @method #handleConflict
+     * @param {Object} col - Configuration de la collection.
+     * @param {Object} st - État de la collection.
+     * @param {Object} rawConflict - Données brutes du conflit.
+     * @returns {Promise<boolean>} `true` si le conflit est résolu ou persisté.
+     *
+     * @example <caption>Exemple 1 : Résoudre un conflit en mode serverWins</caption>
+     * await this.#handleConflict(col, st, { recordId: 'c1', serverRecord: { id: 'c1' } });
+     *
+     * @example <caption>Exemple 2 : Enregistrer un conflit manuel</caption>
+     * await this.#handleConflict(manualCol, st, { recordId: 'c2', clientVersion: 1, serverVersion: 2 });
      */
     async #handleConflict(col, st, rawConflict) {
         st.conflictCount += 1;
         const conflict = {
-            conflictId: NUtil.uuid(),
+            conflictId: this.#generateUuid(),
             collection: col.id,
             operationId: rawConflict.operationId || null,
             recordId: rawConflict.recordId,
@@ -1485,7 +1526,7 @@ export class NDataSynchronizer extends NObject {
         if (col.conflictStrategy === 'merge' && typeof col.mergeResolver === 'function') {
             try {
                 const merged = await col.mergeResolver(conflict);
-                if (merged !== null && typeof merged === 'object' && !Array.isArray(merged) && Object.keys(merged).length > 0) {
+                if (NJson.isPlainObject(merged) && NJson.size(merged) > 0) {
                     const finalRecord = {
                         ...merged,
                         [col.primaryKey]: conflict.recordId,
@@ -1576,13 +1617,27 @@ export class NDataSynchronizer extends NObject {
     // Méthodes privées — Déclencheurs AutoSync
     // =========================================================================
 
+    /**
+     * Attache les déclencheurs automatiques de synchronisation (démarrage, retour en ligne, intervalle).
+     *
+     * @private
+     * @method #applyAutoSyncTriggers
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Activer les déclencheurs configurés</caption>
+     * this.#applyAutoSyncTriggers();
+     *
+     * @example <caption>Exemple 2 : Réappliquer après modification de configuration</caption>
+     * this.#clearAutoSyncTriggers();
+     * this.#applyAutoSyncTriggers();
+     */
     #applyAutoSyncTriggers() {
         if (!this.#autoSync.enabled) {
             return;
         }
 
         if (this.#autoSync.onStart) {
-            NUtil.setTimeout(() => {
+            setTimeout(() => {
                 if (!this.isDestroyed) this.sync();
             }, 0);
         }
@@ -1603,6 +1658,20 @@ export class NDataSynchronizer extends NObject {
         }
     }
 
+    /**
+     * Détache tous les écouteurs et minuteurs de synchronisation automatique.
+     *
+     * @private
+     * @method #clearAutoSyncTriggers
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Nettoyer les déclencheurs avant destruction</caption>
+     * this.#clearAutoSyncTriggers();
+     *
+     * @example <caption>Exemple 2 : Réinitialiser avant reconfiguration</caption>
+     * this.#clearAutoSyncTriggers();
+     * this.#applyAutoSyncTriggers();
+     */
     #clearAutoSyncTriggers() {
         if (this.#listeners.onlineHandler && typeof globalThis !== 'undefined' && typeof globalThis.removeEventListener === 'function') {
             globalThis.removeEventListener('online', this.#listeners.onlineHandler);
@@ -1615,17 +1684,31 @@ export class NDataSynchronizer extends NObject {
         }
 
         for (const timer of this.#listeners.debounceTimers.values()) {
-            NUtil.clearTimeout(timer);
+            clearTimeout(timer);
         }
         this.#listeners.debounceTimers.clear();
     }
 
+    /**
+     * Planifie une synchronisation différée (debounce) suite à une modification locale.
+     *
+     * @private
+     * @method #scheduleLocalChangeSync
+     * @param {string} collectionId - Identifiant de la collection modifiée.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Planifier la synchronisation d'une collection</caption>
+     * this.#scheduleLocalChangeSync('clients');
+     *
+     * @example <caption>Exemple 2 : Replanifier après une nouvelle modification</caption>
+     * this.#scheduleLocalChangeSync('orders');
+     */
     #scheduleLocalChangeSync(collectionId) {
         const existing = this.#listeners.debounceTimers.get(collectionId);
         if (existing) {
-            NUtil.clearTimeout(existing);
+            clearTimeout(existing);
         }
-        const timer = NUtil.setTimeout(() => {
+        const timer = setTimeout(() => {
             this.#listeners.debounceTimers.delete(collectionId);
             if (!this.isDestroyed && this.#isOnline()) {
                 this.sync(collectionId);
@@ -1638,6 +1721,37 @@ export class NDataSynchronizer extends NObject {
     // Méthodes privées — Persistance des métadonnées (IDB + repli mémoire)
     // =========================================================================
 
+    /**
+     * Indique si la base de métadonnées IndexedDB est disponible dans l'environnement courant.
+     *
+     * @private
+     * @method #isMetaDbAvailable
+     * @returns {boolean} `true` si `metaDb` est utilisable.
+     *
+     * @example <caption>Exemple 1 : Vérifier la disponibilité avant lecture</caption>
+     * if (this.#isMetaDbAvailable()) { /* ... *\/ }
+     *
+     * @example <caption>Exemple 2 : Détecter le mode de repli</caption>
+     * this.#usingMemoryFallback = !this.#isMetaDbAvailable();
+     */
+    #isMetaDbAvailable() {
+        return Boolean(this.#metaDb && this.#metaDb.isAvailable !== false && typeof indexedDB !== 'undefined');
+    }
+
+    /**
+     * Active le mode de repli mémoire et journalise un avertissement unique.
+     *
+     * @private
+     * @method #markMemoryFallback
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Basculer en repli mémoire</caption>
+     * this.#markMemoryFallback();
+     *
+     * @example <caption>Exemple 2 : Vérifier l'état du mode mémoire</caption>
+     * this.#markMemoryFallback();
+     * console.log(this.getStatus().persistenceMode); // 'memory'
+     */
     #markMemoryFallback() {
         this.#usingMemoryFallback = true;
         if (!this.#memoryWarningLogged) {
@@ -1646,10 +1760,40 @@ export class NDataSynchronizer extends NObject {
         }
     }
 
+    /**
+     * Retourne le nom du champ clé primaire pour un store de métadonnées donné.
+     *
+     * @private
+     * @method #getMetaKeyField
+     * @param {'outbox'|'cursors'|'conflicts'} storeName - Nom du store.
+     * @returns {string} Nom du champ clé.
+     *
+     * @example <caption>Exemple 1 : Clé du store outbox</caption>
+     * this.#getMetaKeyField('outbox'); // 'operationId'
+     *
+     * @example <caption>Exemple 2 : Clé du store cursors</caption>
+     * this.#getMetaKeyField('cursors'); // 'collection'
+     */
     #getMetaKeyField(storeName) {
         return storeName === 'outbox' ? 'operationId' : (storeName === 'conflicts' ? 'conflictId' : 'collection');
     }
 
+    /**
+     * Enregistre une entrée de métadonnées dans IndexedDB ou dans le repli mémoire.
+     *
+     * @private
+     * @async
+     * @method #metaPut
+     * @param {'outbox'|'cursors'|'conflicts'} storeName - Nom du store cible.
+     * @param {Object} value - Objet à persister.
+     * @returns {Promise<boolean>} `true` si l'enregistrement a réussi.
+     *
+     * @example <caption>Exemple 1 : Enregistrer un curseur</caption>
+     * await this.#metaPut('cursors', { collection: 'clients', cursor: 'c_10' });
+     *
+     * @example <caption>Exemple 2 : Enregistrer une opération outbox</caption>
+     * await this.#metaPut('outbox', operation);
+     */
     async #metaPut(storeName, value) {
         const keyField = this.#getMetaKeyField(storeName);
         const key = value?.[keyField];
@@ -1657,7 +1801,7 @@ export class NDataSynchronizer extends NObject {
             this.#memoryTombstones[storeName].delete(key);
         }
 
-        if (this.#metaDb && this.#metaDb.isAvailable !== false) {
+        if (this.#isMetaDbAvailable()) {
             const res = await this.#metaDb.put(storeName, value);
             if (res?.ok) {
                 if (key !== undefined && key !== null) {
@@ -1671,6 +1815,22 @@ export class NDataSynchronizer extends NObject {
         return true;
     }
 
+    /**
+     * Récupère une entrée de métadonnées par sa clé.
+     *
+     * @private
+     * @async
+     * @method #metaGet
+     * @param {'outbox'|'cursors'|'conflicts'} storeName - Nom du store source.
+     * @param {string} key - Clé recherchée.
+     * @returns {Promise<Object|null>} Entrée trouvée ou `null`.
+     *
+     * @example <caption>Exemple 1 : Lire un curseur</caption>
+     * const cursor = await this.#metaGet('cursors', 'clients');
+     *
+     * @example <caption>Exemple 2 : Lire un conflit</caption>
+     * const conflict = await this.#metaGet('conflicts', conflictId);
+     */
     async #metaGet(storeName, key) {
         if (this.#memoryTombstones[storeName].has(key)) {
             return null;
@@ -1678,7 +1838,7 @@ export class NDataSynchronizer extends NObject {
         if (this.#memoryFallback[storeName].has(key)) {
             return this.#memoryFallback[storeName].get(key) || null;
         }
-        if (this.#metaDb && this.#metaDb.isAvailable !== false) {
+        if (this.#isMetaDbAvailable()) {
             const res = await this.#metaDb.get(storeName, key);
             if (res?.ok) return res.data ?? null;
             this.#markMemoryFallback();
@@ -1686,8 +1846,24 @@ export class NDataSynchronizer extends NObject {
         return null;
     }
 
+    /**
+     * Supprime une entrée de métadonnées par sa clé.
+     *
+     * @private
+     * @async
+     * @method #metaDelete
+     * @param {'outbox'|'cursors'|'conflicts'} storeName - Nom du store cible.
+     * @param {string} key - Clé à supprimer.
+     * @returns {Promise<boolean>} `true` si la suppression a réussi.
+     *
+     * @example <caption>Exemple 1 : Supprimer une opération confirmée</caption>
+     * await this.#metaDelete('outbox', opId);
+     *
+     * @example <caption>Exemple 2 : Supprimer un conflit résolu</caption>
+     * await this.#metaDelete('conflicts', conflictId);
+     */
     async #metaDelete(storeName, key) {
-        if (this.#metaDb && this.#metaDb.isAvailable !== false) {
+        if (this.#isMetaDbAvailable()) {
             const res = await this.#metaDb.delete(storeName, key);
             if (res?.ok) {
                 this.#memoryFallback[storeName].delete(key);
@@ -1702,11 +1878,26 @@ export class NDataSynchronizer extends NObject {
         return true;
     }
 
+    /**
+     * Récupère toutes les entrées d'un store de métadonnées (IndexedDB + repli mémoire).
+     *
+     * @private
+     * @async
+     * @method #metaGetAll
+     * @param {'outbox'|'cursors'|'conflicts'} storeName - Nom du store source.
+     * @returns {Promise<Array<Object>>} Liste des entrées actives.
+     *
+     * @example <caption>Exemple 1 : Lister toutes les opérations outbox</caption>
+     * const ops = await this.#metaGetAll('outbox');
+     *
+     * @example <caption>Exemple 2 : Lister tous les conflits</caption>
+     * const conflicts = await this.#metaGetAll('conflicts');
+     */
     async #metaGetAll(storeName) {
         const keyField = this.#getMetaKeyField(storeName);
         const merged = new Map();
 
-        if (this.#metaDb && this.#metaDb.isAvailable !== false) {
+        if (this.#isMetaDbAvailable()) {
             const res = await this.#metaDb.getAll(storeName);
             if (res?.ok && Array.isArray(res.data)) {
                 for (const item of res.data) {
@@ -1729,6 +1920,21 @@ export class NDataSynchronizer extends NObject {
         return Array.from(merged.values());
     }
 
+    /**
+     * Retourne les opérations en attente pour une collection, triées chronologiquement.
+     *
+     * @private
+     * @async
+     * @method #getPendingOpsForCollection
+     * @param {string} collectionId - Identifiant de la collection.
+     * @returns {Promise<Array<Object>>} Opérations en attente triées par `createdAt`.
+     *
+     * @example <caption>Exemple 1 : Lire la file d'attente d'une collection</caption>
+     * const ops = await this.#getPendingOpsForCollection('clients');
+     *
+     * @example <caption>Exemple 2 : Compter les opérations en attente</caption>
+     * const count = (await this.#getPendingOpsForCollection('orders')).length;
+     */
     async #getPendingOpsForCollection(collectionId) {
         const all = await this.#metaGetAll('outbox');
         return all
@@ -1736,6 +1942,21 @@ export class NDataSynchronizer extends NObject {
             .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     }
 
+    /**
+     * Met à jour le compteur `pendingCount` d'une collection.
+     *
+     * @private
+     * @async
+     * @method #refreshPendingCount
+     * @param {string} collectionId - Identifiant de la collection.
+     * @returns {Promise<void>}
+     *
+     * @example <caption>Exemple 1 : Actualiser après trackChange</caption>
+     * await this.#refreshPendingCount('clients');
+     *
+     * @example <caption>Exemple 2 : Actualiser après résolution de conflit</caption>
+     * await this.#refreshPendingCount('orders');
+     */
     async #refreshPendingCount(collectionId) {
         const st = this.#collectionStates.get(collectionId);
         if (st) {
@@ -1744,6 +1965,21 @@ export class NDataSynchronizer extends NObject {
         }
     }
 
+    /**
+     * Met à jour le compteur `conflictCount` d'une collection.
+     *
+     * @private
+     * @async
+     * @method #refreshConflictCount
+     * @param {string} collectionId - Identifiant de la collection.
+     * @returns {Promise<void>}
+     *
+     * @example <caption>Exemple 1 : Actualiser après résolution de conflit</caption>
+     * await this.#refreshConflictCount('clients');
+     *
+     * @example <caption>Exemple 2 : Actualiser en fin de cycle</caption>
+     * await this.#refreshConflictCount('orders');
+     */
     async #refreshConflictCount(collectionId) {
         const st = this.#collectionStates.get(collectionId);
         if (st) {
@@ -1756,8 +1992,22 @@ export class NDataSynchronizer extends NObject {
     // Méthodes privées — Protocole, Retry, Réseau & Utilitaires
     // =========================================================================
 
+    /**
+     * Construit l'adaptateur de protocole Push/Pull à partir des fonctions personnalisées ou par défaut.
+     *
+     * @private
+     * @method #buildProtocol
+     * @param {Object} [custom={}] - Fonctions personnalisées de formatage et de parsing.
+     * @returns {Object} Adaptateur de protocole normalisé.
+     *
+     * @example <caption>Exemple 1 : Protocole par défaut</caption>
+     * const proto = this.#buildProtocol();
+     *
+     * @example <caption>Exemple 2 : Protocole personnalisé</caption>
+     * const proto = this.#buildProtocol({ formatPushRequest: (col, ops) => ({ items: ops }) });
+     */
     #buildProtocol(custom = {}) {
-        const p = (custom && typeof custom === 'object') ? custom : {};
+        const p = NJson.isPlainObject(custom) ? custom : {};
         return {
             formatPushRequest: typeof p.formatPushRequest === 'function'
                 ? p.formatPushRequest
@@ -1786,6 +2036,22 @@ export class NDataSynchronizer extends NObject {
         };
     }
 
+    /**
+     * Exécute une requête réseau avec réessais progressifs (backoff exponentiel).
+     *
+     * @private
+     * @async
+     * @method #sendWithRetry
+     * @param {Function} fn - Fonction asynchrone exécutant la requête réseau.
+     * @param {string} collectionId - Identifiant de la collection concernée.
+     * @returns {Promise<Object|null>} Dernière réponse réseau reçue.
+     *
+     * @example <caption>Exemple 1 : Envoyer un lot Push avec retry</caption>
+     * const res = await this.#sendWithRetry(() => this.#network.post(url, body), 'clients');
+     *
+     * @example <caption>Exemple 2 : Récupérer une page Pull avec retry</caption>
+     * const res = await this.#sendWithRetry(() => this.#network.get(url, { params }), 'orders');
+     */
     async #sendWithRetry(fn, collectionId) {
         let attempt = 0;
         let lastRes = null;
@@ -1813,13 +2079,51 @@ export class NDataSynchronizer extends NObject {
                     this.#retryConfig.maxDelayMs,
                     this.#retryConfig.baseDelayMs * (2 ** (attempt - 1))
                 );
-                await NUtil.sleep(delay);
+                await new Promise((resolve) => setTimeout(resolve, delay));
             }
         }
 
         return lastRes;
     }
 
+    /**
+     * Génère un identifiant unique UUID v4.
+     *
+     * @private
+     * @method #generateUuid
+     * @returns {string} Identifiant unique généré.
+     *
+     * @example <caption>Exemple 1 : Générer un identifiant d'opération</caption>
+     * const opId = this.#generateUuid();
+     *
+     * @example <caption>Exemple 2 : Générer un identifiant de conflit</caption>
+     * const conflictId = this.#generateUuid();
+     */
+    #generateUuid() {
+        if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+            return crypto.randomUUID();
+        }
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+            const r = Math.floor(Math.random() * 16);
+            const v = c === 'x' ? r : ((r & 0x3) | 0x8);
+            return v.toString(16);
+        });
+    }
+
+    /**
+     * Crée l'objet d'état initial pour une collection enregistrée.
+     *
+     * @private
+     * @method #createInitialCollectionState
+     * @param {string} id - Identifiant de la collection.
+     * @returns {Object} État initial de la collection.
+     *
+     * @example <caption>Exemple 1 : Initialiser l'état de 'clients'</caption>
+     * const st = this.#createInitialCollectionState('clients');
+     *
+     * @example <caption>Exemple 2 : Initialiser l'état de 'orders'</caption>
+     * const st = this.#createInitialCollectionState('orders');
+     */
     #createInitialCollectionState(id) {
         return {
             collection: id,
@@ -1837,6 +2141,20 @@ export class NDataSynchronizer extends NObject {
         };
     }
 
+    /**
+     * Normalise un nom d'action de synchronisation vers `'create'`, `'update'` ou `'delete'`.
+     *
+     * @private
+     * @method #normalizeAction
+     * @param {string} action - Action brute reçue.
+     * @returns {'create'|'update'|'delete'|null} Action normalisée ou `null`.
+     *
+     * @example <caption>Exemple 1 : Normaliser 'insert'</caption>
+     * this.#normalizeAction('insert'); // 'create'
+     *
+     * @example <caption>Exemple 2 : Normaliser 'remove'</caption>
+     * this.#normalizeAction('remove'); // 'delete'
+     */
     #normalizeAction(action) {
         const a = String(action || '').toLowerCase().trim();
         if (a === 'add' || a === 'create' || a === 'insert') return 'create';
@@ -1845,6 +2163,19 @@ export class NDataSynchronizer extends NObject {
         return null;
     }
 
+    /**
+     * Indique si le navigateur ou l'environnement courant est en ligne.
+     *
+     * @private
+     * @method #isOnline
+     * @returns {boolean} `true` si la connectivité réseau est active.
+     *
+     * @example <caption>Exemple 1 : Vérifier avant un Push</caption>
+     * if (!this.#isOnline()) return { ok: false, offline: true };
+     *
+     * @example <caption>Exemple 2 : Vérifier dans un intervalle AutoSync</caption>
+     * if (this.#isOnline()) this.sync();
+     */
     #isOnline() {
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
             return false;
@@ -1852,15 +2183,56 @@ export class NDataSynchronizer extends NObject {
         return true;
     }
 
+    /**
+     * Retourne le drapeau de contrôle actif (`'paused'` ou `'stopped'`) pour une collection ou globalement.
+     *
+     * @private
+     * @method #getControlFlag
+     * @param {string} collectionId - Identifiant de la collection.
+     * @returns {string|null} Drapeau actif ou `null`.
+     *
+     * @example <caption>Exemple 1 : Lire le drapeau d'une collection</caption>
+     * const flag = this.#getControlFlag('clients');
+     *
+     * @example <caption>Exemple 2 : Vérifier l'état de pause</caption>
+     * if (this.#getControlFlag('orders') === 'paused') { /* ... *\/ }
+     */
     #getControlFlag(collectionId) {
         return this.#controlFlags.get(collectionId) || this.#controlFlags.get('*') || null;
     }
 
+    /**
+     * Indique si la synchronisation d'une collection est en pause ou arrêtée.
+     *
+     * @private
+     * @method #isPausedOrStopped
+     * @param {string} collectionId - Identifiant de la collection.
+     * @returns {boolean} `true` si la collection est en pause ou arrêtée.
+     *
+     * @example <caption>Exemple 1 : Interrompre une boucle Push</caption>
+     * if (this.#isPausedOrStopped(col.id)) return;
+     *
+     * @example <caption>Exemple 2 : Interrompre une boucle Pull</caption>
+     * if (this.#isPausedOrStopped(col.id)) break;
+     */
     #isPausedOrStopped(collectionId) {
         const flag = this.#getControlFlag(collectionId);
         return flag === 'paused' || flag === 'stopped';
     }
 
+    /**
+     * Détermine le statut global agrégé du moteur à partir des états de toutes les collections.
+     *
+     * @private
+     * @method #resolveGlobalStatusFromCollections
+     * @returns {string} Statut global (`'error'`, `'paused'`, `'completed'` ou `'idle'`).
+     *
+     * @example <caption>Exemple 1 : Calculer le statut global après sync</caption>
+     * this.#globalStatus = this.#resolveGlobalStatusFromCollections();
+     *
+     * @example <caption>Exemple 2 : Retourner le résumé global</caption>
+     * const status = this.#resolveGlobalStatusFromCollections();
+     */
     #resolveGlobalStatusFromCollections() {
         const states = Array.from(this.#collectionStates.values());
         if (states.some((s) => s.status === 'error')) return 'error';

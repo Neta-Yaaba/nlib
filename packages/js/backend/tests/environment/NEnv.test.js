@@ -21,6 +21,7 @@ describe('NEnv (environment/NEnv.js)', () => {
         assert.equal(info.os, NEnv.os);
         assert.equal(info.browser, NEnv.browser);
         assert.equal(info.isDesktop, !NEnv.isMobile && !NEnv.isTablet);
+        assert.equal(NEnv.isMobile && NEnv.isTablet, false);
         assert.equal(typeof NEnv.isAndroid, 'boolean');
         assert.equal(typeof NEnv.isHarmonyOS, 'boolean');
         assert.equal(typeof NEnv.isIOS, 'boolean');

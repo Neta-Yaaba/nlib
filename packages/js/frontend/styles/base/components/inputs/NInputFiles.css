@@ -1,0 +1,17 @@
+/**
+ * @file NInputFiles.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NInputFiles` (`.n-inputfiles`).
+ */
+
+.n-inputfiles__chooser {
+    color: var(--n-text-muted);
+    padding: var(--n-space-1) var(--n-space-2);
+}
+
+.n-inputfiles__files {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-1);
+    margin-top: var(--n-space-1);
+}

@@ -1,0 +1,36 @@
+/**
+ * @file NExplorerItemFrame.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour `NExplorerItemFrame` (`.n-exploreritemframe`).
+ */
+
+.n-exploreritemframe__wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-3);
+    padding: var(--n-space-3);
+}
+
+.n-exploreritemframe__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--n-space-2);
+    border-bottom: var(--n-border);
+    padding-bottom: var(--n-space-2);
+}
+
+.n-exploreritemframe__title {
+    margin: 0;
+    font-size: var(--n-text-xl);
+    font-weight: var(--n-weight-semibold);
+    color: var(--n-text);
+    flex: 1 1 auto;
+}
+
+.n-exploreritemframe__nav {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--n-space-2);
+}

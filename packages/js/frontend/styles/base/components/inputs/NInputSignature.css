@@ -1,0 +1,9 @@
+/**
+ * @file NInputSignature.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NInputSignature` (`.n-inputsignature`).
+ */
+
+.n-inputsignature .n-inputimage__container {
+    background: var(--n-surface);
+}

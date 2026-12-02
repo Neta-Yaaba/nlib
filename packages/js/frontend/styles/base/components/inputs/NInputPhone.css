@@ -1,0 +1,15 @@
+/**
+ * @file NInputPhone.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NInputPhone` (`.n-inputphone`).
+ */
+
+.n-inputphone__code-btn {
+    font-weight: var(--n-weight-medium);
+    color: var(--n-text);
+    white-space: nowrap;
+}
+
+.n-inputphone__datalist {
+    min-width: 14rem;
+}

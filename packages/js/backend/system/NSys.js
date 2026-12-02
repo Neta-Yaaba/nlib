@@ -1,28 +1,23 @@
 /**
  * @file NSys.js
- * @package @nlib/js-backend
- * @description Classe autonome d'inspection et de gestion des ressources système et matérielles
- * dans l'écosystème NLib :
- * - Matériel : Nombre de cœurs CPU (`cpuCores`), architecture (`arch`), mémoire RAM / Heap (`memory`, `deviceMemory`),
- *   écran et densité de pixels (`screen`), état de la batterie (`getBattery`).
- * - Réseau & Connectivité : Qualité de connexion (`network`), écoute des changements en ligne / hors-ligne (`watchNetwork`).
- * - Stockage & Presse-papiers : Quota disque/navigateur (`getStorageQuota`), presse-papiers (`copyToClipboard`, `readFromClipboard`).
- * - Performance & Temps d'activité : Temps d'exécution (`uptime`), horloge haute résolution (`hrtime`), mesure d'exécution (`measure`).
- * - Pont OS Natif : Envoi de commandes système à l'hôte natif (`invokeNative`) lorsqu'exécuté dans une WebView NLib.
- *
- * Exposée sous forme d'instance partagée à initialisation paresseuse via `NSys` (et son alias `NSys`).
+ * @module @nlib/js-backend/system/NSys
+ * @description Gestionnaire statique d'inspection des ressources matérielles, de surveillance réseau, de navigation et du pont OS natif.
+ * @see NEnv
+ * @see NWorker
+ * @see NEvent
+ * @see NNumber
  */
 
 import { NLog } from '../log/NLog.js';
-import { NUtil } from '../utils/NUtil.js';
 import { NEnv } from '../environment/NEnv.js';
-import { NNum } from '../utils/NNum.js';
+import { NJson } from '../utils/NJson.js';
+import { NNumber } from '../utils/NNumber.js';
 import { NEvent } from '../core/NEvent.js';
 import { NWorker } from '../worker/NWorker.js';
 
 /**
  * @class NSys
- * @description Gestionnaire et inspecteur des ressources matérielles et système (Navigateur, WebView OS et Node.js).
+ * @classdesc Gestionnaire et inspecteur statique des ressources matérielles, système et du pont OS natif.
  *
  * @example <caption>Exemple 1 : Inspecter le matériel (CPU, mémoire, écran, réseau) via NSys</caption>
  * console.log(NSys.cpuCores); // ex: 8
@@ -34,8 +29,8 @@ import { NWorker } from '../worker/NWorker.js';
  *     onOffline: () => console.log('Passage en mode hors-ligne SQLite'),
  *     onOnline: () => console.log('Connexion rétablie')
  * });
- * const report = await NSys.measure('Calcul', async () => NUtil.sleep(50));
- * console.log(report.durationMs); // ~50
+ * const report = await NSys.measure('Calcul', async () => 42);
+ * console.log(report.durationMs);
  *
  * @example <caption>Exemple 3 : Quota de stockage, batterie et rapport complet</caption>
  * const storage = await NSys.getStorageQuota();
@@ -69,7 +64,9 @@ export class NSys {
     /**
      * Retourne le nombre de cœurs logiques du processeur (`navigator.hardwareConcurrency` ou `1` par défaut).
      *
-     * @returns {number} Nombre de cœurs logiques CPU.
+     * @readonly
+     * @static
+     * @type {number}
      *
      * @example <caption>Exemple 1 : Lire le nombre de cœurs CPU</caption>
      * console.log(NSys.cpuCores); // ex: 8
@@ -87,7 +84,9 @@ export class NSys {
     /**
      * Retourne l'architecture matérielle du processeur (`'x64'`, `'arm64'`, `'ia32'`, `'arm'`, ou `'unknown'`).
      *
-     * @returns {string} Architecture du processeur.
+     * @readonly
+     * @static
+     * @type {string}
      *
      * @example <caption>Exemple 1 : Obtenir l'architecture</caption>
      * console.log(NSys.arch); // ex: 'x64' ou 'arm64'
@@ -113,7 +112,9 @@ export class NSys {
      * Retourne la mémoire RAM approximative de l'appareil en gigaoctets (`navigator.deviceMemory`),
      * ou `null` si l'information n'est pas exposée par l'environnement.
      *
-     * @returns {number|null} Mémoire RAM en Go (ex: `4`, `8`) ou `null`.
+     * @readonly
+     * @static
+     * @type {number|null}
      *
      * @example <caption>Exemple 1 : Lire la RAM de l'appareil</caption>
      * console.log(NSys.deviceMemory); // ex: 8 ou null
@@ -132,14 +133,16 @@ export class NSys {
      * Retourne l'état actuel de la mémoire du processus JavaScript (Heap JS sous Node.js ou Chrome)
      * avec les valeurs brutes en octets et formatées en `MB` / `GB`.
      *
-     * @returns {{
+     * @readonly
+     * @static
+     * @type {{
      *   used: number,
      *   total: number,
      *   limit: number,
      *   usagePercent: number,
      *   formattedUsed: string,
      *   formattedTotal: string
-     * }} Statistiques d'utilisation mémoire.
+     * }}
      *
      * @example <caption>Exemple 1 : Inspecter la mémoire utilisée</caption>
      * console.log(NSys.memory.formattedUsed); // ex: '14.52 MB'
@@ -164,15 +167,15 @@ export class NSys {
         }
 
         const base = limit > 0 ? limit : total;
-        const usagePercent = base > 0 ? NNum.percentage(used, base, 2) : 0;
+        const usagePercent = base > 0 ? NNumber.percentage(used, base, 2) : 0;
 
         return {
             used,
             total,
             limit,
             usagePercent,
-            formattedUsed: NNum.formatBytes(used),
-            formattedTotal: NNum.formatBytes(total)
+            formattedUsed: NNumber.formatBytes(used),
+            formattedTotal: NNumber.formatBytes(total)
         };
     }
 
@@ -180,7 +183,9 @@ export class NSys {
      * Retourne les dimensions de l'écran, de la fenêtre d'affichage (`viewport`), le ratio de pixels
      * (`devicePixelRatio`) et l'orientation (`'landscape'` ou `'portrait'`).
      *
-     * @returns {{
+     * @readonly
+     * @static
+     * @type {{
      *   width: number,
      *   height: number,
      *   viewportWidth: number,
@@ -188,7 +193,7 @@ export class NSys {
      *   pixelRatio: number,
      *   colorDepth: number,
      *   orientation: 'landscape'|'portrait'
-     * }} Informations sur l'affichage.
+     * }}
      *
      * @example <caption>Exemple 1 : Obtenir la résolution et l'orientation</caption>
      * console.log(NSys.screen.orientation); // 'landscape' ou 'portrait'
@@ -232,13 +237,15 @@ export class NSys {
      * Retourne les informations sur l'état et la qualité de la connexion réseau actuelle
      * (`online`, `effectiveType` : `'4g'`/`'3g'`/`'2g'`/`'slow-2g'`, `downlinkMbps`, `rttMs`, `saveData`).
      *
-     * @returns {{
+     * @readonly
+     * @static
+     * @type {{
      *   online: boolean,
      *   effectiveType: string,
      *   downlinkMbps: number|null,
      *   rttMs: number|null,
      *   saveData: boolean
-     * }} État détaillé du réseau.
+     * }}
      *
      * @example <caption>Exemple 1 : Vérifier l'état et le type de réseau</caption>
      * console.log(NSys.network.online, NSys.network.effectiveType);
@@ -269,6 +276,8 @@ export class NSys {
      * Retourne le temps écoulé depuis l'initialisation (ou le démarrage du processus) en millisecondes
      * (ou en secondes si `inSeconds = true`).
      *
+     * @static
+     * @method uptime
      * @param {boolean} [inSeconds=false] - Si `true`, retourne la durée en secondes.
      * @returns {number} Temps d'activité.
      *
@@ -285,12 +294,14 @@ export class NSys {
         } else if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
             elapsedMs = performance.now();
         }
-        return inSeconds ? NNum.round(elapsedMs / 1000, 2) : Math.trunc(elapsedMs);
+        return inSeconds ? NNumber.round(elapsedMs / 1000, 2) : Math.trunc(elapsedMs);
     }
 
     /**
      * Retourne un timestamp haute précision en millisecondes avec décimales microsecondes (`performance.now()`).
      *
+     * @static
+     * @method hrtime
      * @returns {number} Temps haute résolution en millisecondes.
      *
      * @example <caption>Exemple 1 : Obtenir le temps haute résolution</caption>
@@ -314,6 +325,9 @@ export class NSys {
      * En cas d'erreur dans `fn`, capture l'exception, la consigne
      * dans `NLog` et retourne un rapport d'échec.
      *
+     * @async
+     * @static
+     * @method measure
      * @param {string} label - Nom de l'opération mesurée.
      * @param {Function} fn - Fonction à exécuter et chronométrer.
      * @returns {Promise<{ label: string, durationMs: number, result: any, success: boolean, error?: string }>} Rapport d'exécution.
@@ -330,7 +344,7 @@ export class NSys {
         const start = NSys.hrtime();
         try {
             const result = await fn();
-            const durationMs = NNum.round(NSys.hrtime() - start, 3);
+            const durationMs = NNumber.round(NSys.hrtime() - start, 3);
             return {
                 success: true,
                 label: String(label || 'task'),
@@ -338,7 +352,7 @@ export class NSys {
                 result
             };
         } catch (error) {
-            const durationMs = NNum.round(NSys.hrtime() - start, 3);
+            const durationMs = NNumber.round(NSys.hrtime() - start, 3);
             NLog.error(`NSys: Échec lors de la mesure de "${label}".`, {
                 code: 'ERR_MEASURE_EXECUTION',
                 label,
@@ -363,6 +377,9 @@ export class NSys {
      * Récupère l'état de la batterie de l'appareil (`level` de `0` à `100`, `charging` booléen),
      * ou `null` si l'API Battery Status n'est pas supportée.
      *
+     * @async
+     * @static
+     * @method getBattery
      * @returns {Promise<{ level: number, charging: boolean, chargingTime: number, dischargingTime: number }|null>} État de la batterie ou `null`.
      *
      * @example <caption>Exemple 1 : Lire le niveau de batterie</caption>
@@ -378,7 +395,7 @@ export class NSys {
             try {
                 const battery = await navigator.getBattery();
                 return {
-                    level: NNum.round((battery.level ?? 1) * 100, 0),
+                    level: NNumber.round((battery.level ?? 1) * 100, 0),
                     charging: Boolean(battery.charging),
                     chargingTime: battery.chargingTime ?? 0,
                     dischargingTime: battery.dischargingTime ?? 0
@@ -393,6 +410,9 @@ export class NSys {
     /**
      * Interroge le quota de stockage disponible pour l'application hors-ligne (IndexedDB / SQLite / Cache API).
      *
+     * @async
+     * @static
+     * @method getStorageQuota
      * @returns {Promise<{
      *   usage: number,
      *   quota: number,
@@ -418,9 +438,9 @@ export class NSys {
                 return {
                     usage,
                     quota,
-                    usagePercent: quota > 0 ? NNum.percentage(usage, quota, 2) : 0,
-                    formattedUsage: NNum.formatBytes(usage),
-                    formattedQuota: NNum.formatBytes(quota)
+                    usagePercent: quota > 0 ? NNumber.percentage(usage, quota, 2) : 0,
+                    formattedUsage: NNumber.formatBytes(usage),
+                    formattedQuota: NNumber.formatBytes(quota)
                 };
             } catch {
                 // Repli ci-dessous
@@ -438,6 +458,9 @@ export class NSys {
     /**
      * Copie une chaîne de caractères dans le presse-papiers du système (navigateur ou WebView).
      *
+     * @async
+     * @static
+     * @method copyToClipboard
      * @param {string} text - Texte à copier.
      * @returns {Promise<boolean>} `true` si la copie a réussi, sinon `false`.
      *
@@ -465,6 +488,9 @@ export class NSys {
     /**
      * Lit le contenu texte actuel du presse-papiers système.
      *
+     * @async
+     * @static
+     * @method readFromClipboard
      * @returns {Promise<string>} Texte lu depuis le presse-papiers, ou `''` si indisponible/refusé.
      *
      * @example <caption>Exemple 1 : Lire le presse-papiers</caption>
@@ -488,6 +514,8 @@ export class NSys {
     /**
      * Retourne l'URL courante du navigateur ou une chaîne vide hors navigateur.
      *
+     * @static
+     * @method getBrowserUrl
      * @returns {string} URL complète courante.
      *
      * @example <caption>Exemple 1 : Lire l'URL courante</caption>
@@ -503,6 +531,8 @@ export class NSys {
     /**
      * Met à jour le titre de la fenêtre ou du document (et notifie l'OS natif en WebView).
      *
+     * @static
+     * @method setBrowserTitle
      * @param {string} title - Nouveau titre à appliquer.
      * @returns {Promise<any>|void} Promesse de l'appel natif en WebView, sinon `undefined`.
      *
@@ -525,6 +555,8 @@ export class NSys {
     /**
      * Remplace l'entrée courante de l'historique navigateur (ou notifie l'OS natif en WebView).
      *
+     * @static
+     * @method setBrowserUrl
      * @param {string} url - Nouvelle URL à appliquer.
      * @param {*} [state=null] - État associé à l'entrée d'historique.
      * @returns {Promise<any>|void} Promesse de l'appel natif en WebView, sinon `undefined`.
@@ -551,6 +583,8 @@ export class NSys {
     /**
      * Empile une nouvelle entrée dans l'historique navigateur (ou notifie l'OS natif en WebView).
      *
+     * @static
+     * @method pushBrowserUrl
      * @param {string} url - URL à empiler.
      * @param {*} [state=null] - État associé à l'entrée d'historique.
      * @returns {Promise<any>|void} Promesse de l'appel natif en WebView, sinon `undefined`.
@@ -577,6 +611,8 @@ export class NSys {
     /**
      * Effectue un retour navigateur (`window.history.back()`) ou demande à l'OS natif de fermer l'application/vue (`invokeNative('finishApp')`) en WebView.
      *
+     * @static
+     * @method browserBack
      * @returns {Promise<any>|void} Promesse de l'appel natif en WebView, sinon `undefined`.
      *
      * @example <caption>Exemple 1 : Revenir à la page précédente du navigateur ou quitter en WebView</caption>
@@ -599,6 +635,8 @@ export class NSys {
     /**
      * Ouvre une URL dans le navigateur système (via `invokeNative` en WebView ou `window.open` en navigateur).
      *
+     * @static
+     * @method openUrl
      * @param {string} url - URL à ouvrir.
      * @param {string} [target='_blank'] - Cible de navigation (`_blank`, `_self`, etc.).
      * @returns {Promise<any>|Window|null} Réponse native, référence `Window` ou `null`.
@@ -622,6 +660,8 @@ export class NSys {
     /**
      * Charge une URL dans la vue courante (via `invokeNative` en WebView ou `window.location.assign` en navigateur).
      *
+     * @static
+     * @method loadUrl
      * @param {string} url - URL de destination.
      * @returns {Promise<any>|void} Promesse de l'appel natif en WebView, sinon `undefined`.
      *
@@ -643,6 +683,9 @@ export class NSys {
     /**
      * Partage des données via l'OS natif (`invokeNative` en WebView), Web Share API, ou copie de repli dans le presse-papiers.
      *
+     * @async
+     * @static
+     * @method share
      * @param {Object} [data={}] - Données de partage (`title`, `text`, `url`).
      * @returns {Promise<boolean>} `true` si le partage ou la copie de repli a réussi.
      *
@@ -653,19 +696,20 @@ export class NSys {
      * await NSys.share({ title: 'Note', text: 'Contenu partagé' });
      */
     static async share(data = {}) {
+        const opts = NJson.isPlainObject(data) ? data : {};
         if (NEnv.isWebView) {
-            const res = await NSys.invokeNative('share', data);
+            const res = await NSys.invokeNative('share', opts);
             return Boolean(res && res.success !== false);
         }
         if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
             try {
-                await navigator.share(data);
+                await navigator.share(opts);
                 return true;
             } catch {
                 return false;
             }
         }
-        const fallback = data.url || data.text || '';
+        const fallback = NJson.getString(opts, 'url', '') || NJson.getString(opts, 'text', '');
         if (!fallback) {
             return false;
         }
@@ -679,11 +723,13 @@ export class NSys {
     /**
      * Active ou désactive l'écoute des événements réseau (`online` / `offline`) sur `window`.
      *
+     * @static
+     * @method watchNetwork
      * @param {boolean} [enable=true] - `true` pour activer la surveillance, `false` pour l'arrêter.
      * @param {Object} [callbacks={}] - Fonctions de rappel optionnelles.
      * @param {Function} [callbacks.onOnline] - Fonction appelée lorsque la connexion revient (`(networkInfo) => void`).
      * @param {Function} [callbacks.onOffline] - Fonction appelée lorsque la connexion est perdue (`(networkInfo) => void`).
-     * @returns {this} L'instance courante.
+     * @returns {typeof NSys} La classe `NSys`.
      *
      * @example <caption>Exemple 1 : Activer la surveillance réseau</caption>
      * NSys.watchNetwork(true, {
@@ -709,14 +755,18 @@ export class NSys {
             return NSys;
         }
 
+        const cbs = NJson.isPlainObject(callbacks) ? callbacks : {};
+        const onOnlineCb = NJson.getFunction(cbs, 'onOnline', null);
+        const onOfflineCb = NJson.getFunction(cbs, 'onOffline', null);
+
         const onOnline = () => {
-            if (typeof callbacks?.onOnline === 'function') {
-                callbacks.onOnline(NSys.network);
+            if (onOnlineCb) {
+                onOnlineCb(NSys.network);
             }
         };
         const onOffline = () => {
-            if (typeof callbacks?.onOffline === 'function') {
-                callbacks.onOffline(NSys.network);
+            if (onOfflineCb) {
+                onOfflineCb(NSys.network);
             }
         };
 
@@ -740,6 +790,9 @@ export class NSys {
      * - En cas d'absence de conteneur natif ou d'erreur,
      *   consigne l'anomalie dans `NLog` et retourne un objet résultat standardisé `{ success: false, code, error, message }`.
      *
+     * @async
+     * @static
+     * @method invokeNative
      * @param {string|Object} actionOrParams - Nom de l'action native ou objet contenant l'action et son payload.
      * @param {Object} [payloadOrOptions={}] - Paramètres transmis à l'action native.
      * @returns {Promise<any>} Réponse renvoyée par le conteneur natif ou objet résultat standardisé.
@@ -760,7 +813,7 @@ export class NSys {
             if (typeof actionOrParams === 'string') {
                 action = actionOrParams.trim();
                 payload = payloadOrOptions;
-            } else if (actionOrParams && typeof actionOrParams === 'object') {
+            } else if (NJson.isPlainObject(actionOrParams)) {
                 action = actionOrParams.action || (Array.isArray(actionOrParams.type) ? actionOrParams.type.join('.') : (actionOrParams.type || 'default'));
                 payload = actionOrParams.payload !== undefined ? actionOrParams.payload : actionOrParams;
             } else {
@@ -837,9 +890,8 @@ export class NSys {
                     window.NLibNativeBridgeEvent = new NEvent();
                 }
 
-                const timeoutMs = (payload && typeof payload.timeout === 'number' && payload.timeout > 0)
-                    ? payload.timeout
-                    : 30000;
+                const rawTimeout = NJson.getNumber(payload, 'timeout', 0);
+                const timeoutMs = rawTimeout > 0 ? rawTimeout : 30000;
 
                 return new Promise((resolve) => {
                     let timer = null;
@@ -898,6 +950,9 @@ export class NSys {
      * Génère un rapport complet et instantané de l'état du système (environnement, CPU, mémoire,
      * écran, réseau, stockage et batterie).
      *
+     * @async
+     * @static
+     * @method getSnapshot
      * @returns {Promise<Object>} Photographie complète de l'état système.
      *
      * @example <caption>Exemple 1 : Obtenir un diagnostic complet</caption>
@@ -914,14 +969,7 @@ export class NSys {
         ]);
 
         return {
-            uptimeSeconds: NSys.uptime(true),
-            cpuCores: NSys.cpuCores,
-            arch: NSys.arch,
-            deviceMemoryGb: NSys.deviceMemory,
-            environment: NEnv.info,
-            memory: NSys.memory,
-            screen: NSys.screen,
-            network: NSys.network,
+            ...NSys.toJSON(),
             storage,
             battery
         };
@@ -930,6 +978,8 @@ export class NSys {
     /**
      * Sérialise l'état synchrone de `NSys` en objet JSON.
      *
+     * @static
+     * @method toJSON
      * @returns {Object} Représentation JSON du système.
      *
      * @example <caption>Exemple 1 : Convertir en JSON</caption>

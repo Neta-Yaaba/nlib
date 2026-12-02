@@ -1,0 +1,213 @@
+/**
+ * @file NSignaturePad.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NSignaturePad` (`.n-signaturepad`).
+ */
+
+.n-signaturepad {
+    display: flex;
+    flex-direction: column;
+    background: var(--n-surface);
+    border: var(--n-border);
+    border-radius: var(--n-radius-lg);
+    box-shadow: var(--n-surface-shadow);
+    overflow: hidden;
+}
+
+.n-signaturepad__tabs {
+    display: flex;
+    border-bottom: var(--n-border);
+    background: var(--n-surface-muted);
+}
+
+.n-signaturepad__tab {
+    flex: 1 1 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    color: var(--n-text-muted);
+    font-weight: var(--n-weight-medium);
+    padding: var(--n-space-3) var(--n-space-4);
+}
+
+.n-signaturepad__tab--active {
+    background: var(--n-surface);
+    color: var(--n-primary);
+    box-shadow: inset 0 -2px 0 var(--n-primary);
+}
+
+.n-signaturepad__body {
+    position: relative;
+    min-height: 12rem;
+    padding: var(--n-space-4);
+}
+
+.n-signaturepad__view {
+    display: none;
+    width: 100%;
+    height: 100%;
+    min-height: 10rem;
+}
+
+.n-signaturepad__view--active {
+    display: flex;
+}
+
+.n-signaturepad__view--draw {
+    border: var(--n-border);
+    border-radius: var(--n-radius-md);
+    overflow: hidden;
+}
+
+.n-signaturepad__canvas {
+    width: 100%;
+    height: 100%;
+    min-height: 10rem;
+    display: block;
+    cursor: crosshair;
+    touch-action: none;
+}
+
+.n-signaturepad__view--type {
+    align-items: center;
+    justify-content: center;
+}
+
+.n-signaturepad__type-input {
+    width: 100%;
+    font-size: 2rem;
+    text-align: center;
+    padding: var(--n-space-4);
+}
+
+.n-signaturepad__view--upload {
+    position: relative;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--n-space-3);
+    padding: var(--n-space-5);
+    border: 2px dashed var(--n-border-strong);
+    border-radius: var(--n-radius-md);
+    text-align: center;
+}
+
+.n-signaturepad__view--dragover {
+    border-color: var(--n-primary);
+    background: var(--n-primary-soft);
+}
+
+.n-signaturepad__upload-icon {
+    width: 3rem;
+    height: 3rem;
+    color: var(--n-text-subtle);
+}
+
+.n-signaturepad__upload-text {
+    margin: 0;
+    font-size: var(--n-text-sm);
+    color: var(--n-text-muted);
+}
+
+.n-signaturepad__upload-preview {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    max-width: 100%;
+    padding: var(--n-space-2);
+    border: var(--n-border);
+    border-radius: var(--n-radius-md);
+    background: var(--n-surface);
+}
+
+.n-signaturepad__preview-image {
+    max-width: 100%;
+    max-height: 8rem;
+    object-fit: contain;
+}
+
+.n-signaturepad__upload-remove {
+    position: absolute;
+    top: var(--n-space-1);
+    right: var(--n-space-1);
+    padding: 0 var(--n-space-2);
+    border-radius: var(--n-radius-full);
+    background: var(--n-danger);
+    color: var(--n-danger-contrast);
+}
+
+.n-signaturepad__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--n-space-3);
+    padding: var(--n-space-3) var(--n-space-4);
+    border-top: var(--n-border);
+    background: var(--n-surface-muted);
+}
+
+.n-signaturepad__footer-left {
+    display: flex;
+    align-items: center;
+    gap: var(--n-space-3);
+}
+
+.n-signaturepad__colors {
+    display: flex;
+    align-items: center;
+    gap: var(--n-space-2);
+}
+
+.n-signaturepad__color {
+    width: 1.5rem;
+    height: 1.5rem;
+    min-width: 1.5rem;
+    padding: 0;
+    border-radius: var(--n-radius-full);
+    border: 2px solid transparent;
+}
+
+.n-signaturepad__color--active {
+    border-color: var(--n-primary);
+    box-shadow: 0 0 0 2px var(--n-surface);
+}
+
+.n-signaturepad__font-container {
+    position: relative;
+}
+
+.n-signaturepad__font-dropdown {
+    display: none;
+    position: absolute;
+    left: 0;
+    bottom: 100%;
+    margin-bottom: var(--n-space-1);
+    min-width: 12rem;
+    max-height: 12rem;
+    overflow-y: auto;
+    flex-direction: column;
+    background: var(--n-surface);
+    border: var(--n-border);
+    border-radius: var(--n-radius-md);
+    box-shadow: var(--n-shadow-md);
+    z-index: 10;
+}
+
+.n-signaturepad__font-dropdown--open {
+    display: flex;
+}
+
+.n-signaturepad__font-item {
+    width: 100%;
+    justify-content: flex-start;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+}
+
+.n-signaturepad__btn-confirm {
+    background: var(--n-primary);
+    color: var(--n-primary-contrast);
+    border-color: var(--n-primary);
+}

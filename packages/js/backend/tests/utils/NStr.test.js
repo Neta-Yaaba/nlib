@@ -2,46 +2,77 @@ import { describe, it, assert } from '../index.js';
 import { NStr } from '../../index.js';
 
 describe('NStr (utils/NStr.js)', () => {
-    it('valide, compare et nettoie les chaînes avec accents et casse', () => {
+    it('valide les chaînes, e-mails et caractères alphanumériques', () => {
         assert.equal(NStr.isString('abc'), true);
+        assert.equal(NStr.isString(new String('abc')), true);
+        assert.equal(NStr.isString(123), false);
+        assert.equal(NStr.isEmpty(''), true);
         assert.equal(NStr.isEmpty('   '), true);
+        assert.equal(NStr.isEmpty(null), true);
         assert.equal(NStr.isEmpty(' a '), false);
-        assert.equal(NStr.equals('Éléphant', 'elephant', { caseSensitive: false, ignoreAccents: true }), true);
-        assert.equal(NStr.contains('Bonjour le monde', 'MONDE', { caseSensitive: false }), true);
-        assert.equal(NStr.cleanSpaces('  un   deux   trois  '), 'un deux trois');
+        assert.equal(NStr.isEmail('contact@nlib.dev'), true);
+        assert.equal(NStr.isEmail('contact@nlib'), false);
+        assert.equal(NStr.isAlphanumeric('NLib2026'), true);
+        assert.equal(NStr.isAlphanumeric('NLib 2026!'), false);
     });
 
-    it('transforme la casse, génère des slugs et interpole des templates', () => {
-        assert.equal(NStr.capitalize('bonjour'), 'Bonjour');
+    it('compare, recherche et compte les occurrences avec options objet ou JSON', () => {
+        assert.equal(NStr.equals('Éléphant', 'elephant', { caseSensitive: false, ignoreAccents: true }), true);
+        assert.equal(NStr.equals('Éléphant #1 !', 'elephant 1', '{"caseSensitive":false,"ignoreSpecialChars":true}'), true);
+        assert.equal(NStr.equals(null, 'a'), false);
+
+        assert.equal(NStr.contains('Bonjour le monde', 'MONDE', { caseSensitive: false }), true);
+        assert.equal(NStr.contains('Tel : +226 70-12-34-56', '701234', '{"ignoreSpecialChars":true}'), true);
+        assert.equal(NStr.startsWith('Bonjour', 'bon', { caseSensitive: false }), true);
+        assert.equal(NStr.endsWith('fichier.PDF', '.pdf', '{"caseSensitive":false}'), true);
+
+        assert.equal(NStr.indexOf('Café crème', 'creme', { ignoreAccents: true }), 5);
+        assert.equal(NStr.indexOf('a/b/c', '/', '{"last":true}'), 3);
+        assert.equal(NStr.countOccurrences('Été, été, ETE', 'ete', '{"caseSensitive":false,"ignoreAccents":true}'), 3);
+    });
+
+    it('transforme la casse et nettoie les chaînes', () => {
+        assert.equal(NStr.toUpper('nlib'), 'NLIB');
+        assert.equal(NStr.toLower('NLIB'), 'nlib');
+        assert.equal(NStr.capitalize('bONJOUR'), 'Bonjour');
         assert.equal(NStr.toTitleCase('jean pierre'), 'Jean Pierre');
         assert.equal(NStr.toCamelCase('user_first_name'), 'userFirstName');
         assert.equal(NStr.toPascalCase('user_first_name'), 'UserFirstName');
         assert.equal(NStr.toSnakeCase('userFirstName'), 'user_first_name');
         assert.equal(NStr.toKebabCase('userFirstName'), 'user-first-name');
-        assert.equal(NStr.slugify('Facture N° 2026 - Édition'), 'facture-n-2026-edition');
-        assert.equal(NStr.splitAt('a/b/c/doc.pdf', '/', -1), 'doc.pdf');
-        assert.equal(NStr.template('Salut {name}!', { name: 'Alice' }), 'Salut Alice!');
-        assert.equal(NStr.mask('1234567890', { visibleStart: 2, visibleEnd: 2 }), '12******90');
-    });
 
-    it('gère escapeHtml/unescapeHtml, truncate, pad, repeat, reverse, countOccurrences et wordCount', () => {
-        assert.equal(NStr.startsWith('Bonjour', 'bon', { caseSensitive: false }), true);
-        assert.equal(NStr.endsWith('fichier.PDF', '.pdf', { caseSensitive: false }), true);
-        assert.equal(NStr.isEmail('contact@nlib.dev'), true);
-        assert.equal(NStr.isAlphanumeric('NLib2026'), true);
-        assert.equal(NStr.indexOf('Café crème', 'creme', { ignoreAccents: true }), 5);
+        assert.equal(NStr.trim('///api/v1///', '/'), 'api/v1');
+        assert.equal(NStr.cleanSpaces('  un   deux   trois  '), 'un deux trois');
+        assert.equal(NStr.removeAccents('Cœur & Éléphant'), 'Coeur & Elephant');
+        assert.equal(NStr.slugify('Facture N° 2026 - Édition'), 'facture-n-2026-edition');
 
         const escaped = NStr.escapeHtml('<script>"test"</script>');
+        assert.equal(escaped, '&lt;script&gt;&quot;test&quot;&lt;/script&gt;');
         assert.equal(NStr.unescapeHtml(escaped), '<script>"test"</script>');
+    });
+
+    it('découpe, formate, interpole, masque et génère des chaînes', () => {
+        assert.deepEqual(NStr.split('a-b-c', '-', 2), ['a', 'b']);
+        assert.equal(NStr.splitAt('a/b/c/doc.pdf', '/', -1), 'doc.pdf');
+        assert.equal(NStr.splitAt('a:b', ':', 5, 'aucun'), 'aucun');
+
+        assert.equal(NStr.insertEvery('12345678', 4, ' '), '1234 5678');
+        assert.equal(NStr.insertEvery('12003', 3, ' ', true), '12 003');
         assert.equal(NStr.truncate('Bonjour tout le monde', 10), 'Bonjour...');
         assert.equal(NStr.padStart('7', 3, '0'), '007');
         assert.equal(NStr.padEnd('A', 3, '_'), 'A__');
         assert.equal(NStr.repeat('ab', 3), 'ababab');
         assert.equal(NStr.reverse('abc'), 'cba');
         assert.equal(NStr.replaceAll('a-b-c', '-', '_'), 'a_b_c');
-        assert.equal(NStr.insertEvery('12345678', 4, ' '), '1234 5678');
-        assert.equal(NStr.countOccurrences('banane', 'an'), 2);
+
+        assert.equal(NStr.template('Salut {name} et {{other}}!', { name: 'Alice', other: 'Bob' }), 'Salut Alice et Bob!');
+        assert.equal(NStr.template('Salut {name}!', '{"name":"Neta"}'), 'Salut Neta!');
+        assert.equal(NStr.template('Invalide {name}} {{name}', { name: 'Alice' }), 'Invalide {name}} {{name}');
+
+        assert.equal(NStr.mask('1234567890', { visibleStart: 2, visibleEnd: 2 }), '12******90');
+        assert.equal(NStr.mask('SECRET2026', '{"visibleStart":0,"visibleEnd":4,"maskChar":"#"}'), '######2026');
         assert.equal(NStr.wordCount('Un deux trois'), 3);
         assert.equal(NStr.random(12).length, 12);
+        assert.equal(NStr.random(6, ''), '');
     });
 });

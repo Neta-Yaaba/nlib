@@ -1,18 +1,21 @@
 /**
  * @file NTag.js
- * @package @nlib/js-frontend
- * @description Classe de base universelle pour toutes les balises HTML/DOM créées en JavaScript dans NLib.
- * Hérite de `NObject` pour bénéficier de la gestion d'état (`#state`), du bus d'événements unifié (`on`, `off`, `emit`)
- * relié au DOM natif, et du cycle de vie (`destroy()`).
+ * @module @nlib/js-frontend/dom/elements/NTag
+ * @description Classe de base des éléments HTML de NLib assurant la manipulation du DOM, des styles, des événements et de la traduction.
+ * @see NObject
+ * @see NLang
  */
 
 import { NObject } from '../../../backend/core/NObject.js';
+import { NLang } from '../../../backend/language/NLang.js';
 
 /**
  * @class NTag
  * @extends NObject
- * @description Représente une balise DOM générique manipulable de façon fluide en JavaScript pur.
- * Sert de classe mère à l'ensemble des composants et balises de `@nlib/js-frontend`.
+ * @classdesc Classe de base universelle des balises et composants visuels de NLib.
+ *
+ * @see NObject
+ * @see NLang
  *
  * @example <caption>Exemple 1 : Créer une balise div avec classes, style et contenu</caption>
  * const box = new NTag({
@@ -187,11 +190,32 @@ export class NTag extends NObject {
     #destroying = false;
 
     /**
-     * Fonction optionnelle d'application de langue passée via `options.applyLanguage`.
-     * @type {Function|null}
+     * Clé de traduction associée à la balise pour `setTextId()` / `applyLanguage()`.
+     * @type {string|string[]|null}
      * @private
      */
-    #applyLanguageFn = null;
+    #textId = null;
+
+    /**
+     * Paramètres dynamiques associés à `#textId`.
+     * @type {Object<string, any>|null}
+     * @private
+     */
+    #textParams = null;
+
+    /**
+     * Table des clés de traduction par nom d'attribut HTML (`attrName -> { textId, params }`).
+     * @type {Map<string, { textId: string|string[], params: Object<string, any>|null }>|null}
+     * @private
+     */
+    #attrTextIds = null;
+
+    /**
+     * Indique que la mise à jour textuelle en cours provient de `applyLanguage()`.
+     * @type {boolean}
+     * @private
+     */
+    #applyingLanguage = false;
 
     // =========================================================================
     // Constructeur
@@ -215,7 +239,6 @@ export class NTag extends NObject {
      * @param {string} [options.html] - Contenu HTML initial (`innerHTML`).
      * @param {Array<NTag|Node|string>} [options.children] - Enfants initiaux à ajouter.
      * @param {Object<string, Function>} [options.events] - Écouteurs d'événements initiaux.
-     * @param {Object<string, any>} [options.state] - État initial transmis à `NObject`.
      *
      * @example <caption>Exemple 1 : Instanciation par objet de configuration</caption>
      * const p = new NTag({ tagName: 'p', text: 'Paragraphe', classes: ['lead'] });
@@ -228,7 +251,7 @@ export class NTag extends NObject {
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
 
-        super({ state: opts.state });
+        super();
 
         const rawTag = typeof opts.tagName === 'string' && opts.tagName.trim()
             ? opts.tagName.trim().toLowerCase()
@@ -295,18 +318,9 @@ export class NTag extends NObject {
                 }
             }
         }
-        if (typeof opts.language === 'string' && opts.language.trim()) {
-            this.setState('language', opts.language.trim());
+        if (opts.textId !== undefined && opts.textId !== null) {
+            this.setTextId(opts.textId, opts.textParams);
         }
-        if (typeof opts.applyLanguage === 'function') {
-            this.#applyLanguageFn = opts.applyLanguage;
-        }
-        queueMicrotask(() => {
-            if (this.isDestroyed) {
-                return;
-            }
-            this.applyLanguage();
-        });
     }
 
     // =========================================================================
@@ -532,6 +546,9 @@ export class NTag extends NObject {
             return this;
         }
         const attrName = name.trim();
+        if (!this.#applyingLanguage) {
+            this.#clearAttrTextId(attrName);
+        }
         if (value === null || value === undefined || value === false) {
             this.#element.removeAttribute(attrName);
         } else if (value === true) {
@@ -620,7 +637,11 @@ export class NTag extends NObject {
      */
     removeAttr(name) {
         if (this.#element && typeof name === 'string' && name.trim()) {
-            this.#element.removeAttribute(name.trim());
+            const attrName = name.trim();
+            if (!this.#applyingLanguage) {
+                this.#clearAttrTextId(attrName);
+            }
+            this.#element.removeAttribute(attrName);
         }
         return this;
     }
@@ -951,6 +972,11 @@ export class NTag extends NObject {
      * container.setText('Vide', false);
      */
     setText(text, destroyChildren = true) {
+        if (!this.#applyingLanguage && (this.#textId !== null || this.#textParams !== null)) {
+            this.#textId = null;
+            this.#textParams = null;
+            this.#syncLangClass();
+        }
         if (this.#element) {
             const shouldDestroy = typeof destroyChildren === 'boolean' ? destroyChildren : (destroyChildren?.destroy !== false);
             const prevChildren = this.children;
@@ -979,6 +1005,11 @@ export class NTag extends NObject {
      * box.setHtml('<p>Nouveau</p>', false);
      */
     setHtml(html, destroyChildren = true) {
+        if (!this.#applyingLanguage && (this.#textId !== null || this.#textParams !== null)) {
+            this.#textId = null;
+            this.#textParams = null;
+            this.#syncLangClass();
+        }
         if (this.#element) {
             const shouldDestroy = typeof destroyChildren === 'boolean' ? destroyChildren : (destroyChildren?.destroy !== false);
             const prevChildren = this.children;
@@ -994,61 +1025,411 @@ export class NTag extends NObject {
     }
 
     /**
-     * Enregistre la langue de la balise dans `#state` (`'language'`) puis déclenche `applyLanguage()`.
+     * Associe une clé de traduction `NLang` et ses paramètres à la balise, marque l'élément DOM
+     * avec la classe `'n-lang'`, puis applique le texte traduit.
      *
-     * @param {string|null} language - Code de langue (ex: `'fr'`, `'en'`) ou `null`.
+     * @param {string|string[]|null} textId - Clé de traduction (`'save'`, `'user.create'`, `['user', 'create']`) ou `null` pour dissocier.
+     * @param {Object<string, any>} [params={}] - Paramètres dynamiques transmis à `NLang.get()`.
      * @returns {this} L'instance courante pour chaînage.
      *
-     * @example <caption>Exemple 1 : Définir la langue d'une balise</caption>
-     * title.setLanguage('en');
-     * console.log(title.getState('language')); // 'en'
+     * @example <caption>Exemple 1 : Définir un texte traduisible avec paramètres</caption>
+     * const title = new NTag('h1').setTextId('welcome', { name: 'Madi' });
      *
-     * @example <caption>Exemple 2 : Chaîner avec mount()</caption>
-     * new MyButton().setLanguage('fr').mount('#app');
+     * @example <caption>Exemple 2 : Dissocier la clé de traduction</caption>
+     * title.setTextId(null);
      */
-    setLanguage(language) {
+    setTextId(textId, params = null) {
         if (this.isDestroyed) {
             return this;
         }
-        let nextLang;
-        if (language === null) {
-            nextLang = null;
-        } else if (typeof language === 'string' && language.trim()) {
-            nextLang = language.trim();
-        } else {
+        const isValid = Array.isArray(textId)
+            ? textId.length > 0
+            : (typeof textId === 'string' && textId.trim().length > 0);
+        if (!isValid) {
+            this.#textId = null;
+            this.#textParams = null;
+            this.#syncLangClass();
             return this;
         }
-        if (this.hasState('language') && this.getState('language') === nextLang) {
-            return this;
-        }
-        this.setState('language', nextLang);
+        this.#textId = Array.isArray(textId) ? [...textId] : textId.trim();
+        this.#textParams = params && typeof params === 'object' ? { ...params } : null;
+        this.#syncLangClass();
         return this.applyLanguage();
     }
 
     /**
-     * Applique la langue courante sur la balise (méthode destinée à être redéfinie dans les sous-classes
-     * ou fournie via `options.applyLanguage` pour mettre à jour les textes traduisibles).
+     * Retourne la clé de traduction associée via `setTextId()`, ou `null`.
+     * @returns {string|string[]|null}
+     *
+     * @example <caption>Exemple 1 : Lire la clé de traduction</caption>
+     * const tag = new NTag('span').setTextId('actions.save');
+     * console.log(tag.getTextId()); // 'actions.save'
+     *
+     * @example <caption>Exemple 2 : Balise sans clé de traduction</caption>
+     * console.log(new NTag('span').getTextId()); // null
+     */
+    getTextId() {
+        return this.#textId;
+    }
+
+    /**
+     * Retourne une copie des paramètres de traduction associés via `setTextId()`, ou `null`.
+     * @returns {Object<string, any>|null}
+     *
+     * @example <caption>Exemple 1 : Lire les paramètres de traduction</caption>
+     * const tag = new NTag('p').setTextId('welcome', { name: 'Madi' });
+     * console.log(tag.getTextParams()); // { name: 'Madi' }
+     *
+     * @example <caption>Exemple 2 : Balise sans paramètres</caption>
+     * console.log(new NTag('span').getTextParams()); // null
+     */
+    getTextParams() {
+        return this.#textParams ? { ...this.#textParams } : null;
+    }
+
+    /**
+     * Associe une clé de traduction `NLang` et ses paramètres à un attribut HTML (`alt`, `title`, `placeholder`, `aria-label`, etc.),
+     * marque l'élément avec `'n-lang'` et applique la valeur traduite.
+     *
+     * @param {string} name - Nom de l'attribut HTML.
+     * @param {string|string[]|null} textId - Clé de traduction ou `null` pour dissocier.
+     * @param {Object<string, any>|null} [params=null] - Paramètres dynamiques transmis à `NLang.get()`.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Traduire un attribut placeholder et title</caption>
+     * input.setAttrTextId('placeholder', 'form.email_placeholder')
+     *      .setAttrTextId('title', 'form.email_hint', { max: 50 });
+     *
+     * @example <caption>Exemple 2 : Dissocier la clé de traduction d'un attribut</caption>
+     * input.setAttrTextId('title', null);
+     */
+    setAttrTextId(name, textId, params = null) {
+        if (this.isDestroyed || typeof name !== 'string' || !name.trim()) {
+            return this;
+        }
+        const attrName = name.trim();
+        const isValid = Array.isArray(textId)
+            ? textId.length > 0
+            : (typeof textId === 'string' && textId.trim().length > 0);
+        if (!isValid) {
+            this.#clearAttrTextId(attrName);
+            return this;
+        }
+        if (!this.#attrTextIds) {
+            this.#attrTextIds = new Map();
+        }
+        this.#attrTextIds.set(attrName, {
+            textId: Array.isArray(textId) ? [...textId] : textId.trim(),
+            params: params && typeof params === 'object' ? { ...params } : null
+        });
+        this.#syncLangClass();
+        return this.applyLanguage();
+    }
+
+    /**
+     * Retourne la clé de traduction associée à un attribut via `setAttrTextId()`, ou `null`.
+     *
+     * @param {string} name - Nom de l'attribut HTML.
+     * @returns {string|string[]|null}
+     *
+     * @example <caption>Exemple 1 : Lire la clé d'un attribut</caption>
+     * console.log(img.getAttrTextId('alt')); // 'images.logo'
+     *
+     * @example <caption>Exemple 2 : Attribut non traduit</caption>
+     * console.log(img.getAttrTextId('src')); // null
+     */
+    getAttrTextId(name) {
+        if (typeof name !== 'string' || !name.trim()) {
+            return null;
+        }
+        return this.#attrTextIds?.get(name.trim())?.textId ?? null;
+    }
+
+    /**
+     * Retourne une copie des paramètres de traduction associés à un attribut via `setAttrTextId()`, ou `null`.
+     *
+     * @param {string} name - Nom de l'attribut HTML.
+     * @returns {Object<string, any>|null}
+     *
+     * @example <caption>Exemple 1 : Lire les paramètres d'un attribut</caption>
+     * console.log(input.getAttrTextParams('title')); // { max: 50 }
+     *
+     * @example <caption>Exemple 2 : Attribut sans paramètres</caption>
+     * console.log(input.getAttrTextParams('placeholder')); // null
+     */
+    getAttrTextParams(name) {
+        if (typeof name !== 'string' || !name.trim()) {
+            return null;
+        }
+        const p = this.#attrTextIds?.get(name.trim())?.params;
+        return p ? { ...p } : null;
+    }
+
+    /**
+     * Définit l'attribut HTML `alt` de la balise (`null` ou `''` le supprime si souhaité via `setAttr`).
+     *
+     * @param {string|null} alt - Texte alternatif.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Définir l'attribut alt</caption>
+     * img.setAlt('Logo NLib');
+     *
+     * @example <caption>Exemple 2 : Supprimer l'attribut alt</caption>
+     * img.setAlt(null);
+     */
+    setAlt(alt) {
+        return this.setAttr('alt', alt);
+    }
+
+    /**
+     * Retourne la valeur de l'attribut HTML `alt`, ou `null`.
+     * @returns {string|null}
+     *
+     * @example <caption>Exemple 1 : Lire l'attribut alt</caption>
+     * console.log(img.getAlt());
+     *
+     * @example <caption>Exemple 2 : Attribut absent</caption>
+     * console.log(new NTag('img').getAlt()); // null
+     */
+    getAlt() {
+        return this.getAttr('alt');
+    }
+
+    /**
+     * Définit l'attribut HTML `title` (infobulle) de la balise.
+     *
+     * @param {string|null} title - Texte de l'infobulle.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Définir une infobulle</caption>
+     * btn.setTitle('Enregistrer les modifications');
+     *
+     * @example <caption>Exemple 2 : Supprimer l'attribut title</caption>
+     * btn.setTitle(null);
+     */
+    setTitle(title) {
+        return this.setAttr('title', title);
+    }
+
+    /**
+     * Retourne la valeur de l'attribut HTML `title`, ou `null`.
+     * @returns {string|null}
+     *
+     * @example <caption>Exemple 1 : Lire l'attribut title</caption>
+     * console.log(btn.getTitle());
+     *
+     * @example <caption>Exemple 2 : Attribut absent</caption>
+     * console.log(new NTag('button').getTitle()); // null
+     */
+    getTitle() {
+        return this.getAttr('title');
+    }
+
+    /**
+     * Définit l'attribut HTML `placeholder` de la balise.
+     *
+     * @param {string|null} placeholder - Texte indicatif.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Définir un placeholder</caption>
+     * input.setPlaceholder('Votre e-mail');
+     *
+     * @example <caption>Exemple 2 : Supprimer le placeholder</caption>
+     * input.setPlaceholder(null);
+     */
+    setPlaceholder(placeholder) {
+        return this.setAttr('placeholder', placeholder);
+    }
+
+    /**
+     * Retourne la valeur de l'attribut HTML `placeholder`, ou `null`.
+     * @returns {string|null}
+     *
+     * @example <caption>Exemple 1 : Lire le placeholder</caption>
+     * console.log(input.getPlaceholder());
+     *
+     * @example <caption>Exemple 2 : Attribut absent</caption>
+     * console.log(new NTag('input').getPlaceholder()); // null
+     */
+    getPlaceholder() {
+        return this.getAttr('placeholder');
+    }
+
+    /**
+     * Associe une clé de traduction `NLang` à l'attribut `alt`.
+     *
+     * @param {string|string[]|null} textId - Clé de traduction ou `null` pour dissocier.
+     * @param {Object<string, any>|null} [params=null] - Paramètres dynamiques transmis à `NLang.get()`.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Traduire l'attribut alt d'une image</caption>
+     * img.setAltTextId('images.logo');
+     *
+     * @example <caption>Exemple 2 : Traduire avec paramètres</caption>
+     * img.setAltTextId('images.avatar', { name: 'Madi' });
+     */
+    setAltTextId(textId, params = null) {
+        return this.setAttrTextId('alt', textId, params);
+    }
+
+    /**
+     * Retourne la clé de traduction associée à l'attribut `alt`, ou `null`.
+     * @returns {string|string[]|null}
+     *
+     * @example <caption>Exemple 1 : Lire la clé de traduction alt</caption>
+     * console.log(img.getAltTextId()); // 'images.logo'
+     *
+     * @example <caption>Exemple 2 : Attribut alt non traduit</caption>
+     * console.log(new NTag('img').getAltTextId()); // null
+     */
+    getAltTextId() {
+        return this.getAttrTextId('alt');
+    }
+
+    /**
+     * Associe une clé de traduction `NLang` à l'attribut `title`.
+     *
+     * @param {string|string[]|null} textId - Clé de traduction ou `null` pour dissocier.
+     * @param {Object<string, any>|null} [params=null] - Paramètres dynamiques transmis à `NLang.get()`.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Traduire l'infobulle title</caption>
+     * btn.setTitleTextId('actions.save_hint');
+     *
+     * @example <caption>Exemple 2 : Traduire avec paramètres</caption>
+     * btn.setTitleTextId('actions.delete_hint', { name: 'Facture' });
+     */
+    setTitleTextId(textId, params = null) {
+        return this.setAttrTextId('title', textId, params);
+    }
+
+    /**
+     * Retourne la clé de traduction associée à l'attribut `title`, ou `null`.
+     * @returns {string|string[]|null}
+     *
+     * @example <caption>Exemple 1 : Lire la clé de traduction title</caption>
+     * console.log(btn.getTitleTextId()); // 'actions.save_hint'
+     *
+     * @example <caption>Exemple 2 : Attribut title non traduit</caption>
+     * console.log(new NTag('button').getTitleTextId()); // null
+     */
+    getTitleTextId() {
+        return this.getAttrTextId('title');
+    }
+
+    /**
+     * Associe une clé de traduction `NLang` à l'attribut `placeholder`.
+     *
+     * @param {string|string[]|null} textId - Clé de traduction ou `null` pour dissocier.
+     * @param {Object<string, any>|null} [params=null] - Paramètres dynamiques transmis à `NLang.get()`.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Traduire le placeholder d'un champ</caption>
+     * input.setPlaceholderTextId('form.email_placeholder');
+     *
+     * @example <caption>Exemple 2 : Traduire avec paramètres</caption>
+     * input.setPlaceholderTextId('form.search_in', { section: 'Clients' });
+     */
+    setPlaceholderTextId(textId, params = null) {
+        return this.setAttrTextId('placeholder', textId, params);
+    }
+
+    /**
+     * Retourne la clé de traduction associée à l'attribut `placeholder`, ou `null`.
+     * @returns {string|string[]|null}
+     *
+     * @example <caption>Exemple 1 : Lire la clé de traduction placeholder</caption>
+     * console.log(input.getPlaceholderTextId()); // 'form.email_placeholder'
+     *
+     * @example <caption>Exemple 2 : Attribut placeholder non traduit</caption>
+     * console.log(new NTag('input').getPlaceholderTextId()); // null
+     */
+    getPlaceholderTextId() {
+        return this.getAttrTextId('placeholder');
+    }
+
+    /**
+     * Applique la langue courante sur la balise en mettant à jour le texte (`#textId`)
+     * et les attributs traduisibles (`#attrTextIds`).
      *
      * @returns {this} L'instance courante pour chaînage.
      *
-     * @example <caption>Exemple 1 : Redéfinir applyLanguage dans une sous-classe</caption>
+     * @example <caption>Exemple 1 : Mise à jour automatique via setTextId() et setAttrTextId()</caption>
+     * const btn = new NTag('button').setTextId('actions.save').setAttrTextId('title', 'actions.save_hint');
+     * btn.applyLanguage();
+     *
+     * @example <caption>Exemple 2 : Redéfinir applyLanguage dans une sous-classe</caption>
      * class SaveButton extends NTag {
      *     applyLanguage() {
-     *         return this.setText(this.lang.get('actions.save'));
+     *         return this.setText(NLang.get('actions.save'));
      *     }
      * }
-     *
-     * @example <caption>Exemple 2 : Fournir applyLanguage via les options</caption>
-     * const title = new NTag({
-     *     tagName: 'h1',
-     *     applyLanguage: (tag) => tag.setText(tag.lang.get('home.title'))
-     * });
      */
     applyLanguage() {
-        if (!this.isDestroyed && typeof this.#applyLanguageFn === 'function') {
-            this.#applyLanguageFn.call(this, this);
+        if (this.isDestroyed) {
+            return this;
+        }
+        const hasText = this.#textId !== null;
+        const hasAttrs = Boolean(this.#attrTextIds && this.#attrTextIds.size > 0);
+        if (!hasText && !hasAttrs) {
+            return this;
+        }
+        this.#applyingLanguage = true;
+        try {
+            if (hasText) {
+                this.setText(NLang.get(this.#textId, this.#textParams ?? {}));
+            }
+            if (hasAttrs) {
+                for (const [attrName, entry] of this.#attrTextIds.entries()) {
+                    this.setAttr(attrName, NLang.get(entry.textId, entry.params ?? {}));
+                }
+            }
+        } finally {
+            this.#applyingLanguage = false;
         }
         return this;
+    }
+
+    /**
+     * Synchronise la classe `'n-lang'` selon la présence de `#textId` ou `#attrTextIds`.
+     * @private
+     *
+     * @example <caption>Exemple 1 : Activer la classe lors de l'ajout d'une clé</caption>
+     * this.#syncLangClass();
+     *
+     * @example <caption>Exemple 2 : Mettre à jour la classe après suppression des clés</caption>
+     * this.#textId = null;
+     * this.#syncLangClass();
+     */
+    #syncLangClass() {
+        const hasTranslations = this.#textId !== null || Boolean(this.#attrTextIds && this.#attrTextIds.size > 0);
+        if (hasTranslations) {
+            this.addClass('n-lang');
+        } else {
+            this.removeClass('n-lang');
+        }
+    }
+
+    /**
+     * Supprime la clé de traduction associée à un attribut et synchronise `'n-lang'`.
+     * @param {string} attrName - Nom normalisé de l'attribut.
+     * @private
+     *
+     * @example <caption>Exemple 1 : Réinitialiser la clé de traduction d'un attribut</caption>
+     * this.#clearAttrTextId('title');
+     *
+     * @example <caption>Exemple 2 : Réinitialiser la clé d'un attribut placeholder</caption>
+     * this.#clearAttrTextId('placeholder');
+     */
+    #clearAttrTextId(attrName) {
+        if (!this.#attrTextIds || !this.#attrTextIds.has(attrName)) {
+            return;
+        }
+        this.#attrTextIds.delete(attrName);
+        if (this.#attrTextIds.size === 0) {
+            this.#attrTextIds = null;
+        }
+        this.#syncLangClass();
     }
 
     /**
@@ -1906,7 +2287,7 @@ export class NTag extends NObject {
     /**
      * Enregistre un écouteur sur l'événement donné et attache un pont DOM sur `#element`.
      *
-     * @param {string} event - Nom de l'événement (`'click'`, `'input'`, `'stateChange'`, etc.).
+     * @param {string} event - Nom de l'événement (`'click'`, `'input'`, `'mount'`, etc.).
      * @param {Function} callback - Fonction appelée lors du déclenchement.
      * @returns {this} L'instance courante pour chaînage.
      *
@@ -2010,7 +2391,11 @@ export class NTag extends NObject {
             }
             this.#lastConnected = false;
             this.#previousDisplay = '';
-            this.#applyLanguageFn = null;
+            this.#textId = null;
+            this.#textParams = null;
+            this.#attrTextIds?.clear();
+            this.#attrTextIds = null;
+            this.#applyingLanguage = false;
         } finally {
             this.#destroying = false;
         }
@@ -2034,7 +2419,7 @@ export class NTag extends NObject {
     #attachDomBridge(eventName) {
         if (this.isDestroyed || !this.#element || typeof eventName !== 'string') return;
         const name = eventName.trim();
-        if (!name || name === 'beforeDestroy' || name === 'destroy' || name === 'stateChange' || name.startsWith('state:') || name === 'mount' || name === 'unmount') return;
+        if (!name || name === 'beforeDestroy' || name === 'destroy' || name === 'mount' || name === 'unmount') return;
 
         if (name === 'resize') {
             if (!this.#resizeObserved && this.#element) {
@@ -2388,11 +2773,8 @@ export class NTag extends NObject {
     }
 
     // =========================================================================
-    // Méthodes statiques — Thème et Style globaux (`document.documentElement`)
+    // Méthodes statiques / privées — Thème système
     // =========================================================================
-
-    static #globalSystemThemeMql = null;
-    static #globalSystemThemeHandler = null;
 
     /**
      * Détecte le mode du système ou du navigateur (`'dark'` ou `'light'`).
@@ -2463,8 +2845,8 @@ export class NTag extends NObject {
      * @example <caption>Exemple 1 : Détacher un écouteur stocké sur l'instance</caption>
      * NTag.#detachMediaThemeListener(this.#systemThemeMql, this.#systemThemeHandler);
      *
-     * @example <caption>Exemple 2 : Détacher un écouteur global</caption>
-     * NTag.#detachMediaThemeListener(NTag.#globalSystemThemeMql, NTag.#globalSystemThemeHandler);
+     * @example <caption>Exemple 2 : Détacher un écouteur stocké dans un objet</caption>
+     * NTag.#detachMediaThemeListener(sub.mql, sub.handler);
      */
     static #detachMediaThemeListener(mql, handler) {
         if (!mql || !handler) {
@@ -2475,148 +2857,6 @@ export class NTag extends NObject {
         } else if (typeof mql.removeListener === 'function') {
             mql.removeListener(handler);
         }
-    }
-
-    /**
-     * Détache l'écouteur de changement de thème système s'il est actif.
-     * @private
-     *
-     * @example <caption>Exemple 1 : Arrêter l'écoute globale avant un thème fixe</caption>
-     * NTag.#stopGlobalSystemThemeListener();
-     *
-     * @example <caption>Exemple 2 : Réinitialiser le thème global</caption>
-     * NTag.#stopGlobalSystemThemeListener();
-     */
-    static #stopGlobalSystemThemeListener() {
-        NTag.#detachMediaThemeListener(NTag.#globalSystemThemeMql, NTag.#globalSystemThemeHandler);
-        NTag.#globalSystemThemeMql = null;
-        NTag.#globalSystemThemeHandler = null;
-    }
-
-    /**
-     * Définit le thème global sur `document.documentElement` via `data-n-theme` (`'light'`, `'dark'`).
-     * Passer `'auto'` ou `'system'` détecte automatiquement le mode du système/navigateur et suit ses changements.
-     * Passer `null` ou `''` supprime l'attribut global.
-     *
-     * @param {'light'|'dark'|'auto'|'system'|null} theme - Thème global à appliquer.
-     * @returns {typeof NTag} La classe `NTag` pour chaînage.
-     *
-     * @example <caption>Exemple 1 : Activer le mode sombre global</caption>
-     * NTag.setGlobalTheme('dark');
-     *
-     * @example <caption>Exemple 2 : Suivre automatiquement le thème du système</caption>
-     * NTag.setGlobalTheme('system');
-     */
-    static setGlobalTheme(theme) {
-        if (typeof document === 'undefined' || !document.documentElement) {
-            return NTag;
-        }
-        const root = document.documentElement;
-        if (theme === null || theme === undefined || theme === '') {
-            NTag.#stopGlobalSystemThemeListener();
-            root.removeAttribute('data-n-theme');
-            return NTag;
-        }
-        if (typeof theme !== 'string') {
-            return NTag;
-        }
-        const normalized = theme.trim().toLowerCase();
-        if (!normalized) {
-            NTag.#stopGlobalSystemThemeListener();
-            root.removeAttribute('data-n-theme');
-            return NTag;
-        }
-        if (normalized === 'auto' || normalized === 'system') {
-            NTag.#stopGlobalSystemThemeListener();
-            root.setAttribute('data-n-theme', NTag.#resolveSystemTheme());
-            const sub = NTag.#attachMediaThemeListener((mode) => {
-                root.setAttribute('data-n-theme', mode);
-            });
-            if (sub) {
-                NTag.#globalSystemThemeMql = sub.mql;
-                NTag.#globalSystemThemeHandler = sub.handler;
-            }
-            return NTag;
-        }
-        if (normalized === 'light' || normalized === 'dark') {
-            NTag.#stopGlobalSystemThemeListener();
-            root.setAttribute('data-n-theme', normalized);
-        }
-        return NTag;
-    }
-
-    /**
-     * Retourne le thème global défini sur `document.documentElement` (`'light'`, `'dark'` ou `null`).
-     *
-     * @returns {'light'|'dark'|null} Thème global actif ou `null`.
-     *
-     * @example <caption>Exemple 1 : Lire le thème global</caption>
-     * NTag.setGlobalTheme('dark');
-     * console.log(NTag.getGlobalTheme()); // 'dark'
-     *
-     * @example <caption>Exemple 2 : Vérifier l'absence de thème forcé</caption>
-     * NTag.setGlobalTheme('auto');
-     * console.log(NTag.getGlobalTheme()); // null
-     */
-    static getGlobalTheme() {
-        if (typeof document === 'undefined' || !document.documentElement) {
-            return null;
-        }
-        return document.documentElement.getAttribute('data-n-theme');
-    }
-
-    /**
-     * Définit le style visuel global sur `document.documentElement` via `data-n-style`.
-     * Passer `null` ou `''` supprime l'attribut global.
-     *
-     * @param {string|null} styleName - Nom du style visuel (`'default'`, `'solid'`, `'glass'`, etc.).
-     * @returns {typeof NTag} La classe `NTag` pour chaînage.
-     *
-     * @example <caption>Exemple 1 : Appliquer le style glass à toute l'application</caption>
-     * NTag.setGlobalStyle('glass');
-     *
-     * @example <caption>Exemple 2 : Réinitialiser le style global</caption>
-     * NTag.setGlobalStyle(null);
-     */
-    static setGlobalStyle(styleName) {
-        if (typeof document === 'undefined' || !document.documentElement) {
-            return NTag;
-        }
-        const root = document.documentElement;
-        if (styleName === null || styleName === undefined || styleName === '') {
-            root.removeAttribute('data-n-style');
-            return NTag;
-        }
-        if (typeof styleName !== 'string') {
-            return NTag;
-        }
-        const normalized = styleName.trim().toLowerCase();
-        if (!normalized) {
-            root.removeAttribute('data-n-style');
-        } else {
-            root.setAttribute('data-n-style', normalized);
-        }
-        return NTag;
-    }
-
-    /**
-     * Retourne le style visuel global défini sur `document.documentElement` (`null` si aucun).
-     *
-     * @returns {string|null} Nom du style global actif ou `null`.
-     *
-     * @example <caption>Exemple 1 : Lire le style global</caption>
-     * NTag.setGlobalStyle('solid');
-     * console.log(NTag.getGlobalStyle()); // 'solid'
-     *
-     * @example <caption>Exemple 2 : Vérifier après réinitialisation</caption>
-     * NTag.setGlobalStyle(null);
-     * console.log(NTag.getGlobalStyle()); // null
-     */
-    static getGlobalStyle() {
-        if (typeof document === 'undefined' || !document.documentElement) {
-            return null;
-        }
-        return document.documentElement.getAttribute('data-n-style');
     }
 }
 

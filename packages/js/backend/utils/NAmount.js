@@ -1,29 +1,28 @@
 /**
  * @file NAmount.js
- * @package @nlib/js-backend
- * @description Classe utilitaire pure pour la validation, la conversion, le calcul financier exact
- * (en centimes / sous-unités pour éviter les erreurs de virgule flottante), la gestion des taxes (TVA),
- * des remises, des devises et le formatage des montants dans l'écosystème NLib.
+ * @module @nlib/js-backend/utils/NAmount
+ * @description Classe utilitaire statique pour le calcul financier, la conversion, les taxes et le formatage des montants.
  */
 
 import { NLog } from '../log/NLog.js';
+import { NJson } from './NJson.js';
 
 /**
  * @class NAmount
- * @description Utilitaire de gestion et traitement des montants financiers.
+ * @classdesc Utilitaire statique de manipulation, calcul et formatage des montants financiers.
  *
- * @example <caption>Exemple 1 : Calculs financiers exacts et formatage</caption>
- * const total = NAmount.add(19.99, 5.01); // 25 (sans erreur flottante 25.000000000000004)
+ * @example <caption>Exemple 1 : Calculs financiers et formatage</caption>
+ * const total = NAmount.add(19.99, 5.01);
  * console.log(NAmount.format(total, 'EUR')); // '25,00 €'
  * console.log(NAmount.format(125000, 'XOF', { decimals: 0 })); // '125 000 FCFA'
  *
- * @example <caption>Exemple 2 : Calcul de TVA (HT <-> TTC) et remises</caption>
- * console.log(NAmount.addTax(100, 18));          // 118 (TTC avec TVA 18%)
- * console.log(NAmount.extractTax(118, 18));      // { ht: 100, tax: 18, ttc: 118 }
- * console.log(NAmount.applyDiscount(200, 15));   // 170 (remise de 15%)
+ * @example <caption>Exemple 2 : TVA et remises</caption>
+ * console.log(NAmount.addTax(100, 18));        // 118
+ * console.log(NAmount.extractTax(118, 18));    // { ht: 100, tax: 18, ttc: 118 }
+ * console.log(NAmount.applyDiscount(200, 15)); // 170
  *
- * @example <caption>Exemple 3 : Répartition équitable sans perte de centime</caption>
- * console.log(NAmount.allocate(100, 3)); // [33.34, 33.33, 33.33] (somme exacte = 100)
+ * @example <caption>Exemple 3 : Répartition d'un montant</caption>
+ * console.log(NAmount.allocate(100, 3)); // [33.34, 33.33, 33.33]
  */
 export class NAmount {
 
@@ -89,29 +88,32 @@ export class NAmount {
     // =========================================================================
 
     /**
-     * Vérifie si la valeur fournie est un montant valide (nombre fini ou chaîne monétaire convertible).
+     * Vérifie si une valeur est un montant valide.
      *
+     * @static
+     * @method isValid
      * @param {any} value - Valeur à tester.
-     * @param {Object} [options={}] - Options de validation.
-     * @param {boolean} [options.allowNegative=false] - Si `true`, autorise les montants négatifs (avoirs, dettes).
-     * @param {boolean} [options.allowZero=true] - Si `false`, rejette le montant `0`.
-     * @returns {boolean} `true` si le montant est valide selon les critères, sinon `false`.
+     * @param {Object|string} [options={}] - Options de validation.
+     * @param {boolean} [options.allowNegative=false] - Autorise les montants négatifs si `true`.
+     * @param {boolean} [options.allowZero=true] - Rejette le montant `0` si `false`.
+     * @returns {boolean} `true` si le montant est valide, sinon `false`.
      *
      * @example <caption>Exemple 1 : Montants positifs valides</caption>
-         * console.log(NAmount.isValid(1500.50));       // true
+     * console.log(NAmount.isValid(1500.50));       // true
      * console.log(NAmount.isValid('1 250,00 €')); // true
      *
-     * @example <caption>Exemple 2 : Rejeter les montants négatifs par défaut</caption>
-         * console.log(NAmount.isValid(-50));                              // false
-     * console.log(NAmount.isValid(-50, { allowNegative: true }));     // true
+     * @example <caption>Exemple 2 : Montants négatifs</caption>
+     * console.log(NAmount.isValid(-50));                          // false
+     * console.log(NAmount.isValid(-50, { allowNegative: true })); // true
      */
     static isValid(value, options = {}) {
         const parsed = this.parse(value, null);
         if (parsed === null) {
             return false;
         }
-        const allowNegative = options?.allowNegative ?? false;
-        const allowZero = options?.allowZero ?? true;
+        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const allowNegative = NJson.get(opts, 'allowNegative', false) === true;
+        const allowZero = NJson.get(opts, 'allowZero', true) !== false;
         if (!allowNegative && parsed < 0) {
             return false;
         }
@@ -122,20 +124,21 @@ export class NAmount {
     }
 
     /**
-     * Extrait et convertit une chaîne formatée (ex: `'12 500,75 FCFA'`, `'$1,250.50'`) ou un nombre
-     * en montant numérique propre.
+     * Convertit une chaîne monétaire ou un nombre en montant numérique.
      *
+     * @static
+     * @method parse
      * @param {any} value - Valeur ou chaîne monétaire à analyser.
-     * @param {number|null} [fallback=0] - Valeur retournée si l'analyse échoue.
+     * @param {number|null} [fallback=0] - Valeur retournée en cas d'échec.
      * @returns {number|null} Montant numérique ou `fallback`.
      *
-     * @example <caption>Exemple 1 : Analyser une chaîne avec espaces, virgule et devise</caption>
-         * console.log(NAmount.parse('12 500,75 €'));    // 12500.75
-     * console.log(NAmount.parse('250 000 FCFA'));   // 250000
+     * @example <caption>Exemple 1 : Analyser une chaîne formatée</caption>
+     * console.log(NAmount.parse('12 500,75 €'));  // 12500.75
+     * console.log(NAmount.parse('250 000 FCFA')); // 250000
      *
      * @example <caption>Exemple 2 : Format anglo-saxon ou valeur invalide</caption>
-         * console.log(NAmount.parse('$1,250.50'));      // 1250.5
-     * console.log(NAmount.parse('aucun', null));    // null
+     * console.log(NAmount.parse('$1,250.50'));   // 1250.5
+     * console.log(NAmount.parse('aucun', null)); // null
      */
     static parse(value, fallback = 0) {
         if (typeof value === 'number') {
@@ -178,18 +181,20 @@ export class NAmount {
     }
 
     /**
-     * Compare deux montants financiers à une précision décimale donnée (par défaut `2` décimales).
+     * Compare deux montants à la précision décimale spécifiée.
      *
+     * @static
+     * @method equals
      * @param {number|string} amountA - Premier montant.
      * @param {number|string} amountB - Second montant.
      * @param {number} [decimals=2] - Précision décimale de comparaison.
-     * @returns {boolean} `true` si les deux montants sont égaux après arrondi financier.
+     * @returns {boolean} `true` si les montants sont égaux, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Égalité malgré l'imprécision flottante JS</caption>
-         * console.log(NAmount.equals(0.1 + 0.2, 0.3)); // true
+     * @example <caption>Exemple 1 : Comparaison de nombres décimaux</caption>
+     * console.log(NAmount.equals(0.1 + 0.2, 0.3)); // true
      *
-     * @example <caption>Exemple 2 : Comparer un nombre et une chaîne formatée</caption>
-         * console.log(NAmount.equals(1500, '1 500,00 €')); // true
+     * @example <caption>Exemple 2 : Comparer un nombre et une chaîne</caption>
+     * console.log(NAmount.equals(1500, '1 500,00 €')); // true
      */
     static equals(amountA, amountB, decimals = 2) {
         const a = this.parse(amountA, null);
@@ -205,18 +210,19 @@ export class NAmount {
     // =========================================================================
 
     /**
-     * Convertit un montant en sous-unités entières (ex: euros -> centimes : `19.99` -> `1999`).
-     * Idéal pour le stockage SQLite en `INTEGER` ou les passerelles de paiement (Stripe, etc.).
+     * Convertit un montant en sous-unités entières (ex. centimes).
      *
+     * @static
+     * @method toMinorUnits
      * @param {number|string} amount - Montant en unité majeure.
-     * @param {number} [decimals=2] - Nombre de décimales de la devise (`2` pour centimes).
+     * @param {number} [decimals=2] - Nombre de décimales de la devise.
      * @returns {number} Montant entier en sous-unités.
      *
      * @example <caption>Exemple 1 : Convertir des euros en centimes</caption>
-         * console.log(NAmount.toMinorUnits(19.99)); // 1999
+     * console.log(NAmount.toMinorUnits(19.99)); // 1999
      *
-     * @example <caption>Exemple 2 : Convertir une chaîne formatée en centimes</caption>
-         * console.log(NAmount.toMinorUnits('1 250,50 €')); // 125050
+     * @example <caption>Exemple 2 : Convertir une chaîne formatée</caption>
+     * console.log(NAmount.toMinorUnits('1 250,50 €')); // 125050
      */
     static toMinorUnits(amount, decimals = 2) {
         const parsed = this.parse(amount, 0);
@@ -225,18 +231,19 @@ export class NAmount {
     }
 
     /**
-     * Convertit un montant exprimé en sous-unités entières (centimes) vers l'unité majeure
-     * (ex: `1999` -> `19.99`).
+     * Convertit un montant exprimé en sous-unités vers l'unité majeure.
      *
-     * @param {number|string} minorUnits - Montant en sous-unités (centimes).
+     * @static
+     * @method fromMinorUnits
+     * @param {number|string} minorUnits - Montant en sous-unités.
      * @param {number} [decimals=2] - Nombre de décimales de la devise.
      * @returns {number} Montant en unité majeure.
      *
      * @example <caption>Exemple 1 : Convertir des centimes en euros</caption>
-         * console.log(NAmount.fromMinorUnits(1999)); // 19.99
+     * console.log(NAmount.fromMinorUnits(1999)); // 19.99
      *
-     * @example <caption>Exemple 2 : Avec 3 décimales (ex: Dinar tunisien)</caption>
-         * console.log(NAmount.fromMinorUnits(15500, 3)); // 15.5
+     * @example <caption>Exemple 2 : Avec 3 décimales</caption>
+     * console.log(NAmount.fromMinorUnits(15500, 3)); // 15.5
      */
     static fromMinorUnits(minorUnits, decimals = 2) {
         const parsed = this.parse(minorUnits, 0);
@@ -249,20 +256,22 @@ export class NAmount {
     // =========================================================================
 
     /**
-     * Additionne deux montants (ou un tableau de montants) sans erreur de virgule flottante.
+     * Additionne deux montants ou un tableau de montants.
      *
+     * @static
+     * @method add
      * @param {number|string|Array<number|string>} amountA - Premier montant ou tableau de montants.
-     * @param {number|string} [amountB=0] - Second montant (ignoré si `amountA` est un tableau).
+     * @param {number|string|number} [amountB=0] - Second montant ou précision décimale si `amountA` est un tableau.
      * @param {number} [decimals=2] - Précision décimale.
-     * @returns {number} Somme exacte arrondie.
+     * @returns {number} Somme arrondie.
      *
      * @example <caption>Exemple 1 : Additionner deux montants</caption>
-         * console.log(NAmount.add(19.99, 5.01)); // 25
+     * console.log(NAmount.add(19.99, 5.01)); // 25
      *
-     * @example <caption>Exemple 2 : Additionner une liste de prix</caption>
-         * console.log(NAmount.add([10.10, 20.20, 30.30])); // 60.6
+     * @example <caption>Exemple 2 : Additionner un tableau de montants</caption>
+     * console.log(NAmount.add([10.10, 20.20, 30.30])); // 60.6
      */
-    static add(amountA, amountB = 0, decimals = 2) {
+    static add(amountA, amountB, decimals = 2) {
         if (Array.isArray(amountA)) {
             const d = typeof amountB === 'number' ? amountB : decimals;
             let totalMinor = 0;
@@ -271,23 +280,25 @@ export class NAmount {
             }
             return this.fromMinorUnits(totalMinor, d);
         }
-        const totalMinor = this.toMinorUnits(amountA, decimals) + this.toMinorUnits(amountB, decimals);
+        const totalMinor = this.toMinorUnits(amountA, decimals) + this.toMinorUnits(amountB ?? 0, decimals);
         return this.fromMinorUnits(totalMinor, decimals);
     }
 
     /**
-     * Soustrait `amountB` de `amountA` (`amountA - amountB`) sans erreur de virgule flottante.
+     * Soustrait `amountB` de `amountA`.
      *
+     * @static
+     * @method subtract
      * @param {number|string} amountA - Montant initial.
      * @param {number|string} amountB - Montant à déduire.
      * @param {number} [decimals=2] - Précision décimale.
-     * @returns {number} Différence exacte arrondie.
+     * @returns {number} Différence arrondie.
      *
-     * @example <caption>Exemple 1 : Soustraction exacte</caption>
-         * console.log(NAmount.subtract(100, 19.99)); // 80.01
+     * @example <caption>Exemple 1 : Soustraction simple</caption>
+     * console.log(NAmount.subtract(100, 19.99)); // 80.01
      *
      * @example <caption>Exemple 2 : Soustraction avec chaînes formatées</caption>
-         * console.log(NAmount.subtract('5 000 FCFA', '1 250 FCFA', 0)); // 3750
+     * console.log(NAmount.subtract('5 000 FCFA', '1 250 FCFA', 0)); // 3750
      */
     static subtract(amountA, amountB, decimals = 2) {
         const diffMinor = this.toMinorUnits(amountA, decimals) - this.toMinorUnits(amountB, decimals);
@@ -295,18 +306,20 @@ export class NAmount {
     }
 
     /**
-     * Multiplie un montant par un facteur (ex: quantité d'articles) avec arrondi financier.
+     * Multiplie un montant par un facteur.
      *
-     * @param {number|string} amount - Prix unitaire ou montant.
-     * @param {number} factor - Multiplicateur (quantité, coefficient).
+     * @static
+     * @method multiply
+     * @param {number|string} amount - Montant de base.
+     * @param {number|string} factor - Multiplicateur.
      * @param {number} [decimals=2] - Précision décimale.
      * @returns {number} Produit arrondi.
      *
-     * @example <caption>Exemple 1 : Prix unitaire x Quantité</caption>
-         * console.log(NAmount.multiply(19.99, 3)); // 59.97
+     * @example <caption>Exemple 1 : Prix unitaire multiplié par une quantité</caption>
+     * console.log(NAmount.multiply(19.99, 3)); // 59.97
      *
-     * @example <caption>Exemple 2 : Avec coefficient décimal</caption>
-         * console.log(NAmount.multiply(150, 1.5)); // 225
+     * @example <caption>Exemple 2 : Coefficient décimal</caption>
+     * console.log(NAmount.multiply(150, 1.5)); // 225
      */
     static multiply(amount, factor, decimals = 2) {
         const a = this.parse(amount, 0);
@@ -315,18 +328,20 @@ export class NAmount {
     }
 
     /**
-     * Divise un montant par un diviseur non nul avec arrondi financier.
+     * Divise un montant par un diviseur non nul.
      *
+     * @static
+     * @method divide
      * @param {number|string} amount - Montant à diviser.
-     * @param {number} divisor - Diviseur (doit être différent de `0`).
+     * @param {number|string} divisor - Diviseur.
      * @param {number} [decimals=2] - Précision décimale.
-     * @returns {number} Quotient arrondi (ou `0` si `divisor === 0`).
+     * @returns {number} Quotient arrondi, ou `0` si le diviseur est nul.
      *
-     * @example <caption>Exemple 1 : Diviser un montant</caption>
-         * console.log(NAmount.divide(100, 4)); // 25
+     * @example <caption>Exemple 1 : Division exacte</caption>
+     * console.log(NAmount.divide(100, 4)); // 25
      *
      * @example <caption>Exemple 2 : Arrondi à 2 décimales</caption>
-         * console.log(NAmount.divide(100, 3)); // 33.33
+     * console.log(NAmount.divide(100, 3)); // 33.33
      */
     static divide(amount, divisor, decimals = 2) {
         const a = this.parse(amount, 0);
@@ -343,19 +358,20 @@ export class NAmount {
     }
 
     /**
-     * Répartit un montant en `parts` parts (ou selon un tableau de ratios) sans perdre ni créer
-     * le moindre centime (le reste des centimes est distribué un par un sur les premières parts).
+     * Répartit un montant en parts égales ou selon des ratios.
      *
+     * @static
+     * @method allocate
      * @param {number|string} amount - Montant total à répartir.
-     * @param {number|number[]} partsOrRatios - Nombre de parts égales (ex: `3`) ou tableau de poids (ex: `[50, 30, 20]`).
+     * @param {number|number[]} partsOrRatios - Nombre de parts égales ou tableau de poids.
      * @param {number} [decimals=2] - Précision décimale.
-     * @returns {number[]} Tableau des montants répartis dont la somme vaut exactement `amount`.
+     * @returns {number[]} Tableau des montants répartis.
      *
-     * @example <caption>Exemple 1 : Répartition en 3 parts égales de 100 €</caption>
-         * console.log(NAmount.allocate(100, 3)); // [33.34, 33.33, 33.33]
+     * @example <caption>Exemple 1 : Répartition en 3 parts égales</caption>
+     * console.log(NAmount.allocate(100, 3)); // [33.34, 33.33, 33.33]
      *
-     * @example <caption>Exemple 2 : Répartition par ratios [50, 30, 20]</caption>
-         * console.log(NAmount.allocate(250, [50, 30, 20])); // [125, 75, 50]
+     * @example <caption>Exemple 2 : Répartition par ratios</caption>
+     * console.log(NAmount.allocate(250, [50, 30, 20])); // [125, 75, 50]
      */
     static allocate(amount, partsOrRatios, decimals = 2) {
         const totalMinor = this.toMinorUnits(amount, decimals);
@@ -405,18 +421,20 @@ export class NAmount {
     // =========================================================================
 
     /**
-     * Calcule uniquement le montant de la taxe (TVA) sur un montant hors taxe (HT).
+     * Calcule le montant de la taxe sur un montant hors taxe (HT).
      *
+     * @static
+     * @method taxAmount
      * @param {number|string} amountHT - Montant Hors Taxes (HT).
-     * @param {number} taxRate - Taux de taxe en pourcentage (ex: `18` pour 18%, `20` pour 20%).
+     * @param {number|string} taxRate - Taux de taxe en pourcentage.
      * @param {number} [decimals=2] - Précision décimale.
      * @returns {number} Montant de la taxe.
      *
      * @example <caption>Exemple 1 : TVA à 20% sur 150 € HT</caption>
-         * console.log(NAmount.taxAmount(150, 20)); // 30
+     * console.log(NAmount.taxAmount(150, 20)); // 30
      *
-     * @example <caption>Exemple 2 : TVA à 18% en FCFA (0 décimale)</caption>
-         * console.log(NAmount.taxAmount(10000, 18, 0)); // 1800
+     * @example <caption>Exemple 2 : TVA à 18% sans décimale</caption>
+     * console.log(NAmount.taxAmount(10000, 18, 0)); // 1800
      */
     static taxAmount(amountHT, taxRate, decimals = 2) {
         const ht = this.parse(amountHT, 0);
@@ -425,18 +443,20 @@ export class NAmount {
     }
 
     /**
-     * Ajoute une taxe (TVA) à un montant Hors Taxes (HT) pour obtenir le montant Toutes Taxes Comprises (TTC).
+     * Ajoute une taxe à un montant HT pour obtenir le montant TTC.
      *
+     * @static
+     * @method addTax
      * @param {number|string} amountHT - Montant Hors Taxes (HT).
-     * @param {number} taxRate - Taux de taxe en pourcentage (ex: `18` ou `20`).
+     * @param {number|string} taxRate - Taux de taxe en pourcentage.
      * @param {number} [decimals=2] - Précision décimale.
-     * @returns {number} Montant TTC.
+     * @returns {number} Montant Toutes Taxes Comprises (TTC).
      *
-     * @example <caption>Exemple 1 : Calculer le TTC à partir du HT</caption>
-         * console.log(NAmount.addTax(100, 20)); // 120
+     * @example <caption>Exemple 1 : Calculer le TTC à 20%</caption>
+     * console.log(NAmount.addTax(100, 20)); // 120
      *
-     * @example <caption>Exemple 2 : Calculer le TTC avec TVA 18%</caption>
-         * console.log(NAmount.addTax(50000, 18, 0)); // 59000
+     * @example <caption>Exemple 2 : Calculer le TTC à 18%</caption>
+     * console.log(NAmount.addTax(50000, 18, 0)); // 59000
      */
     static addTax(amountHT, taxRate, decimals = 2) {
         const ht = this.parse(amountHT, 0);
@@ -445,18 +465,20 @@ export class NAmount {
     }
 
     /**
-     * Extrait le montant Hors Taxes (HT) et le montant de la TVA à partir d'un montant TTC.
+     * Extrait le montant HT et la taxe à partir d'un montant TTC.
      *
+     * @static
+     * @method extractTax
      * @param {number|string} amountTTC - Montant Toutes Taxes Comprises (TTC).
-     * @param {number} taxRate - Taux de taxe en pourcentage (ex: `18` ou `20`).
+     * @param {number|string} taxRate - Taux de taxe en pourcentage.
      * @param {number} [decimals=2] - Précision décimale.
-     * @returns {{ ht: number, tax: number, ttc: number }} Objet détaillant `ht`, `tax` et `ttc`.
+     * @returns {{ ht: number, tax: number, ttc: number }} Détail `ht`, `tax` et `ttc`.
      *
-     * @example <caption>Exemple 1 : Extraire HT et TVA d'un montant TTC</caption>
-         * console.log(NAmount.extractTax(120, 20)); // { ht: 100, tax: 20, ttc: 120 }
+     * @example <caption>Exemple 1 : Extraire HT et TVA à 20%</caption>
+     * console.log(NAmount.extractTax(120, 20)); // { ht: 100, tax: 20, ttc: 120 }
      *
-     * @example <caption>Exemple 2 : TVA 18%</caption>
-         * console.log(NAmount.extractTax(118, 18)); // { ht: 100, tax: 18, ttc: 118 }
+     * @example <caption>Exemple 2 : Extraire HT et TVA à 18%</caption>
+     * console.log(NAmount.extractTax(118, 18)); // { ht: 100, tax: 18, ttc: 118 }
      */
     static extractTax(amountTTC, taxRate, decimals = 2) {
         const ttc = this.#round(this.parse(amountTTC, 0), decimals);
@@ -475,39 +497,42 @@ export class NAmount {
     }
 
     /**
-     * Applique un pourcentage de remise sur un montant et retourne le montant net à payer.
+     * Applique un pourcentage de remise sur un montant.
      *
+     * @static
+     * @method applyDiscount
      * @param {number|string} amount - Montant initial.
-     * @param {number} discountPercent - Pourcentage de remise (ex: `15` pour 15%).
+     * @param {number|string} discountPercent - Pourcentage de remise.
      * @param {number} [decimals=2] - Précision décimale.
      * @returns {number} Montant net après remise.
      *
-     * @example <caption>Exemple 1 : Appliquer 15% de remise sur 200</caption>
-         * console.log(NAmount.applyDiscount(200, 15)); // 170
+     * @example <caption>Exemple 1 : Remise de 15%</caption>
+     * console.log(NAmount.applyDiscount(200, 15)); // 170
      *
      * @example <caption>Exemple 2 : Remise de 25%</caption>
-         * console.log(NAmount.applyDiscount(99.90, 25)); // 74.93
+     * console.log(NAmount.applyDiscount(99.90, 25)); // 74.93
      */
     static applyDiscount(amount, discountPercent, decimals = 2) {
         const base = this.#round(this.parse(amount, 0), decimals);
         const rate = this.parse(discountPercent, 0);
-        const discount = this.#round((base * rate) / 100, decimals);
-        return this.subtract(base, discount, decimals);
+        return this.#round((base * (100 - rate)) / 100, decimals);
     }
 
     /**
-     * Convertit un montant d'une devise à une autre selon un taux de change.
+     * Convertit un montant selon un taux de change.
      *
+     * @static
+     * @method convert
      * @param {number|string} amount - Montant source.
-     * @param {number} exchangeRate - Taux de change (`1 unité source = exchangeRate unités cibles`).
-     * @param {number} [decimals=2] - Décimales de la devise cible.
+     * @param {number|string} exchangeRate - Taux de change.
+     * @param {number} [decimals=2] - Précision décimale cible.
      * @returns {number} Montant converti.
      *
-     * @example <caption>Exemple 1 : Convertir EUR vers XOF (1 EUR = 655.957 FCFA)</caption>
-         * console.log(NAmount.convert(100, 655.957, 0)); // 65596
+     * @example <caption>Exemple 1 : Convertir EUR vers XOF</caption>
+     * console.log(NAmount.convert(100, 655.957, 0)); // 65596
      *
      * @example <caption>Exemple 2 : Convertir USD vers EUR</caption>
-         * console.log(NAmount.convert(250, 0.92, 2)); // 230
+     * console.log(NAmount.convert(250, 0.92, 2)); // 230
      */
     static convert(amount, exchangeRate, decimals = 2) {
         return this.multiply(amount, exchangeRate, decimals);
@@ -518,24 +543,26 @@ export class NAmount {
     // =========================================================================
 
     /**
-     * Formate un montant avec séparateur de milliers, décimales et devise optionnelle.
+     * Formate un montant avec séparateurs et devise optionnelle.
      *
+     * @static
+     * @method format
      * @param {number|string} amount - Montant à formater.
-     * @param {string} [currency=''] - Code ISO (`'EUR'`, `'XOF'`, `'USD'`) ou symbole (`'€'`, `'FCFA'`).
-     * @param {Object} [options={}] - Options de formatage.
-     * @param {number} [options.decimals] - Nombre de décimales (par défaut `0` pour `XOF`/`XAF`/`JPY`, sinon `2`).
+     * @param {string} [currency=''] - Code ISO ou symbole de devise.
+     * @param {Object|string} [options={}] - Options de formatage.
+     * @param {number} [options.decimals] - Nombre de décimales.
      * @param {string} [options.thousandsSeparator=' '] - Séparateur des milliers.
      * @param {string} [options.decimalSeparator=','] - Séparateur décimal.
      * @param {'after'|'before'} [options.symbolPosition='after'] - Position du symbole de devise.
-     * @param {boolean} [options.showPlusSign=false] - Si `true`, affiche `'+'` devant les montants positifs.
-     * @returns {string} Montant formaté (ou `''` si invalide).
+     * @param {boolean} [options.showPlusSign=false] - Affiche `'+'` devant les montants positifs si `true`.
+     * @returns {string} Montant formaté, ou `''` si le montant est invalide.
      *
      * @example <caption>Exemple 1 : Formatage en Euros et Francs CFA</caption>
-         * console.log(NAmount.format(1250.5, 'EUR'));   // '1 250,50 €'
-     * console.log(NAmount.format(75000, 'XOF'));    // '75 000 FCFA'
+     * console.log(NAmount.format(1250.5, 'EUR')); // '1 250,50 €'
+     * console.log(NAmount.format(75000, 'XOF'));  // '75 000 FCFA'
      *
-     * @example <caption>Exemple 2 : Formatage en Dollars avec symbole devant</caption>
-         * console.log(NAmount.format(1250.5, 'USD', {
+     * @example <caption>Exemple 2 : Formatage personnalisé en Dollars</caption>
+     * console.log(NAmount.format(1250.5, 'USD', {
      *     thousandsSeparator: ',',
      *     decimalSeparator: '.',
      *     symbolPosition: 'before'
@@ -551,16 +578,18 @@ export class NAmount {
             return '';
         }
 
+        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
         const upperCurr = typeof currency === 'string' ? currency.trim().toUpperCase() : '';
         const isZeroDecimalCurrency = upperCurr === 'XOF' || upperCurr === 'XAF' || upperCurr === 'JPY' || upperCurr === 'FCFA';
-        const decimals = options?.decimals !== undefined
-            ? Math.max(0, Math.trunc(options.decimals))
+        const optDecimals = NJson.get(opts, 'decimals');
+        const decimals = optDecimals !== undefined
+            ? Math.max(0, Math.trunc(optDecimals))
             : (isZeroDecimalCurrency ? 0 : 2);
 
-        const thousandsSeparator = options?.thousandsSeparator ?? ' ';
-        const decimalSeparator = options?.decimalSeparator ?? ',';
-        const symbolPosition = options?.symbolPosition ?? 'after';
-        const showPlusSign = options?.showPlusSign ?? false;
+        const thousandsSeparator = NJson.getString(opts, 'thousandsSeparator', ' ');
+        const decimalSeparator = NJson.getString(opts, 'decimalSeparator', ',');
+        const symbolPosition = NJson.getString(opts, 'symbolPosition', 'after');
+        const showPlusSign = NJson.get(opts, 'showPlusSign', false) === true;
 
         const rounded = this.#round(num, decimals);
         const isNeg = rounded < 0;

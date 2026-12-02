@@ -1,0 +1,157 @@
+/**
+ * @file NImageEditor.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NImageEditor` (`.n-imageeditor`).
+ */
+
+.n-imageeditor {
+    display: block;
+}
+
+.n-imageeditor__card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-4);
+    padding: var(--n-space-4);
+    background: var(--n-surface);
+    border: var(--n-border);
+    border-radius: var(--n-radius-lg);
+    box-shadow: var(--n-surface-shadow);
+}
+
+.n-imageeditor__viewport-container {
+    width: 100%;
+}
+
+.n-imageeditor__viewport {
+    position: relative;
+    width: 100%;
+    height: 18rem;
+    overflow: hidden;
+    border-radius: var(--n-radius-md);
+    background: var(--n-surface-muted);
+    cursor: grab;
+    touch-action: none;
+}
+
+.n-imageeditor__viewport--dragging {
+    cursor: grabbing;
+}
+
+.n-imageeditor__canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.n-imageeditor__mask {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 15%;
+    background: rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+}
+
+.n-imageeditor__mask--left {
+    left: 0;
+}
+
+.n-imageeditor__mask--right {
+    right: 0;
+}
+
+.n-imageeditor__crop-box {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 15%;
+    right: 15%;
+    border: 2px solid var(--n-primary-contrast);
+    pointer-events: none;
+}
+
+.n-imageeditor__grid {
+    position: relative;
+    width: 100%;
+    height: 100%;
+}
+
+.n-imageeditor__grid-line-h,
+.n-imageeditor__grid-line-v {
+    position: absolute;
+    background: rgba(255, 255, 255, 0.35);
+}
+
+.n-imageeditor__grid-line-h {
+    left: 0;
+    right: 0;
+    height: 1px;
+}
+
+.n-imageeditor__grid-h1 {
+    top: 33.3333%;
+}
+
+.n-imageeditor__grid-h2 {
+    top: 66.6667%;
+}
+
+.n-imageeditor__grid-line-v {
+    top: 0;
+    bottom: 0;
+    width: 1px;
+}
+
+.n-imageeditor__grid-v1 {
+    left: 33.3333%;
+}
+
+.n-imageeditor__grid-v2 {
+    left: 66.6667%;
+}
+
+.n-imageeditor__controls {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-2);
+}
+
+.n-imageeditor__labels-row {
+    display: flex;
+    align-items: center;
+    gap: var(--n-space-4);
+}
+
+.n-imageeditor__label {
+    font-size: var(--n-text-xs);
+    font-weight: var(--n-weight-medium);
+    color: var(--n-text-muted);
+}
+
+.n-imageeditor__label--zoom {
+    flex: 1 1 auto;
+}
+
+.n-imageeditor__inputs-row {
+    display: flex;
+    align-items: center;
+    gap: var(--n-space-3);
+}
+
+.n-imageeditor__slider-zoom {
+    flex: 1 1 auto;
+}
+
+.n-imageeditor__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--n-space-3);
+}
+
+.n-imageeditor__btn-confirm {
+    background: var(--n-primary);
+    color: var(--n-primary-contrast);
+    border-color: var(--n-primary);
+}

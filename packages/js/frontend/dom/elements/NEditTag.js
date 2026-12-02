@@ -1,9 +1,18 @@
+/**
+ * @file NEditTag.js
+ * @module @nlib/js-frontend/dom/elements/NEditTag
+ * @description Composant d'édition en ligne de NLib basé sur `contenteditable`.
+ * @see NTag
+ */
+
 import { NTag } from './NTag.js';
 
 /**
  * @class NEditTag
  * @extends NTag
- * @description Élément HTML éditable (`contenteditable`, `.n-edittag`) basé sur n'importe quelle balise (`div`, `span`, `p`, etc.).
+ * @classdesc Élément HTML éditable basé sur n'importe quelle balise (`div`, `span`, `p`, etc.).
+ *
+ * @see NTag
  *
  * @example <caption>Exemple 1 : Créer un bloc div éditable</caption>
  * const editor = new NEditTag({ placeholder: 'Écrivez ici...' });
@@ -13,6 +22,28 @@ import { NTag } from './NTag.js';
  */
 export class NEditTag extends NTag {
 
+    // =========================================================================
+    // Propriétés privées
+    // =========================================================================
+
+    /**
+     * Mode d'édition configuré par l'utilisateur (`'true'`, `'false'` ou `'plaintext-only'`).
+     * @type {string}
+     * @private
+     */
+    #editableMode = 'true';
+
+    /**
+     * Indique si l'élément est désactivé.
+     * @type {boolean}
+     * @private
+     */
+    #disabled = false;
+
+    // =========================================================================
+    // Constructeur
+    // =========================================================================
+
     /**
      * Crée une nouvelle instance `NEditTag`.
      *
@@ -20,6 +51,7 @@ export class NEditTag extends NTag {
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML (`'div'`, `'span'`, etc.).
      * @param {string} [options.tagName='div'] - Balise HTML racine.
      * @param {boolean|'plaintext-only'} [options.editable=true] - Mode d'édition `contenteditable`.
+     * @param {boolean} [options.disabled=false] - Désactive l'édition et les interactions.
      * @param {string} [options.value] - Contenu texte initial.
      * @param {string} [options.placeholder] - Texte indicatif affiché lorsque l'élément est vide (`data-placeholder`).
      * @param {boolean} [options.spellcheck] - Active ou désactive la vérification orthographique.
@@ -39,6 +71,7 @@ export class NEditTag extends NTag {
         const {
             tagName = 'div',
             editable = true,
+            disabled = false,
             value,
             placeholder,
             spellcheck,
@@ -55,61 +88,128 @@ export class NEditTag extends NTag {
         if (spellcheck !== undefined) this.setSpellcheck(Boolean(spellcheck));
         if (value !== undefined) this.setValue(value);
         if (autofocus) this.setAttr('autofocus', true);
+        if (disabled) this.setDisabled(true);
     }
 
+    // =========================================================================
+    // Getters & Setters
+    // =========================================================================
+
     /**
-     * Mode d'édition courant (`'true'`, `'false'` ou `'plaintext-only'`).
-     * @type {string}
+     * Retourne le mode d'édition courant (`'true'`, `'false'` ou `'plaintext-only'`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le mode d'édition</caption>
      * console.log(ed.editable);
      *
-     * @example <caption>Exemple 2 : Passer en lecture seule</caption>
-     * ed.editable = false;
+     * @example <caption>Exemple 2 : Vérifier le mode par défaut</caption>
+     * console.log(new NEditTag().editable); // 'true'
      */
     get editable() {
         return this.element?.contentEditable ?? this.getAttr('contenteditable') ?? 'false';
     }
 
+    /**
+     * Définit le mode d'édition de la balise.
+     * @param {boolean|'true'|'false'|'plaintext-only'} mode - Mode d'édition.
+     *
+     * @example <caption>Exemple 1 : Passer en lecture seule</caption>
+     * ed.editable = false;
+     *
+     * @example <caption>Exemple 2 : Passer en texte brut</caption>
+     * ed.editable = 'plaintext-only';
+     */
     set editable(mode) {
         this.setEditable(mode);
     }
 
     /**
-     * Contenu texte courant de la balise.
-     * @type {string}
+     * Retourne le contenu texte courant de la balise.
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le texte</caption>
      * console.log(ed.value);
      *
-     * @example <caption>Exemple 2 : Modifier le texte</caption>
-     * ed.value = 'Nouveau contenu';
+     * @example <caption>Exemple 2 : Balise vide</caption>
+     * console.log(new NEditTag().value); // ''
      */
     get value() {
         return this.getValue();
     }
 
+    /**
+     * Définit le contenu texte courant de la balise.
+     * @param {*} val - Valeur à assigner.
+     *
+     * @example <caption>Exemple 1 : Modifier le texte</caption>
+     * ed.value = 'Nouveau contenu';
+     *
+     * @example <caption>Exemple 2 : Vider le contenu</caption>
+     * ed.value = '';
+     */
     set value(val) {
         this.setValue(val);
     }
 
     /**
-     * Texte indicatif (`data-placeholder`).
-     * @type {string}
+     * Retourne le texte indicatif (`data-placeholder`).
+     * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le placeholder</caption>
      * console.log(ed.placeholder);
      *
-     * @example <caption>Exemple 2 : Modifier le placeholder</caption>
-     * ed.placeholder = 'Entrez votre texte...';
+     * @example <caption>Exemple 2 : Sans placeholder</caption>
+     * console.log(new NEditTag().placeholder); // ''
      */
     get placeholder() {
         return this.getAttr('data-placeholder') ?? '';
     }
 
+    /**
+     * Définit le texte indicatif (`data-placeholder`).
+     * @param {string|null} value - Texte indicatif.
+     *
+     * @example <caption>Exemple 1 : Modifier le placeholder</caption>
+     * ed.placeholder = 'Entrez votre texte...';
+     *
+     * @example <caption>Exemple 2 : Supprimer le placeholder</caption>
+     * ed.placeholder = null;
+     */
     set placeholder(value) {
         this.setPlaceholder(value);
     }
+
+    /**
+     * Indique si l'élément est désactivé.
+     * @returns {boolean}
+     *
+     * @example <caption>Exemple 1 : Lire l'état désactivé</caption>
+     * console.log(ed.disabled);
+     *
+     * @example <caption>Exemple 2 : État par défaut</caption>
+     * console.log(new NEditTag().disabled); // false
+     */
+    get disabled() {
+        return this.#disabled;
+    }
+
+    /**
+     * Active ou désactive l'état `disabled` de l'élément.
+     * @param {boolean} flag - `true` pour désactiver.
+     *
+     * @example <caption>Exemple 1 : Désactiver via setter</caption>
+     * ed.disabled = true;
+     *
+     * @example <caption>Exemple 2 : Réactiver via setter</caption>
+     * ed.disabled = false;
+     */
+    set disabled(flag) {
+        this.setDisabled(flag);
+    }
+
+    // =========================================================================
+    // Méthodes publiques
+    // =========================================================================
 
     /**
      * Définit le mode `contenteditable` de la balise (`true`, `false` ou `'plaintext-only'`).
@@ -124,14 +224,62 @@ export class NEditTag extends NTag {
      * ed.setEditable(false);
      */
     setEditable(mode = true) {
-        const value = mode === 'plaintext-only'
+        this.#editableMode = mode === 'plaintext-only'
             ? 'plaintext-only'
             : (mode === true || mode === 'true' ? 'true' : 'false');
 
-        if (this.element) {
-            this.element.contentEditable = value;
+        return this.#syncEditableState();
+    }
+
+    /**
+     * Active ou désactive l'élément (`n-edittag--disabled`, `aria-disabled`, `tabindex="-1"` et `contenteditable="false"`).
+     * Préserve le mode `editable` configuré afin de le restaurer à la réactivation.
+     *
+     * @param {boolean} [disabled=true] - `true` pour désactiver, `false` pour réactiver.
+     * @returns {this} L'instance courante.
+     *
+     * @example <caption>Exemple 1 : Désactiver l'élément éditable</caption>
+     * ed.setDisabled(true);
+     *
+     * @example <caption>Exemple 2 : Réactiver l'élément éditable</caption>
+     * ed.setDisabled(false);
+     */
+    setDisabled(disabled = true) {
+        if (this.isDestroyed) {
+            return this;
         }
-        return this.setAttr('contenteditable', value);
+        const flag = Boolean(disabled);
+        this.#disabled = flag;
+        this.toggleClass('n-edittag--disabled', flag);
+
+        if (flag) {
+            this.setAttr('aria-disabled', 'true');
+            this.setAttr('tabindex', -1);
+            if (this.element && typeof document !== 'undefined' && document.activeElement === this.element) {
+                this.blur();
+            }
+        } else {
+            this.removeAttr('aria-disabled');
+            this.removeAttr('tabindex');
+        }
+
+        return this.#syncEditableState();
+    }
+
+    /**
+     * Indique si l'élément est actuellement désactivé.
+     *
+     * @returns {boolean}
+     *
+     * @example <caption>Exemple 1 : Tester l'état désactivé</caption>
+     * ed.setDisabled(true);
+     * console.log(ed.isDisabled()); // true
+     *
+     * @example <caption>Exemple 2 : État actif par défaut</caption>
+     * console.log(new NEditTag().isDisabled()); // false
+     */
+    isDisabled() {
+        return this.#disabled;
     }
 
     /**
@@ -187,6 +335,22 @@ export class NEditTag extends NTag {
     }
 
     /**
+     * Redirige `setText()` vers `setValue()` pour la balise éditable.
+     *
+     * @param {*} text - Texte à assigner.
+     * @returns {this} L'instance courante.
+     *
+     * @example <caption>Exemple 1 : Assigner un texte via setText()</caption>
+     * ed.setText('Contenu initial');
+     *
+     * @example <caption>Exemple 2 : Vider via setText()</caption>
+     * ed.setText('');
+     */
+    setText(text) {
+        return this.setValue(text);
+    }
+
+    /**
      * Définit ou retire le texte indicatif affiché via `data-placeholder`.
      *
      * @param {string|null} placeholder - Texte indicatif.
@@ -203,6 +367,55 @@ export class NEditTag extends NTag {
             return this.removeAttr('data-placeholder');
         }
         return this.setAttr('data-placeholder', String(placeholder));
+    }
+
+    /**
+     * Retourne la valeur de l'attribut `data-placeholder`, ou `null`.
+     *
+     * @returns {string|null}
+     *
+     * @example <caption>Exemple 1 : Lire le placeholder</caption>
+     * ed.setPlaceholder('Saisir...');
+     * console.log(ed.getPlaceholder()); // 'Saisir...'
+     *
+     * @example <caption>Exemple 2 : Sans placeholder</caption>
+     * console.log(new NEditTag().getPlaceholder()); // null
+     */
+    getPlaceholder() {
+        return this.getAttr('data-placeholder');
+    }
+
+    /**
+     * Associe une clé de traduction `NLang` à l'attribut `data-placeholder`.
+     *
+     * @param {string|string[]|null} textId - Clé de traduction ou `null` pour dissocier.
+     * @param {Object<string, any>|null} [params=null] - Paramètres dynamiques transmis à `NLang.get()`.
+     * @returns {this} L'instance courante.
+     *
+     * @example <caption>Exemple 1 : Traduire le placeholder</caption>
+     * ed.setPlaceholderTextId('editor.placeholder');
+     *
+     * @example <caption>Exemple 2 : Traduire avec paramètres</caption>
+     * ed.setPlaceholderTextId('editor.comment_for', { user: 'Madi' });
+     */
+    setPlaceholderTextId(textId, params = null) {
+        return this.setAttrTextId('data-placeholder', textId, params);
+    }
+
+    /**
+     * Retourne la clé de traduction associée à l'attribut `data-placeholder`, ou `null`.
+     *
+     * @returns {string|string[]|null}
+     *
+     * @example <caption>Exemple 1 : Lire la clé de traduction du placeholder</caption>
+     * ed.setPlaceholderTextId('editor.placeholder');
+     * console.log(ed.getPlaceholderTextId()); // 'editor.placeholder'
+     *
+     * @example <caption>Exemple 2 : Placeholder non traduit</caption>
+     * console.log(new NEditTag().getPlaceholderTextId()); // null
+     */
+    getPlaceholderTextId() {
+        return this.getAttrTextId('data-placeholder');
     }
 
     /**
@@ -263,6 +476,31 @@ export class NEditTag extends NTag {
      */
     clear() {
         return this.setValue('');
+    }
+
+    // =========================================================================
+    // Méthodes privées (Helpers internes)
+    // =========================================================================
+
+    /**
+     * Synchronise l'attribut et la propriété `contentEditable` selon `#disabled` et `#editableMode`.
+     * @returns {this} L'instance courante.
+     * @private
+     *
+     * @example <caption>Exemple 1 : Appliquer le mode effectif après setDisabled</caption>
+     * this.#disabled = true;
+     * this.#syncEditableState();
+     *
+     * @example <caption>Exemple 2 : Restaurer le mode après réactivation</caption>
+     * this.#disabled = false;
+     * this.#syncEditableState();
+     */
+    #syncEditableState() {
+        const effective = this.#disabled ? 'false' : this.#editableMode;
+        if (this.element) {
+            this.element.contentEditable = effective;
+        }
+        return this.setAttr('contenteditable', effective);
     }
 }
 

@@ -1,5 +1,6 @@
 import { describe, it, assert } from '../../index.js';
 import { NButton, NImage, NTag } from '../../../index.js';
+import { NLang } from '../../../../backend/index.js';
 
 describe('NButton (dom/elements/NButton.js)', () => {
     it('hérite de NTag, crée un button avec type et icône NImage', () => {
@@ -105,13 +106,17 @@ describe('NButton (dom/elements/NButton.js)', () => {
     });
 
     it('gère loading sans écraser disabled initial, bloque les clics et supporte applyLanguage()', async () => {
-        const btn = new NButton({
+        class SendButton extends NButton {
+            applyLanguage() {
+                return this.setText(NLang.get('actions.send'));
+            }
+        }
+        const btn = new SendButton({
             text: 'Envoyer',
-            disabled: false,
-            applyLanguage: (b) => b.setText(b.lang.get('actions.send'))
+            disabled: false
         });
 
-        await btn.lang.init({
+        await NLang.init({
             language: 'fr',
             fallback: 'en',
             languages: {
@@ -122,8 +127,8 @@ describe('NButton (dom/elements/NButton.js)', () => {
         btn.applyLanguage();
         assert.equal(btn.getText(), 'Envoyer');
 
-        await btn.lang.setLanguage('en');
-        btn.setLanguage('en');
+        NLang.setLanguage('en');
+        btn.applyLanguage();
         assert.equal(btn.getText(), 'Send');
 
         // Loading activé -> aria-busy, disabled DOM true, mais isDisabled() reste false
@@ -145,6 +150,56 @@ describe('NButton (dom/elements/NButton.js)', () => {
         btn.setDisabled(true).setLoading(true).setLoading(false);
         assert.equal(btn.isDisabled(), true);
         assert.equal(btn.getProperty('disabled'), true);
+
+        btn.destroy();
+    });
+
+    it('redirige setTextId/getTextId/getTextParams vers #textTag et setAlt/setAltTextId vers #iconTag', async () => {
+        await NLang.init({
+            language: 'fr',
+            fallback: 'en',
+            languages: {
+                fr: {
+                    actions: { save: 'Enregistrer {item}', saveAlt: 'Icône enregistrer' }
+                },
+                en: {
+                    actions: { save: 'Save {item}', saveAlt: 'Save icon' }
+                }
+            }
+        });
+
+        const btn = new NButton({
+            icon: '/icons/save.png',
+            textId: 'actions.save',
+            textParams: { item: 'doc' }
+        });
+
+        assert.equal(btn.getText(), 'Enregistrer doc');
+        assert.equal(btn.getTextId(), 'actions.save');
+        assert.deepEqual(btn.getTextParams(), { item: 'doc' });
+        assert.equal(btn.children[1].hasClass('n-lang'), true);
+
+        btn.setAltTextId('actions.saveAlt');
+        assert.equal(btn.getAltTextId(), 'actions.saveAlt');
+        assert.equal(btn.getAlt(), 'Icône enregistrer');
+
+        NLang.setLanguage('en');
+        btn.applyLanguage();
+        assert.equal(btn.getText(), 'Save doc');
+        assert.equal(btn.getAlt(), 'Save icon');
+
+        // Un appel direct à setText() dissocie la clé de traduction de #textTag
+        btn.setText('Texte fixe');
+        assert.equal(btn.getTextId(), null);
+        assert.equal(btn.getTextParams(), null);
+        assert.equal(btn.children[1].hasClass('n-lang'), false);
+        btn.applyLanguage();
+        assert.equal(btn.getText(), 'Texte fixe');
+
+        // En mode icône seule, setAlt() / setAltTextId() mettent à jour aria-label
+        btn.setText('').setAlt('Action manuelle');
+        assert.equal(btn.getAlt(), 'Action manuelle');
+        assert.equal(btn.getAttr('aria-label'), 'Action manuelle');
 
         btn.destroy();
     });
