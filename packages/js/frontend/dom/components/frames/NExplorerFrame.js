@@ -1,27 +1,30 @@
 /**
  * @file NExplorerFrame.js
  * @module @nlib/js-frontend/dom/components/frames/NExplorerFrame
- * @description Frame principale d'exploration de collections de données héritant de `NFrame`.
+ * @description Frame principale d'exploration de collections de données héritant de `NFrame` et encapsulant `NRequestPanel` + `NExplorerItem`.
  * @see NFrame
- * @see NExplorerItemPanel
+ * @see NRequestPanel
+ * @see NExplorerItem
  * @see NExplorerItemFrame
  */
 
-import { NStr } from '../../../../backend/index.js';
+import { NJson, NStr } from '../../../../backend/index.js';
 import { NTag } from '../../elements/NTag.js';
 import { NButton } from '../../elements/NButton.js';
 import { NEditText } from '../../elements/NEditText.js';
 import { NPopup } from '../panels/NPopup.js';
-import { NExplorerItemPanel } from '../items/NExplorerItemPanel.js';
+import { NRequestPanel } from '../panels/NRequestPanel.js';
+import { NExplorerItem } from '../items/NExplorerItem.js';
 import { NFrame } from './NFrame.js';
 
 /**
  * @class NExplorerFrame
  * @extends NFrame
- * @classdesc Vue d'exploration générique orchestrant un `NExplorerItemPanel`, la barre d'outils (modes `list`, `details`, `icons`, `grid`, tri, recherche, filtres, sélection), la navigation entre jeux de données et les alertes d'état.
+ * @classdesc Vue d'exploration générique créant un `NRequestPanel` (avec `NExplorerItem` comme item par défaut), gérant les modes d'affichage (`list`, `details`, `icons`, `grid`), la sélection simple/multiple, le tri, la recherche, le filtrage, la navigation entre jeux de données et les alertes.
  *
  * @see NFrame
- * @see NExplorerItemPanel
+ * @see NRequestPanel
+ * @see NExplorerItem
  * @see NExplorerItemFrame
  *
  * @example <caption>Exemple 1 : Explorateur générique avec données</caption>
@@ -34,12 +37,37 @@ import { NFrame } from './NFrame.js';
  *     ]
  * });
  *
- * @example <caption>Exemple 2 : Écouter l'ouverture d'un élément</caption>
+ * @example <caption>Exemple 2 : �0couter l'ouverture d'un élément</caption>
  * explorer.on('itemopen', ({ item, data }) => {
  *     console.log('Ouverture de', data);
  * });
  */
 export class NExplorerFrame extends NFrame {
+
+    // =========================================================================
+    // Constantes statiques publiques
+    // =========================================================================
+
+    /**
+     * Modes d'affichage pris en charge par l'explorateur.
+     * @type {{ LIST: 'list', DETAILS: 'details', ICONS: 'icons', GRID: 'grid' }}
+     */
+    static VIEW_MODES = Object.freeze({
+        LIST: 'list',
+        DETAILS: 'details',
+        ICONS: 'icons',
+        GRID: 'grid'
+    });
+
+    /**
+     * Modes de sélection pris en charge par l'explorateur.
+     * @type {{ NONE: 'none', SINGLE: 'single', MULTIPLE: 'multiple' }}
+     */
+    static SELECTION_MODES = Object.freeze({
+        NONE: 'none',
+        SINGLE: 'single',
+        MULTIPLE: 'multiple'
+    });
 
     // =========================================================================
     // Propriétés privées
@@ -56,11 +84,23 @@ export class NExplorerFrame extends NFrame {
     #filterButton = null;
     #filterPopup = null;
     #viewButtons = new Map();
-    #itemPanel = null;
+
+    #panel = null;
+    #viewMode = NExplorerFrame.VIEW_MODES.LIST;
+    #selectionMode = NExplorerFrame.SELECTION_MODES.MULTIPLE;
+    #selectedIds = new Set();
+    #rawData = [];
+    #sortField = null;
+    #sortDirection = 'asc';
+    #filters = null;
+    #searchQuery = '';
+    #itemRenderer = null;
+
     #datasetHistory = [];
     #currentDataset = null;
     #cleanupFns = [];
     #panelCleanupFns = [];
+    #itemCleanupFns = [];
 
     // =========================================================================
     // Constructeur
@@ -74,9 +114,11 @@ export class NExplorerFrame extends NFrame {
      * @param {'list'|'details'|'icons'|'grid'} [options.viewMode='list'] - Mode d'affichage initial.
      * @param {'none'|'single'|'multiple'} [options.selectionMode='multiple'] - Mode de sélection initial.
      * @param {Array<Object>} [options.items] - Jeu de données initial.
-     * @param {Object} [options.panelOptions] - Options transmises à `NExplorerItemPanel`.
+     * @param {Object} [options.panelOptions] - Options transmises à `NRequestPanel`.
+     * @param {typeof NItem} [options.itemClass=NExplorerItem] - Classe d'item utilisée par `NRequestPanel`.
      * @param {boolean} [options.showSearch=true] - Affiche le champ de recherche rapide.
      * @param {boolean} [options.showViewSwitcher=true] - Affiche les boutons de changement de vue.
+     * @param {Function|null} [options.itemRenderer=null] - Fonction de personnalisation du rendu des items.
      *
      * @example <caption>Exemple 1 : Explorateur en mode liste</caption>
      * const frame = new NExplorerFrame({ title: 'Utilisateurs' });
@@ -94,10 +136,11 @@ export class NExplorerFrame extends NFrame {
             : (options && typeof options === 'object' ? options : {});
 
         const {
-            viewMode = NExplorerItemPanel.VIEW_MODES.LIST,
-            selectionMode = NExplorerItemPanel.SELECTION_MODES.MULTIPLE,
+            viewMode = NExplorerFrame.VIEW_MODES.LIST,
+            selectionMode = NExplorerFrame.SELECTION_MODES.MULTIPLE,
             items,
             panelOptions = {},
+            itemClass = NExplorerItem,
             showSearch = true,
             showViewSwitcher = true,
             itemRenderer = null,
@@ -161,7 +204,7 @@ export class NExplorerFrame extends NFrame {
                 tagName: 'div',
                 classes: ['n-explorerframe__views']
             });
-            for (const mode of Object.values(NExplorerItemPanel.VIEW_MODES)) {
+            for (const mode of Object.values(NExplorerFrame.VIEW_MODES)) {
                 const btn = new NButton({
                     classes: ['n-explorerframe__view-btn'],
                     text: mode,
@@ -176,14 +219,18 @@ export class NExplorerFrame extends NFrame {
             this.#toolbarTag.append(viewGroup);
         }
 
-        const panel = new NExplorerItemPanel({
+        if (typeof itemRenderer === 'function') {
+            this.#itemRenderer = itemRenderer;
+        }
+
+        const panel = new NRequestPanel({
             classes: ['n-explorerframe__panel'],
-            viewMode,
-            selectionMode,
-            itemRenderer,
+            itemClass,
             ...panelOptions
         });
-        this.setItemPanel(panel);
+        this.setPanel(panel);
+        this.setViewMode(viewMode);
+        this.setSelectionMode(selectionMode);
 
         this.initAlert(this.#wrapperTag);
 
@@ -194,73 +241,101 @@ export class NExplorerFrame extends NFrame {
     }
 
     // =========================================================================
-    // Méthodes publiques — Panneau & Vues
+    // Méthodes publiques � Panneau NRequestPanel & Vues
     // =========================================================================
 
     /**
-     * Retourne l'instance `NExplorerItemPanel` active.
+     * Retourne l'instance `NRequestPanel` active.
      *
-     * @returns {NExplorerItemPanel|null}
+     * @returns {NRequestPanel|null}
      *
-     * @example <caption>Exemple 1 : Accéder au panneau d'éléments</caption>
+     * @example <caption>Exemple 1 : Accéder au NRequestPanel</caption>
      * const panel = explorer.getPanel();
      *
      * @example <caption>Exemple 2 : Compter les éléments affichés</caption>
      * console.log(explorer.getPanel()?.getItemCount());
      */
     getPanel() {
-        return this.#itemPanel;
+        return this.#panel;
     }
 
     /**
-     * Remplace le panneau d'éléments actif sans perdre les données ni la sélection courante.
+     * Remplace le `NRequestPanel` actif sans perdre les données, les filtres ni la sélection courante.
      *
-     * @param {NExplorerItemPanel} panel - Nouveau panneau à monter.
+     * @param {NRequestPanel} panel - Nouveau panneau `NRequestPanel` à monter.
      * @returns {this} L'instance courante pour chaînage.
      *
-     * @example <caption>Exemple 1 : Remplacer le panneau</caption>
-     * explorer.setItemPanel(new NExplorerItemPanel({ viewMode: 'grid' }));
+     * @example <caption>Exemple 1 : Remplacer le panneau par un nouveau NRequestPanel</caption>
+     * explorer.setPanel(new NRequestPanel({ limit: 25 }));
      *
-     * @example <caption>Exemple 2 : Vérifier le panneau actif</caption>
-     * const customPanel = new NExplorerItemPanel();
-     * explorer.setItemPanel(customPanel);
+     * @example 2 : Vérifier le panneau actif
+     * const customPanel = new NRequestPanel();
+     * explorer.setPanel(customPanel);
      * console.log(explorer.getPanel() === customPanel); // true
      */
-    setItemPanel(panel) {
-        if (!(panel instanceof NExplorerItemPanel)) return this;
-
-        const prevData = this.#itemPanel ? this.#itemPanel.getItemsData() : null;
-        const prevSelected = this.#itemPanel ? this.#itemPanel.getSelectedIds() : [];
-        const prevSort = this.#itemPanel ? this.#itemPanel.getSort() : null;
-        const prevFilters = this.#itemPanel ? this.#itemPanel.getFilters() : null;
-        const prevSearch = this.#itemPanel ? this.#itemPanel.getSearchQuery() : '';
+    setPanel(panel) {
+        if (!(panel instanceof NRequestPanel)) return this;
 
         this.#detachPanelListeners();
-        if (this.#itemPanel && this.#itemPanel !== panel) {
-            this.#itemPanel.destroy();
+        this.#cleanupItemListeners();
+        if (this.#panel && this.#panel !== panel) {
+            this.#panel.destroy();
         }
 
-        this.#itemPanel = panel;
+        this.#panel = panel;
+        this.#panel.addClass('n-explorerframe__panel');
+        this.#applyViewModeToPanel();
         this.#wrapperTag?.append(panel);
         this.#attachPanelListeners(panel);
 
-        if (prevData && prevData.length > 0 && panel.getItemsData().length === 0) {
-            panel.setItemsData(prevData);
+        if (this.#rawData.length > 0 && panel.getItemCount() === 0) {
+            this.refreshView();
+        } else {
+            this.#wireAllPanelItems();
+            this.#syncSelectionUI();
+            this.updateCounter();
         }
-        if (prevSort?.field) {
-            panel.setSort(prevSort.field, prevSort.direction);
-        }
-        if (prevFilters) {
-            panel.setFilters(prevFilters);
-        }
-        if (prevSearch) {
-            panel.setSearchQuery(prevSearch);
-        }
-        for (const id of prevSelected) {
-            panel.selectItem(id, true);
-        }
+        return this;
+    }
 
-        this.updateCounter();
+    /**
+     * Modifie la classe d'item utilisée par le `NRequestPanel` interne (ex. `NExplorerItem` ou sous-classe).
+     *
+     * @param {Function} itemClass - Constructeur d'item héritant de `NItem`.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Utiliser un item personnalisé</caption>
+     * explorer.setItemClass(CustomExplorerItem);
+     *
+     * @example <caption>Exemple 2 : Revenir à NExplorerItem</caption>
+     * explorer.setItemClass(NExplorerItem);
+     */
+    setItemClass(itemClass) {
+        this.#panel?.setDefaultItemClass(itemClass);
+        return this;
+    }
+
+    /**
+     * Définit un moteur de rendu personnalisé appliqué aux items créés par `NRequestPanel`.
+     *
+     * @param {Function|null} [renderer=null] - Callback `(data, item, frame) => void`.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Personnaliser le rendu des items</caption>
+     * explorer.setItemRenderer((data, item) => item.setText(data.name));
+     *
+     * @example <caption>Exemple 2 : Réinitialiser le rendu</caption>
+     * explorer.setItemRenderer(null);
+     */
+    setItemRenderer(renderer = null) {
+        this.#itemRenderer = typeof renderer === 'function' ? renderer : null;
+        this.#panel?.forEachItem((item) => {
+            if (typeof item.setRenderer === 'function') {
+                item.setRenderer(this.#itemRenderer);
+                item.displayData();
+            }
+            return false;
+        });
         return this;
     }
 
@@ -276,10 +351,14 @@ export class NExplorerFrame extends NFrame {
      * @example <caption>Exemple 2 : Passer en mode détails</caption>
      * explorer.setViewMode('details');
      */
-    setViewMode(mode = NExplorerItemPanel.VIEW_MODES.LIST) {
-        this.#itemPanel?.setViewMode(mode);
+    setViewMode(mode = NExplorerFrame.VIEW_MODES.LIST) {
+        const normalized = Object.values(NExplorerFrame.VIEW_MODES).includes(mode)
+            ? mode
+            : NExplorerFrame.VIEW_MODES.LIST;
+        this.#viewMode = normalized;
+        this.#applyViewModeToPanel();
         this.#syncViewButtons();
-        this.emit('viewmodechange', { frame: this, viewMode: this.getViewMode() });
+        this.emit('viewmodechange', { frame: this, viewMode: normalized });
         return this;
     }
 
@@ -296,7 +375,7 @@ export class NExplorerFrame extends NFrame {
      * console.log(explorer.getViewMode()); // 'icons'
      */
     getViewMode() {
-        return this.#itemPanel?.getViewMode() ?? NExplorerItemPanel.VIEW_MODES.LIST;
+        return this.#viewMode;
     }
 
     /**
@@ -329,17 +408,17 @@ export class NExplorerFrame extends NFrame {
      * explorer.setItemsData([{ ID: 1 }]).updateCounter();
      */
     updateCounter() {
-        const count = this.#itemPanel?.getItemCount() ?? 0;
+        const count = this.#panel?.getItemCount() ?? 0;
         this.#countTag?.setText(String(count));
         return this;
     }
 
     // =========================================================================
-    // Méthodes publiques — Données, Tri, Filtres, Recherche & Sélection
+    // Méthodes publiques � Données, Tri, Filtres, Recherche & Navigation
     // =========================================================================
 
     /**
-     * Charge un tableau de données dans l'explorateur et met à jour le compteur et les alertes.
+     * Charge un tableau de données dans l'explorateur et rafraîchit le `NRequestPanel`.
      *
      * @param {Array<Object>} [items=[]] - Données à explorer.
      * @returns {this} L'instance courante pour chaînage.
@@ -351,7 +430,84 @@ export class NExplorerFrame extends NFrame {
      * explorer.setItemsData([]);
      */
     setItemsData(items = []) {
-        this.#itemPanel?.setItemsData(items);
+        this.#rawData = Array.isArray(items) ? [...items] : [];
+        return this.refreshView();
+    }
+
+    /**
+     * Retourne le jeu de données brut (avant filtrage).
+     *
+     * @returns {Array<Object>}
+     *
+     * @example <caption>Exemple 1 : Lire les données brutes</caption>
+     * console.log(explorer.getItemsData().length);
+     *
+     * @example <caption>Exemple 2 : Inspecter le premier élément</caption>
+     * console.log(explorer.getItemsData()[0]);
+     */
+    getItemsData() {
+        return [...this.#rawData];
+    }
+
+    /**
+     * Délègue un chargement distant/paginé au `NRequestPanel` interne.
+     *
+     * @param {Object} [params={}] - Paramètres de requête transmis à `NRequestPanel.requestDataList()`.
+     * @returns {Promise<any>}
+     *
+     * @example <caption>Exemple 1 : Charger depuis un worker</caption>
+     * await explorer.requestDataList({ Type: 'GET_ITEMS' });
+     *
+     * @example <caption>Exemple 2 : Charger avec pagination</caption>
+     * await explorer.requestDataList({ Type: 'GET_USERS', page: 1 });
+     */
+    async requestDataList(params = {}) {
+        return await this.#panel?.requestDataList(params);
+    }
+
+    /**
+     * Recalcule les données filtrées/triées et met à jour le `NRequestPanel` en conservant la sélection.
+     *
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Rafraîchir la vue</caption>
+     * explorer.refreshView();
+     *
+     * @example <caption>Exemple 2 : Chaîner après tri</caption>
+     * explorer.setSort('TITRE', 'asc').refreshView();
+     */
+    refreshView() {
+        let list = [...this.#rawData];
+
+        if (typeof this.#filters === 'function') {
+            list = list.filter((row) => this.#filters(row));
+        } else if (NJson.isPlainObject(this.#filters)) {
+            const entries = Object.entries(this.#filters).filter(([, v]) => v !== undefined && v !== null && v !== '');
+            if (entries.length > 0) {
+                list = list.filter((row) => entries.every(([k, v]) => NJson.get(row, k) === v));
+            }
+        }
+
+        if (!NStr.isEmpty(this.#searchQuery)) {
+            list = list.filter((row) => Object.values(row || {}).some(
+                (v) => v !== null && v !== undefined && NStr.contains(String(v), this.#searchQuery, { caseSensitive: false })
+            ));
+        }
+
+        if (this.#sortField) {
+            const factor = this.#sortDirection === 'desc' ? -1 : 1;
+            const field = this.#sortField;
+            list.sort((a, b) => {
+                const va = NJson.get(a, field, '');
+                const vb = NJson.get(b, field, '');
+                if (typeof va === 'number' && typeof vb === 'number') {
+                    return (va - vb) * factor;
+                }
+                return String(va ?? '').localeCompare(String(vb ?? '')) * factor;
+            });
+        }
+
+        this.#panel?.setDataList(list);
         return this;
     }
 
@@ -438,11 +594,12 @@ export class NExplorerFrame extends NFrame {
      * explorer.search('');
      */
     search(query = '') {
-        if (this.#searchInput && !NStr.equals(this.#searchInput.getValue(), query)) {
-            this.#searchInput.setValue(query);
+        this.#searchQuery = NStr.isString(query) ? NStr.trim(query) : String(query ?? '');
+        if (this.#searchInput && !NStr.equals(this.#searchInput.getValue(), this.#searchQuery)) {
+            this.#searchInput.setValue(this.#searchQuery);
         }
-        this.#itemPanel?.setSearchQuery(query);
-        this.emit('searchchange', { frame: this, query: this.#itemPanel?.getSearchQuery() ?? '' });
+        this.refreshView();
+        this.emit('searchchange', { frame: this, query: this.#searchQuery });
         return this;
     }
 
@@ -460,8 +617,26 @@ export class NExplorerFrame extends NFrame {
      * explorer.setSort('ID', 'desc');
      */
     setSort(field = null, direction = 'asc') {
-        this.#itemPanel?.setSort(field, direction);
+        this.#sortField = field || null;
+        this.#sortDirection = NStr.equals(direction, 'desc', { caseSensitive: false }) ? 'desc' : 'asc';
+        this.refreshView();
+        this.emit('sortchange', { frame: this, field: this.#sortField, direction: this.#sortDirection });
         return this;
+    }
+
+    /**
+     * Retourne la configuration de tri courante.
+     *
+     * @returns {{ field: string|null, direction: 'asc'|'desc' }}
+     *
+     * @example <caption>Exemple 1 : Lire le tri actif</caption>
+     * console.log(explorer.getSort());
+     *
+     * @example <caption>Exemple 2 : Lire le sens de tri</caption>
+     * console.log(explorer.getSort().direction);
+     */
+    getSort() {
+        return { field: this.#sortField, direction: this.#sortDirection };
     }
 
     /**
@@ -536,7 +711,9 @@ export class NExplorerFrame extends NFrame {
      * explorer.setFilters(null);
      */
     setFilters(filters = null) {
-        this.#itemPanel?.setFilters(filters);
+        this.#filters = filters;
+        this.refreshView();
+        this.emit('filterchange', { frame: this, filters });
         return this;
     }
 
@@ -599,6 +776,126 @@ export class NExplorerFrame extends NFrame {
         return this;
     }
 
+    // =========================================================================
+    // Méthodes publiques � Sélection
+    // =========================================================================
+
+    /**
+     * Définit le mode de sélection (`none`, `single`, `multiple`).
+     *
+     * @param {'none'|'single'|'multiple'} [mode='multiple'] - Mode de sélection.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Passer en sélection simple</caption>
+     * explorer.setSelectionMode('single');
+     *
+     * @example <caption>Exemple 2 : Désactiver la sélection</caption>
+     * explorer.setSelectionMode('none');
+     */
+    setSelectionMode(mode = NExplorerFrame.SELECTION_MODES.MULTIPLE) {
+        const normalized = Object.values(NExplorerFrame.SELECTION_MODES).includes(mode)
+            ? mode
+            : NExplorerFrame.SELECTION_MODES.MULTIPLE;
+        this.#selectionMode = normalized;
+
+        if (normalized === NExplorerFrame.SELECTION_MODES.NONE) {
+            this.clearSelection();
+        } else if (normalized === NExplorerFrame.SELECTION_MODES.SINGLE && this.#selectedIds.size > 1) {
+            const firstId = this.#selectedIds.values().next().value;
+            this.#selectedIds = new Set([firstId]);
+            this.#syncSelectionUI();
+        } else {
+            this.#syncSelectionUI();
+        }
+        return this;
+    }
+
+    /**
+     * Retourne le mode de sélection actif.
+     *
+     * @returns {'none'|'single'|'multiple'}
+     *
+     * @example <caption>Exemple 1 : Lire le mode de sélection</caption>
+     * console.log(explorer.getSelectionMode());
+     *
+     * @example <caption>Exemple 2 : Vérifier si multiple</caption>
+     * console.log(explorer.getSelectionMode() === 'multiple');
+     */
+    getSelectionMode() {
+        return this.#selectionMode;
+    }
+
+    /**
+     * Sélectionne ou désélectionne un élément par instance ou identifiant.
+     *
+     * @param {NItem|string|number} itemOrId - �0lément ou identifiant métier.
+     * @param {boolean} [selected=true] - `true` pour sélectionner, `false` pour désélectionner.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Sélectionner par identifiant</caption>
+     * explorer.selectItem(1);
+     *
+     * @example <caption>Exemple 2 : Désélectionner</caption>
+     * explorer.selectItem(1, false);
+     */
+    selectItem(itemOrId, selected = true) {
+        if (this.#selectionMode === NExplorerFrame.SELECTION_MODES.NONE) {
+            return this;
+        }
+        const id = this.#resolveItemId(itemOrId);
+        if (id === null || id === undefined) {
+            return this;
+        }
+        if (selected) {
+            if (this.#selectionMode === NExplorerFrame.SELECTION_MODES.SINGLE) {
+                this.#selectedIds.clear();
+            }
+            this.#selectedIds.add(id);
+        } else {
+            this.#selectedIds.delete(id);
+        }
+        this.#syncSelectionUI();
+        this.emit('selectionchange', {
+            frame: this,
+            selectedIds: this.getSelectedIds(),
+            selectedItems: this.getSelectedItems()
+        });
+        return this;
+    }
+
+    /**
+     * Bascule l'état de sélection d'un élément.
+     *
+     * @param {NItem|string|number} itemOrId - �0lément ou identifiant métier.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Basculer la sélection</caption>
+     * explorer.toggleItemSelection(1);
+     *
+     * @example <caption>Exemple 2 : Basculer deux fois</caption>
+     * explorer.toggleItemSelection(1).toggleItemSelection(1);
+     */
+    toggleItemSelection(itemOrId) {
+        const id = this.#resolveItemId(itemOrId);
+        if (id === null || id === undefined) return this;
+        return this.selectItem(id, !this.#selectedIds.has(id));
+    }
+
+    /**
+     * Retourne la liste des identifiants sélectionnés.
+     *
+     * @returns {Array<string|number>}
+     *
+     * @example <caption>Exemple 1 : Lire les identifiants sélectionnés</caption>
+     * console.log(explorer.getSelectedIds());
+     *
+     * @example <caption>Exemple 2 : Vérifier la présence d'une sélection</caption>
+     * console.log(explorer.getSelectedIds().length > 0);
+     */
+    getSelectedIds() {
+        return Array.from(this.#selectedIds);
+    }
+
     /**
      * Retourne les éléments actuellement sélectionnés.
      *
@@ -611,11 +908,19 @@ export class NExplorerFrame extends NFrame {
      * console.log(explorer.getSelectedItems().length);
      */
     getSelectedItems() {
-        return this.#itemPanel?.getSelectedItems() ?? [];
+        const selected = [];
+        this.#panel?.forEachItem((item) => {
+            const id = this.#resolveItemId(item);
+            if (id !== null && id !== undefined && this.#selectedIds.has(id)) {
+                selected.push(item);
+            }
+            return false;
+        });
+        return selected;
     }
 
     /**
-     * Sélectionne tous les éléments visibles.
+     * Sélectionne tous les éléments visibles (en mode `multiple`).
      *
      * @returns {this} L'instance courante pour chaînage.
      *
@@ -627,7 +932,22 @@ export class NExplorerFrame extends NFrame {
      * console.log(explorer.getSelectedItems().length);
      */
     selectAll() {
-        this.#itemPanel?.selectAll();
+        if (this.#selectionMode !== NExplorerFrame.SELECTION_MODES.MULTIPLE) {
+            return this;
+        }
+        this.#panel?.forEachItem((item) => {
+            const id = this.#resolveItemId(item);
+            if (id !== null && id !== undefined) {
+                this.#selectedIds.add(id);
+            }
+            return false;
+        });
+        this.#syncSelectionUI();
+        this.emit('selectionchange', {
+            frame: this,
+            selectedIds: this.getSelectedIds(),
+            selectedItems: this.getSelectedItems()
+        });
         return this;
     }
 
@@ -644,7 +964,14 @@ export class NExplorerFrame extends NFrame {
      * console.log(explorer.getSelectedItems().length); // 0
      */
     clearSelection() {
-        this.#itemPanel?.clearSelection();
+        if (this.#selectedIds.size === 0) return this;
+        this.#selectedIds.clear();
+        this.#syncSelectionUI();
+        this.emit('selectionchange', {
+            frame: this,
+            selectedIds: [],
+            selectedItems: []
+        });
         return this;
     }
 
@@ -652,8 +979,88 @@ export class NExplorerFrame extends NFrame {
     // Méthodes privées
     // =========================================================================
 
+    #resolveItemId(itemOrId) {
+        if (itemOrId === null || itemOrId === undefined) return null;
+        if (typeof itemOrId === 'object' && typeof itemOrId.getItemId === 'function') {
+            return itemOrId.getItemId();
+        }
+        if (NJson.isPlainObject(itemOrId)) {
+            const pk = this.#panel?.getPrimaryKey?.() || 'ID';
+            return itemOrId[pk] ?? itemOrId.id ?? itemOrId.ID ?? null;
+        }
+        return itemOrId;
+    }
+
+    #applyViewModeToPanel() {
+        if (!this.#panel) return;
+        this.#panel.removeClass(
+            'n-explorerframe__panel--list',
+            'n-explorerframe__panel--details',
+            'n-explorerframe__panel--icons',
+            'n-explorerframe__panel--grid'
+        );
+        this.#panel.addClass(`n-explorerframe__panel--${this.#viewMode}`);
+        this.#panel.setAttr('data-view-mode', this.#viewMode);
+    }
+
+    #wireAllPanelItems() {
+        this.#cleanupItemListeners();
+        this.#panel?.forEachItem((item) => {
+            if (this.#itemRenderer && typeof item.setRenderer === 'function') {
+                item.setRenderer(this.#itemRenderer);
+                item.displayData();
+            }
+            const onItemCheck = (ev) => {
+                const isChecked = ev?.isChecked ?? item.isChecked?.() ?? false;
+                this.selectItem(item, isChecked);
+            };
+            const onClick = (ev) => {
+                if (this.#selectionMode !== NExplorerFrame.SELECTION_MODES.NONE) {
+                    if (this.#selectionMode === NExplorerFrame.SELECTION_MODES.MULTIPLE && (ev?.ctrlKey || ev?.metaKey)) {
+                        this.toggleItemSelection(item);
+                    } else {
+                        this.selectItem(item, true);
+                    }
+                }
+                this.emit('itemclick', { frame: this, item, data: item.getData(), event: ev });
+            };
+            const onDblClick = (ev) => {
+                this.emit('itemopen', { frame: this, item, data: item.getData(), event: ev });
+            };
+
+            item.on('itemcheck', onItemCheck);
+            item.on('click', onClick);
+            item.on('dblclick', onDblClick);
+            this.#itemCleanupFns.push(
+                () => item.off('itemcheck', onItemCheck),
+                () => item.off('click', onClick),
+                () => item.off('dblclick', onDblClick)
+            );
+            return false;
+        });
+    }
+
+    #syncSelectionUI() {
+        const showCheck = this.#selectionMode !== NExplorerFrame.SELECTION_MODES.NONE;
+        this.#panel?.forEachItem((item) => {
+            const id = this.#resolveItemId(item);
+            const selected = id !== null && id !== undefined && this.#selectedIds.has(id);
+            if (typeof item.setCheckable === 'function') {
+                item.setCheckable(showCheck);
+            }
+            if (typeof item.setChecked === 'function') {
+                item.setChecked(selected);
+            } else if (typeof item.setSelected === 'function') {
+                item.setSelected(selected);
+            }
+            return false;
+        });
+    }
+
     #attachPanelListeners(panel) {
         const onUpdate = () => {
+            this.#wireAllPanelItems();
+            this.#syncSelectionUI();
             this.updateCounter();
             if (panel.getItemCount() === 0) {
                 this.showAlert('Aucune donnée trouvée', 'NO_DATA');
@@ -661,27 +1068,8 @@ export class NExplorerFrame extends NFrame {
                 this.hideAlert();
             }
         };
-        const onSelection = (ev) => this.emit('selectionchange', { frame: this, ...ev });
-        const onItemClick = (ev) => this.emit('itemclick', { frame: this, ...ev });
-        const onItemOpen = (ev) => this.emit('itemopen', { frame: this, ...ev });
-        const onSortChange = (ev) => this.emit('sortchange', { frame: this, ...ev });
-        const onFilterChange = (ev) => this.emit('filterchange', { frame: this, ...ev });
-
         panel.on('updatedatalist', onUpdate);
-        panel.on('selectionchange', onSelection);
-        panel.on('itemclick', onItemClick);
-        panel.on('itemopen', onItemOpen);
-        panel.on('sortchange', onSortChange);
-        panel.on('filterchange', onFilterChange);
-
-        this.#panelCleanupFns.push(
-            () => panel.off('updatedatalist', onUpdate),
-            () => panel.off('selectionchange', onSelection),
-            () => panel.off('itemclick', onItemClick),
-            () => panel.off('itemopen', onItemOpen),
-            () => panel.off('sortchange', onSortChange),
-            () => panel.off('filterchange', onFilterChange)
-        );
+        this.#panelCleanupFns.push(() => panel.off('updatedatalist', onUpdate));
     }
 
     #detachPanelListeners() {
@@ -691,15 +1079,21 @@ export class NExplorerFrame extends NFrame {
         this.#panelCleanupFns = [];
     }
 
+    #cleanupItemListeners() {
+        for (const fn of this.#itemCleanupFns) {
+            fn();
+        }
+        this.#itemCleanupFns = [];
+    }
+
     #syncViewButtons() {
-        const activeMode = this.getViewMode();
         for (const [mode, btn] of this.#viewButtons.entries()) {
-            btn.toggleClass('n-explorerframe__view-btn--active', mode === activeMode);
+            btn.toggleClass('n-explorerframe__view-btn--active', mode === this.#viewMode);
         }
     }
 
     /**
-     * Nettoie les écouteurs, popups et panneaux internes puis détruit la frame.
+     * Nettoie les écouteurs, popups et le `NRequestPanel` interne puis détruit la frame.
      *
      * @returns {void}
      *
@@ -712,17 +1106,20 @@ export class NExplorerFrame extends NFrame {
      */
     destroy() {
         this.#detachPanelListeners();
+        this.#cleanupItemListeners();
         for (const fn of this.#cleanupFns) {
             fn();
         }
         this.#cleanupFns = [];
         this.#sortPopup?.destroy();
         this.#filterPopup?.destroy();
-        this.#itemPanel?.destroy();
+        this.#panel?.destroy();
         this.#viewButtons.clear();
+        this.#selectedIds.clear();
+        this.#rawData = [];
         this.#datasetHistory = [];
         this.#currentDataset = null;
-        this.#itemPanel = null;
+        this.#panel = null;
         this.#sortPopup = null;
         this.#filterPopup = null;
         this.#sortButton = null;

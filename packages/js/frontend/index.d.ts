@@ -1689,7 +1689,7 @@ export declare class NInputPhone extends NInputText {
     destroy(): void;
 }
 
-export interface NInputTextFormatedOptions {
+export interface NInputTextFormattedOptions {
     tagName?: string;
     label?: string;
     name?: string;
@@ -1701,8 +1701,8 @@ export interface NInputTextFormatedOptions {
     [key: string]: any;
 }
 
-export declare class NInputTextFormated extends NInput {
-    constructor(options?: string | NInputTextFormatedOptions);
+export declare class NInputTextFormatted extends NInput {
+    constructor(options?: string | NInputTextFormattedOptions);
     onInputValueChange(value?: any): this;
     onValueChange(value: any): this;
     getTextValue(): string;
@@ -1752,12 +1752,12 @@ export declare class NInputColor extends NInputText {
 export interface NExplorerItemDetailOptions extends NTagOptions {
     autoInit?: boolean;
     fields?: Array<{ key: string; label?: string; type?: string; format?: (val: any, data: any) => any }> | null;
-    renderer?: ((data: any, panel: NExplorerItemDetailPanel) => void) | null;
+    renderer?: ((data: any, panel: NExplorerItemDetail) => void) | null;
     emptyText?: string;
     data?: Record<string, any> | null;
 }
 
-export declare class NExplorerItemDetailPanel extends NItem {
+export declare class NExplorerItemDetail extends NItem {
     static readonly FIELD_TYPES: {
         readonly TEXT: 'text';
         readonly TEXTAREA: 'textarea';
@@ -1774,7 +1774,7 @@ export declare class NExplorerItemDetailPanel extends NItem {
     getSectionsContainerTag(): NTag | null;
     setFields(fields?: Array<any> | null): this;
     getFields(): Array<any> | null;
-    setRenderer(renderer?: ((data: any, panel: NExplorerItemDetailPanel) => void) | null): this;
+    setRenderer(renderer?: ((data: any, panel: NExplorerItemDetail) => void) | null): this;
     setData(data: Record<string, any> | null): this;
     addSection(title?: string): { container: NTag; titleTag: NTag; bodyTag: NTag };
     clearSections(): this;
@@ -1790,17 +1790,44 @@ export declare class NExplorerItemDetailPanel extends NItem {
     destroy(): void;
 }
 
-export { NExplorerItemDetailPanel as NExplorerItemDetail };
-
-export interface NExplorerItemPanelOptions extends NTagOptions {
+export interface NExplorerItemOptions extends NItemOptions {
     autoInit?: boolean;
-    viewMode?: 'list' | 'details' | 'icons' | 'grid';
-    selectionMode?: 'none' | 'single' | 'multiple';
-    itemRenderer?: ((item: NItem, data: any, panel: NExplorerItemPanel) => void) | null;
-    items?: Array<Record<string, any>>;
+    checkable?: boolean;
+    checked?: boolean;
+    renderer?: ((data: any, item: NExplorerItem) => void) | null;
 }
 
-export declare class NExplorerItemPanel extends NRequestPanel {
+export declare class NExplorerItem extends NItem {
+    constructor(options?: string | NExplorerItemOptions);
+    protected init(): void;
+    getCheckTag(): NCheckBox | null;
+    getImageTag(): NImage | null;
+    getContentTag(): NTag | null;
+    getTitleTag(): NTag | null;
+    getSummaryTag(): NTag | null;
+    getIdTag(): NTag | null;
+    setRenderer(renderer?: ((data: any, item: NExplorerItem) => void) | null): this;
+    setChecked(checked?: boolean): this;
+    isChecked(): boolean;
+    setCheckable(checkable?: boolean): this;
+    isCheckable(): boolean;
+    setSelected(selected?: boolean): this;
+    displayData(data?: Record<string, any> | null): this;
+    destroy(): void;
+}
+
+export interface NExplorerFrameOptions extends NFrameOptions {
+    viewMode?: 'list' | 'details' | 'icons' | 'grid';
+    selectionMode?: 'none' | 'single' | 'multiple';
+    items?: Array<Record<string, any>>;
+    panelOptions?: Record<string, any>;
+    itemClass?: typeof NItem;
+    showSearch?: boolean;
+    showViewSwitcher?: boolean;
+    itemRenderer?: ((data: any, item: NItem) => void) | null;
+}
+
+export declare class NExplorerFrame extends NFrame {
     static readonly VIEW_MODES: {
         readonly LIST: 'list';
         readonly DETAILS: 'details';
@@ -1812,61 +1839,33 @@ export declare class NExplorerItemPanel extends NRequestPanel {
         readonly SINGLE: 'single';
         readonly MULTIPLE: 'multiple';
     };
-    constructor(options?: string | NExplorerItemPanelOptions);
-    protected init(): void;
-    setViewMode(mode?: 'list' | 'details' | 'icons' | 'grid'): this;
-    getViewMode(): 'list' | 'details' | 'icons' | 'grid';
-    setItemRenderer(renderer?: ((item: NItem, data: any, panel: NExplorerItemPanel) => void) | null): this;
-    getItemRenderer(): ((item: NItem, data: any, panel: NExplorerItemPanel) => void) | null;
-    setSelectionMode(mode?: 'none' | 'single' | 'multiple'): this;
-    getSelectionMode(): 'none' | 'single' | 'multiple';
-    selectItem(itemOrId: NItem | string | number, selected?: boolean): this;
-    toggleItemSelection(itemOrId: NItem | string | number): this;
-    selectAll(): this;
-    clearSelection(): this;
-    isItemSelected(itemOrId: NItem | string | number): boolean;
-    getSelectedIds(): Array<string | number>;
-    getSelectedItems(): NItem[];
-    setItemsData(items?: Array<Record<string, any>>): this;
-    getItemsData(): Array<Record<string, any>>;
-    setSort(field?: string | null, direction?: 'asc' | 'desc'): this;
-    getSort(): { field: string | null; direction: 'asc' | 'desc' };
-    setFilters(filters?: Record<string, any> | ((row: any) => boolean) | null): this;
-    getFilters(): Record<string, any> | ((row: any) => boolean) | null;
-    setSearchQuery(query?: string): this;
-    getSearchQuery(): string;
-    refreshView(): this;
-    addItem(data: Record<string, any>): NItem | null;
-    destroy(): void;
-}
-
-export interface NExplorerFrameOptions extends NFrameOptions {
-    viewMode?: 'list' | 'details' | 'icons' | 'grid';
-    selectionMode?: 'none' | 'single' | 'multiple';
-    items?: Array<Record<string, any>>;
-    panelOptions?: Record<string, any>;
-    showSearch?: boolean;
-    showViewSwitcher?: boolean;
-    itemRenderer?: ((item: NItem, data: any, panel: NExplorerItemPanel) => void) | null;
-}
-
-export declare class NExplorerFrame extends NFrame {
     constructor(options?: string | NExplorerFrameOptions);
-    getPanel(): NExplorerItemPanel | null;
-    setItemPanel(panel: NExplorerItemPanel): this;
+    getPanel(): NRequestPanel | null;
+    setPanel(panel: NRequestPanel): this;
+    setItemClass(itemClass: typeof NItem): this;
+    setItemRenderer(renderer?: ((data: any, item: NItem) => void) | null): this;
     setViewMode(mode?: 'list' | 'details' | 'icons' | 'grid'): this;
     getViewMode(): 'list' | 'details' | 'icons' | 'grid';
     setTitle(title: string): this;
     updateCounter(): this;
     setItemsData(items?: Array<Record<string, any>>): this;
+    getItemsData(): Array<Record<string, any>>;
+    requestDataList(params?: Record<string, any>): Promise<any>;
+    refreshView(): this;
     navigateToDataset(dataset?: { title?: string; items?: Array<Record<string, any>>; params?: any }): this;
     canGoBackDataset(): boolean;
     goBackDataset(): boolean;
     search(query?: string): this;
     setSort(field?: string | null, direction?: 'asc' | 'desc'): this;
+    getSort(): { field: string | null; direction: 'asc' | 'desc' };
     enableSortMenu(sortOptions?: Array<{ label: string; field: string; direction?: 'asc' | 'desc' }>): this;
     setFilters(filters?: Record<string, any> | ((row: any) => boolean) | null): this;
     enableFilterMenu(filterOptions?: Array<{ label: string; filters: Record<string, any> | ((row: any) => boolean) | null }>): this;
+    setSelectionMode(mode?: 'none' | 'single' | 'multiple'): this;
+    getSelectionMode(): 'none' | 'single' | 'multiple';
+    selectItem(itemOrId: NItem | string | number, selected?: boolean): this;
+    toggleItemSelection(itemOrId: NItem | string | number): this;
+    getSelectedIds(): Array<string | number>;
     getSelectedItems(): NItem[];
     selectAll(): this;
     clearSelection(): this;
@@ -1884,11 +1883,11 @@ export interface NExplorerItemFrameOptions extends NFrameOptions {
 
 export declare class NExplorerItemFrame extends NFrame {
     constructor(options?: string | NExplorerItemFrameOptions);
-    getItem(): NExplorerItemDetailPanel | null;
-    getDetailPanel(): NExplorerItemDetailPanel | null;
+    getItem(): NExplorerItemDetail | null;
+    getDetailPanel(): NExplorerItemDetail | null;
     setItem(itemData: Record<string, any> | NItem | null): this;
     setItems(items?: Array<Record<string, any>>, index?: number): this;
-    setDetailRenderer(renderer?: ((data: any, panel: NExplorerItemDetailPanel) => void) | null): this;
+    setDetailRenderer(renderer?: ((data: any, panel: NExplorerItemDetail) => void) | null): this;
     setDetailFields(fields?: Array<any> | null): this;
     setTitle(title: string): this;
     hasPrevious(): boolean;

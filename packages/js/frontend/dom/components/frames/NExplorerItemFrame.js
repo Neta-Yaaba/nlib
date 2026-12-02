@@ -3,22 +3,22 @@
  * @module @nlib/js-frontend/dom/components/frames/NExplorerItemFrame
  * @description Frame dédiée à l'affichage détaillé d'un élément de l'explorateur héritant de `NFrame`.
  * @see NFrame
- * @see NExplorerItemDetailPanel
+ * @see NExplorerItemDetail
  */
 
 import { NJson } from '../../../../backend/index.js';
 import { NTag } from '../../elements/NTag.js';
 import { NButton } from '../../elements/NButton.js';
-import { NExplorerItemDetailPanel } from '../items/NExplorerItemDetailPanel.js';
+import { NExplorerItemDetail } from '../items/NExplorerItemDetail.js';
 import { NFrame } from './NFrame.js';
 
 /**
  * @class NExplorerItemFrame
  * @extends NFrame
- * @classdesc Vue dédiée présentant un élément individuel de l'explorateur via `NExplorerItemDetailPanel`, avec navigation précédent/suivant et personnalisation de l'affichage.
+ * @classdesc Vue dédiée présentant un élément individuel de l'explorateur via `NExplorerItemDetail`, avec navigation précédent/suivant et personnalisation de l'affichage.
  *
  * @see NFrame
- * @see NExplorerItemDetailPanel
+ * @see NExplorerItemDetail
  * @see NExplorerFrame
  *
  * @example <caption>Exemple 1 : Afficher un élément unique</caption>
@@ -61,10 +61,10 @@ export class NExplorerItemFrame extends NFrame {
      *
      * @constructor
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
-     * @param {Object|null} [options.item=null] - Élément initial à afficher.
+     * @param {Object|null} [options.item=null] - �0lément initial à afficher.
      * @param {Array<Object>} [options.items] - Collection d'éléments pour la navigation précédent/suivant.
      * @param {number} [options.currentIndex=0] - Index initial dans `options.items`.
-     * @param {Object} [options.detailOptions] - Options transmises à `NExplorerItemDetailPanel`.
+     * @param {Object} [options.detailOptions] - Options transmises à `NExplorerItemDetail`.
      * @param {boolean} [options.showNavigation=true] - Affiche les boutons Précédent / Suivant.
      * @param {boolean} [options.showBackButton=true] - Affiche le bouton Retour.
      *
@@ -111,7 +111,7 @@ export class NExplorerItemFrame extends NFrame {
         if (showBackButton) {
             this.#backButton = new NButton({
                 classes: ['n-exploreritemframe__back-btn'],
-                text: '← Retour'
+                text: '� � Retour'
             });
             const onBack = () => this.close();
             this.#backButton.on('click', onBack);
@@ -133,11 +133,11 @@ export class NExplorerItemFrame extends NFrame {
             });
             this.#prevButton = new NButton({
                 classes: ['n-exploreritemframe__prev-btn'],
-                text: '◀ Précédent'
+                text: '�� Précédent'
             });
             this.#nextButton = new NButton({
                 classes: ['n-exploreritemframe__next-btn'],
-                text: 'Suivant ▶'
+                text: 'Suivant ��'
             });
             const onPrev = () => this.previousItem();
             const onNext = () => this.nextItem();
@@ -151,7 +151,7 @@ export class NExplorerItemFrame extends NFrame {
             this.#headerTag.append(this.#navTag);
         }
 
-        this.#detailPanel = new NExplorerItemDetailPanel({
+        this.#detailPanel = new NExplorerItemDetail({
             classes: ['n-exploreritemframe__detail'],
             ...detailOptions
         });
@@ -169,13 +169,13 @@ export class NExplorerItemFrame extends NFrame {
     }
 
     // =========================================================================
-    // Méthodes publiques — Accesseurs & Données
+    // Méthodes publiques � Accesseurs & Données
     // =========================================================================
 
     /**
-     * Retourne l'instance `NExplorerItemDetailPanel` contenue dans la frame.
+     * Retourne l'instance `NExplorerItemDetail` contenue dans la frame.
      *
-     * @returns {NExplorerItemDetailPanel|null}
+     * @returns {NExplorerItemDetail|null}
      *
      * @example <caption>Exemple 1 : Accéder au panneau de détail</caption>
      * const detail = itemFrame.getItem();
@@ -188,22 +188,22 @@ export class NExplorerItemFrame extends NFrame {
     }
 
     /**
-     * Alias explicite de `getItem()` retournant le panneau de détail `NExplorerItemDetailPanel`.
+     * Alias explicite de `getItem()` retournant le panneau de détail `NExplorerItemDetail`.
      *
-     * @returns {NExplorerItemDetailPanel|null}
+     * @returns {NExplorerItemDetail|null}
      *
      * @example <caption>Exemple 1 : Accéder au détail</caption>
      * const detailPanel = itemFrame.getDetailPanel();
      *
      * @example <caption>Exemple 2 : Vérifier le type</caption>
-     * console.log(itemFrame.getDetailPanel() instanceof NExplorerItemDetailPanel); // true
+     * console.log(itemFrame.getDetailPanel() instanceof NExplorerItemDetail); // true
      */
     getDetailPanel() {
         return this.#detailPanel;
     }
 
     /**
-     * Définit l'élément affiché dans `NExplorerItemDetailPanel`.
+     * Définit l'élément affiché dans `NExplorerItemDetail`.
      *
      * @param {Object|null} itemData - Données de l'élément (ou instance `NItem`).
      * @returns {this} L'instance courante pour chaînage.
@@ -255,7 +255,7 @@ export class NExplorerItemFrame extends NFrame {
     }
 
     /**
-     * Configure une fonction de rendu personnalisée sur le `NExplorerItemDetailPanel` interne.
+     * Configure une fonction de rendu personnalisée sur le `NExplorerItemDetail` interne.
      *
      * @param {Function|null} renderer - Fonction `(data, detailPanel) => void`.
      * @returns {this} L'instance courante pour chaînage.
@@ -272,7 +272,7 @@ export class NExplorerItemFrame extends NFrame {
     }
 
     /**
-     * Configure le schéma de champs affiché par `NExplorerItemDetailPanel`.
+     * Configure le schéma de champs affiché par `NExplorerItemDetail`.
      *
      * @param {Array<Object>|null} fields - Liste des champs.
      * @returns {this} L'instance courante pour chaînage.
@@ -307,7 +307,7 @@ export class NExplorerItemFrame extends NFrame {
     }
 
     // =========================================================================
-    // Méthodes publiques — Navigation & Cycle de vie
+    // Méthodes publiques � Navigation & Cycle de vie
     // =========================================================================
 
     /**
@@ -412,7 +412,7 @@ export class NExplorerItemFrame extends NFrame {
      * @example <caption>Exemple 1 : Fermer la vue de détail</caption>
      * itemFrame.close();
      *
-     * @example <caption>Exemple 2 : Écouter l'événement close</caption>
+     * @example <caption>Exemple 2 : �0couter l'événement close</caption>
      * itemFrame.on('close', () => console.log('Fermé'));
      */
     close() {

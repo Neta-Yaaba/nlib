@@ -61,17 +61,17 @@ export const assert = {
     },
     equal(actual, expected, message = 'Assertion assert.equal échouée') {
         if (actual !== expected) {
-            throw new Error(`${message} — attendu: ${JSON.stringify(expected)}, reçu: ${JSON.stringify(actual)}`);
+            throw new Error(`${message} � attendu: ${JSON.stringify(expected)}, reçu: ${JSON.stringify(actual)}`);
         }
     },
     notEqual(actual, expected, message = 'Assertion assert.notEqual échouée') {
         if (actual === expected) {
-            throw new Error(`${message} — valeur non souhaitée: ${JSON.stringify(actual)}`);
+            throw new Error(`${message} � valeur non souhaitée: ${JSON.stringify(actual)}`);
         }
     },
     deepEqual(actual, expected, message = 'Assertion assert.deepEqual échouée') {
         if (!isDeepEqual(actual, expected)) {
-            throw new Error(`${message} — attendu: ${JSON.stringify(expected)}, reçu: ${JSON.stringify(actual)}`);
+            throw new Error(`${message} � attendu: ${JSON.stringify(expected)}, reçu: ${JSON.stringify(actual)}`);
         }
     }
 };
@@ -112,7 +112,7 @@ export async function runAllTests(options = {}) {
 
     if (log) {
         console.log(`\n----------------------------------------`);
-        console.log(`Total : ${passed + failed} tests | Réussis : ${passed} | Échoués : ${failed}`);
+        console.log(`Total : ${passed + failed} tests | Réussis : ${passed} | �0choués : ${failed}`);
         console.log(`----------------------------------------`);
     }
 
@@ -172,15 +172,15 @@ import './dom/components/inputs/NInputTextArea.test.js';
 import './dom/components/inputs/NInputVideo.test.js';
 import './dom/components/inputs/NInputSignature.test.js';
 import './dom/components/inputs/NInputPhone.test.js';
-import './dom/components/inputs/NInputTextFormated.test.js';
+import './dom/components/inputs/NInputTextFormatted.test.js';
 import './dom/components/inputs/NInputColor.test.js';
 import './dom/components/items/NItem.test.js';
 import './dom/components/items/NOption.test.js';
 import './dom/components/items/NCheckOption.test.js';
 import './dom/components/items/NRadioOption.test.js';
 import './dom/components/items/NFileOption.test.js';
-import './dom/components/items/NExplorerItemPanel.test.js';
-import './dom/components/items/NExplorerItemDetailPanel.test.js';
+import './dom/components/items/NExplorerItem.test.js';
+import './dom/components/items/NExplorerItemDetail.test.js';
 import './dom/components/panels/NToast.test.js';
 import './dom/components/panels/NPopup.test.js';
 import './dom/components/panels/NRequestPanel.test.js';

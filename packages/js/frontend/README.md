@@ -23,7 +23,9 @@ frontend/
 │       │   ├── NAlert.js
 │       │   ├── NSignatureDialog.js
 │       │   ├── NDateTimePicker.js
-│       │   └── NImageEditorDialog.js
+│       │   ├── NImageEditorDialog.js
+│       │   ├── NExplorerFrame.js
+│       │   └── NExplorerItemFrame.js
 │       ├── inputs/
 │       │   ├── NInput.js
 │       │   ├── NInputText.js
@@ -43,14 +45,16 @@ frontend/
 │       │   ├── NInputVideo.js
 │       │   ├── NInputSignature.js
 │       │   ├── NInputPhone.js
-│       │   ├── NInputTextFormated.js
+│       │   ├── NInputTextFormatted.js
 │       │   └── NInputColor.js
 │       ├── items/
 │       │   ├── NItem.js
 │       │   ├── NOption.js
 │       │   ├── NCheckOption.js
 │       │   ├── NRadioOption.js
-│       │   └── NFileOption.js
+│       │   ├── NFileOption.js
+│       │   ├── NExplorerItem.js
+│       │   └── NExplorerItemDetail.js
 │       └── panels/
 │           ├── NToast.js
 │           ├── NPopup.js
@@ -93,6 +97,9 @@ Toutes les classes CSS générées par les composants NLib suivent une conventio
 - **`NInput`** :
   - Racine : `n-input`
   - États : `n-input--disabled`, `n-input--readonly`, `n-input--invalid`
+- **`NInputTextFormatted`** :
+  - Racine : `n-inputtextformatted`
+  - Enfants internes : `n-inputtextformatted__editor`, `n-inputtextformatted__divider`, `n-inputtextformatted__toolbar`, `n-inputtextformatted__toolbar-left`, `n-inputtextformatted__tool-btn` (`n-inputtextformatted__tool-btn--active`), `n-inputtextformatted__separator`, `n-inputtextformatted__link-dialog`, `n-inputtextformatted__align-popup`
 - **`NWindow`** :
   - Racine (`document.body`) : `n-window`
   - Enfants internes : `n-window__container`, `n-window__pull` (`n-window__pull--ready`, `n-window__pull--refreshing`)
@@ -101,6 +108,12 @@ Toutes les classes CSS générées par les composants NLib suivent une conventio
 - **`NCheckOption`** : `n-checkoption` (`n-checkoption__control`, `n-checkoption__checkbox`)
 - **`NRadioOption`** : `n-radiooption` (`n-radiooption__control`, `n-radiooption__radio`)
 - **`NFileOption`** : `n-fileoption` (`n-fileoption__actions`, `n-fileoption__menu-button`, `n-fileoption__popup`, `n-fileoption__popup-button`, `n-fileoption__popup-button--danger`)
+- **`NExplorerItem`** :
+  - Racine : `n-exploreritem` (alias hérité `n-exploreritempanel`)
+  - Enfants internes : `n-exploreritem__check`, `n-exploreritem__thumb`, `n-exploreritem__content`, `n-exploreritem__title`, `n-exploreritem__description`, `n-exploreritem__badges`, `n-exploreritem__badge`, `n-exploreritem__meta`, `n-exploreritem__details`, `n-exploreritem__detail`, `n-exploreritem__actions`, `n-exploreritem__action`
+- **`NExplorerItemDetail`** :
+  - Racine : `n-exploreritemdetail`
+  - Enfants internes : `n-exploreritemdetail__sections`, `n-exploreritemdetail__empty`, `n-exploreritemdetail__section`, `n-exploreritemdetail__section-title`, `n-exploreritemdetail__section-body`, `n-exploreritemdetail__row`, `n-exploreritemdetail__label`, `n-exploreritemdetail__value`, `n-exploreritemdetail__detail`, `n-exploreritemdetail__link`, `n-exploreritemdetail__links`, `n-exploreritemdetail__image`, `n-exploreritemdetail__images`, `n-exploreritemdetail__video`
 - **`NFrame`** :
   - Racine : `n-frame`
   - États / enfants : `n-frame--overlay`, `n-frame__alert`, `n-frame__alert-icon`, `n-frame__alert-text`
@@ -113,6 +126,12 @@ Toutes les classes CSS générées par les composants NLib suivent une conventio
 - **`NSignatureDialog`** : `n-signaturedialog` (embarque `NSignaturePad` dans `NDialog`)
 - **`NDateTimePicker`** : `n-datetimepicker` (`n-datetimepicker__container`, `n-datetimepicker__panel`, `n-datetimepicker__actions`, `n-datetimepicker__btn--define`, `n-datetimepicker__btn--cancel`)
 - **`NImageEditorDialog`** : `n-imageeditordialog` (embarque `NImageEditor` dans `NDialog`)
+- **`NExplorerFrame`** :
+  - Racine : `n-explorerframe`
+  - Enfants internes : `n-explorerframe__wrapper`, `n-explorerframe__header`, `n-explorerframe__title-group`, `n-explorerframe__title`, `n-explorerframe__count`, `n-explorerframe__toolbar`, `n-explorerframe__search`, `n-explorerframe__views`, `n-explorerframe__view-btn` (`n-explorerframe__view-btn--active`), `n-explorerframe__panel` (`n-explorerframe__panel--list`, `n-explorerframe__panel--details`, `n-explorerframe__panel--icons`, `n-explorerframe__panel--grid`), `n-explorerframe__sort-btn`, `n-explorerframe__sort-popup`, `n-explorerframe__filter-btn`, `n-explorerframe__filter-popup`, `n-explorerframe__popup-item`
+- **`NExplorerItemFrame`** :
+  - Racine : `n-exploreritemframe`
+  - Enfants internes : `n-exploreritemframe__wrapper`, `n-exploreritemframe__header`, `n-exploreritemframe__back-btn`, `n-exploreritemframe__title`, `n-exploreritemframe__nav`, `n-exploreritemframe__prev-btn`, `n-exploreritemframe__next-btn`, `n-exploreritemframe__detail`
 - **`NToast`** :
   - Racine : `n-toast`
   - Variantes / positions : `n-toast--info`, `n-toast--success`, `n-toast--warning`, `n-toast--error`, `n-toast--top`, `n-toast--bottom`

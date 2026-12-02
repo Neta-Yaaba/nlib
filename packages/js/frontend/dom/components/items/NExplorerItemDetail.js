@@ -1,6 +1,6 @@
 /**
- * @file NExplorerItemDetailPanel.js
- * @module @nlib/js-frontend/dom/components/items/NExplorerItemDetailPanel
+ * @file NExplorerItemDetail.js
+ * @module @nlib/js-frontend/dom/components/items/NExplorerItemDetail
  * @description Panneau de détail d'un élément de l'explorateur héritant de `NItem`.
  * @see NItem
  * @see NDetail
@@ -16,7 +16,7 @@ import { NDetail } from '../panels/NDetail.js';
 import { NItem } from './NItem.js';
 
 /**
- * @class NExplorerItemDetailPanel
+ * @class NExplorerItemDetail
  * @extends NItem
  * @classdesc Affiche les informations détaillées d'un élément dans `NExplorerItemFrame`, organisées en sections et lignes typées (`text`, `textarea`, `link`, `links`, `image`, `images`, `video`, `custom`) indépendamment du type de données.
  *
@@ -25,12 +25,12 @@ import { NItem } from './NItem.js';
  * @see NExplorerItemFrame
  *
  * @example <caption>Exemple 1 : Afficher les détails d'un enregistrement</caption>
- * const detail = new NExplorerItemDetailPanel({
+ * const detail = new NExplorerItemDetail({
  *     data: { id: 42, title: 'Rapport annuel', status: 'Validé' }
  * });
  *
  * @example <caption>Exemple 2 : Configurer des champs et sections personnalisés</caption>
- * const detail = new NExplorerItemDetailPanel({
+ * const detail = new NExplorerItemDetail({
  *     fields: [
  *         { key: 'title', label: 'Titre', type: 'text' },
  *         { key: 'preview', label: 'Aperçu', type: 'image' }
@@ -38,7 +38,7 @@ import { NItem } from './NItem.js';
  * });
  * detail.setData({ id: 1, title: 'Logo', preview: '/logo.png' });
  */
-export class NExplorerItemDetailPanel extends NItem {
+export class NExplorerItemDetail extends NItem {
 
     // =========================================================================
     // Constantes statiques publiques
@@ -80,7 +80,7 @@ export class NExplorerItemDetailPanel extends NItem {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NExplorerItemDetailPanel`.
+     * Crée une nouvelle instance `NExplorerItemDetail`.
      *
      * @constructor
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
@@ -90,10 +90,10 @@ export class NExplorerItemDetailPanel extends NItem {
      * @param {string} [options.emptyText='Aucun détail disponible'] - Message affiché lorsque aucune donnée n'est présente.
      *
      * @example <caption>Exemple 1 : Instanciation simple</caption>
-     * const detail = new NExplorerItemDetailPanel();
+     * const detail = new NExplorerItemDetail();
      *
      * @example <caption>Exemple 2 : Instanciation sans éléments par défaut</caption>
-     * const customDetail = new NExplorerItemDetailPanel({ autoInit: false });
+     * const customDetail = new NExplorerItemDetail({ autoInit: false });
      */
     constructor(options = {}) {
         const opts = typeof options === 'string'
@@ -141,7 +141,7 @@ export class NExplorerItemDetailPanel extends NItem {
      * detail.init();
      *
      * @example <caption>Exemple 2 : Surcharge personnalisée sans éléments par défaut</caption>
-     * class CustomDetail extends NExplorerItemDetailPanel {
+     * class CustomDetail extends NExplorerItemDetail {
      *     init() {
      *         this.setText('Vue personnalisée');
      *     }
@@ -187,13 +187,13 @@ export class NExplorerItemDetailPanel extends NItem {
     }
 
     #ensureInitialized() {
-        if (!this.#initialized && this.#autoInit && this.init === NExplorerItemDetailPanel.prototype.init) {
+        if (!this.#initialized && this.#autoInit && this.init === NExplorerItemDetail.prototype.init) {
             this.init();
         }
     }
 
     // =========================================================================
-    // Méthodes publiques — Configuration & Accesseurs
+    // Méthodes publiques � Configuration & Accesseurs
     // =========================================================================
 
     /**
@@ -252,7 +252,7 @@ export class NExplorerItemDetailPanel extends NItem {
      * console.log(detail.getFields());
      *
      * @example <caption>Exemple 2 : Vérifier l'absence de schéma</caption>
-     * console.log(new NExplorerItemDetailPanel().getFields()); // null
+     * console.log(new NExplorerItemDetail().getFields()); // null
      */
     getFields() {
         return this.#fields ? [...this.#fields] : null;
@@ -275,24 +275,8 @@ export class NExplorerItemDetailPanel extends NItem {
         return this;
     }
 
-    /**
-     * Définit les données de l'élément et rafraîchit l'affichage détaillé.
-     *
-     * @param {Object|null} data - Données de l'élément.
-     * @returns {this} L'instance courante pour chaînage.
-     *
-     * @example <caption>Exemple 1 : Charger un objet</caption>
-     * detail.setData({ id: 1, title: 'Facture', amount: '120 €' });
-     *
-     * @example <caption>Exemple 2 : Effacer les données</caption>
-     * detail.setData(null);
-     */
-    setData(data) {
-        return this.displayData(data);
-    }
-
     // =========================================================================
-    // Méthodes publiques — Sections & Lignes
+    // Méthodes publiques � Sections & Lignes
     // =========================================================================
 
     /**
@@ -380,7 +364,7 @@ export class NExplorerItemDetailPanel extends NItem {
      *
      * @example <caption>Exemple 1 : Ajouter une ligne personnalisée</caption>
      * const badge = new NTag({ tagName: 'span', text: 'Actif' });
-     * detail.addLine('État', badge);
+     * detail.addLine('�0tat', badge);
      *
      * @example <caption>Exemple 2 : Ajouter une ligne vide à remplir</caption>
      * const line = detail.addLine('Métadonnées');
@@ -611,7 +595,7 @@ export class NExplorerItemDetailPanel extends NItem {
     }
 
     // =========================================================================
-    // Méthodes publiques — Rendu des données
+    // Méthodes publiques � Rendu des données
     // =========================================================================
 
     /**
@@ -661,7 +645,7 @@ export class NExplorerItemDetailPanel extends NItem {
                 const rawVal = NJson.get(data, field.key, undefined);
                 const formatted = typeof field.format === 'function' ? field.format(rawVal, data) : rawVal;
                 const label = field.label || field.key;
-                this.#renderFieldByType(label, formatted, field.type || NExplorerItemDetailPanel.FIELD_TYPES.TEXT, section);
+                this.#renderFieldByType(label, formatted, field.type || NExplorerItemDetail.FIELD_TYPES.TEXT, section);
             }
             return this;
         }
@@ -682,25 +666,25 @@ export class NExplorerItemDetailPanel extends NItem {
 
     #renderFieldByType(label, val, type, section) {
         switch (type) {
-            case NExplorerItemDetailPanel.FIELD_TYPES.TEXTAREA:
+            case NExplorerItemDetail.FIELD_TYPES.TEXTAREA:
                 this.addLineTextArea(label, val, section);
                 break;
-            case NExplorerItemDetailPanel.FIELD_TYPES.LINK:
+            case NExplorerItemDetail.FIELD_TYPES.LINK:
                 this.addLineLink(label, val?.text ?? val, val?.link ?? val?.href ?? val, section);
                 break;
-            case NExplorerItemDetailPanel.FIELD_TYPES.LINKS:
+            case NExplorerItemDetail.FIELD_TYPES.LINKS:
                 this.addLineLinks(label, Array.isArray(val) ? val : [], section);
                 break;
-            case NExplorerItemDetailPanel.FIELD_TYPES.IMAGE:
+            case NExplorerItemDetail.FIELD_TYPES.IMAGE:
                 this.addLineImage(label, NStr.isString(val) ? val : (val?.src || val?.url || ''), val?.alt || '', section);
                 break;
-            case NExplorerItemDetailPanel.FIELD_TYPES.IMAGES:
+            case NExplorerItemDetail.FIELD_TYPES.IMAGES:
                 this.addLineImages(label, Array.isArray(val) ? val : [], section);
                 break;
-            case NExplorerItemDetailPanel.FIELD_TYPES.VIDEO:
+            case NExplorerItemDetail.FIELD_TYPES.VIDEO:
                 this.addLineVideo(label, NStr.isString(val) ? val : (val?.src || val?.url || ''), section);
                 break;
-            case NExplorerItemDetailPanel.FIELD_TYPES.TEXT:
+            case NExplorerItemDetail.FIELD_TYPES.TEXT:
             default:
                 this.addLineText(label, val, section);
                 break;
@@ -735,5 +719,4 @@ export class NExplorerItemDetailPanel extends NItem {
     }
 }
 
-export { NExplorerItemDetailPanel as NExplorerItemDetail };
-export default NExplorerItemDetailPanel;
+export default NExplorerItemDetail;

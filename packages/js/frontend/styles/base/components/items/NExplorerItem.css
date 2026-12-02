@@ -1,38 +1,8 @@
 /**
- * @file NExplorerItemPanel.css
+ * @file NExplorerItem.css
  * @package @nlib/js-frontend
- * @description Styles structurels partagés pour `NExplorerItemPanel` (`.n-exploreritempanel`).
+ * @description Styles structurels partagés pour `NExplorerItem` (`.n-exploreritem`).
  */
-
-.n-exploreritempanel {
-    display: flex;
-    flex-direction: column;
-    gap: var(--n-space-2);
-}
-
-.n-exploreritempanel--list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--n-space-2);
-}
-
-.n-exploreritempanel--details {
-    display: flex;
-    flex-direction: column;
-    gap: var(--n-space-1);
-}
-
-.n-exploreritempanel--icons {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--n-space-3);
-}
-
-.n-exploreritempanel--grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
-    gap: var(--n-space-3);
-}
 
 .n-exploreritem {
     display: flex;
@@ -78,14 +48,7 @@
     color: var(--n-text-muted);
 }
 
-.n-exploreritempanel--icons .n-exploreritem,
-.n-exploreritempanel--grid .n-exploreritem {
-    flex-direction: column;
-    align-items: flex-start;
-}
-
-.n-exploreritempanel--icons .n-exploreritem__thumb,
-.n-exploreritempanel--grid .n-exploreritem__thumb {
-    width: 100%;
-    height: 7rem;
+.n-exploreritem__id {
+    font-size: var(--n-text-xs);
+    color: var(--n-text-subtle);
 }

@@ -1,6 +1,6 @@
 /**
- * @file NInputTextFormated.js
- * @module @nlib/js-frontend/dom/components/inputs/NInputTextFormated
+ * @file NInputTextFormatted.js
+ * @module @nlib/js-frontend/dom/components/inputs/NInputTextFormatted
  * @description Composant éditeur de texte riche (`contenteditable`) avec barre d'outils de formatage héritant de `NInput`.
  * @see NInput
  * @see NEditTag
@@ -18,7 +18,7 @@ import { NInput } from './NInput.js';
 import { NInputText } from './NInputText.js';
 
 /**
- * @class NInputTextFormated
+ * @class NInputTextFormatted
  * @extends NInput
  * @classdesc Éditeur de texte enrichi basé sur un `NEditTag` (`contenteditable="true"`), doté d'une barre d'outils de formatage (gras, italique, souligné, lien, listes à puces/numérotées et alignement via `NPopup`).
  *
@@ -28,18 +28,18 @@ import { NInputText } from './NInputText.js';
  * @see NDialog
  *
  * @example <caption>Exemple 1 : Éditeur de texte riche simple</caption>
- * const editor = new NInputTextFormated({
+ * const editor = new NInputTextFormatted({
  *     label: 'Contenu',
  *     placeholder: 'Rédigez votre texte...'
  * });
  *
  * @example <caption>Exemple 2 : Éditeur initialisé avec du HTML</caption>
- * const article = new NInputTextFormated({
+ * const article = new NInputTextFormatted({
  *     label: 'Description',
  *     value: '<p><strong>Bonjour</strong> NLib</p>'
  * });
  */
-export class NInputTextFormated extends NInput {
+export class NInputTextFormatted extends NInput {
 
     // =========================================================================
     // Propriétés privées
@@ -66,16 +66,16 @@ export class NInputTextFormated extends NInput {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NInputTextFormated`.
+     * Crée une nouvelle instance `NInputTextFormatted`.
      *
      * @constructor
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
      *
      * @example <caption>Exemple 1 : Instanciation standard</caption>
-     * const editor = new NInputTextFormated({ label: 'Message' });
+     * const editor = new NInputTextFormatted({ label: 'Message' });
      *
      * @example <caption>Exemple 2 : Instanciation avec valeur HTML initiale</caption>
-     * const editor = new NInputTextFormated({ label: 'Note', value: '<b>Important</b>' });
+     * const editor = new NInputTextFormatted({ label: 'Note', value: '<b>Important</b>' });
      */
     constructor(options = {}) {
         const opts = typeof options === 'string'
@@ -94,11 +94,11 @@ export class NInputTextFormated extends NInput {
             ...inputOpts
         });
 
-        this.addClass('n-inputtextformated');
+        this.addClass('n-inputtextformatted');
 
         const editor = this.getInputTag();
         if (editor) {
-            editor.addClass('n-inputtextformated__editor');
+            editor.addClass('n-inputtextformatted__editor');
             editor.setAttr('contenteditable', 'true');
             editor.setAttr('spellcheck', 'true');
             editor.setAttr('role', 'textbox');
@@ -137,38 +137,38 @@ export class NInputTextFormated extends NInput {
 
         this.#dividerTag = new NTag({
             tagName: 'div',
-            classes: ['n-inputtextformated__divider']
+            classes: ['n-inputtextformatted__divider']
         });
         styleBox.append(this.#dividerTag);
 
         this.#toolbarTag = new NTag({
             tagName: 'div',
-            classes: ['n-inputtextformated__toolbar']
+            classes: ['n-inputtextformatted__toolbar']
         });
         styleBox.append(this.#toolbarTag);
 
         this.#toolbarLeftTag = new NTag({
             tagName: 'div',
-            classes: ['n-inputtextformated__toolbar-left']
+            classes: ['n-inputtextformatted__toolbar-left']
         });
         this.#toolbarTag.append(this.#toolbarLeftTag);
 
         this.#btnBold = this.createToolButton('B', 'Gras (Ctrl+B)', () => this.execFormat('bold'));
-        this.#btnBold.addClass('n-inputtextformated__btn-bold');
+        this.#btnBold.addClass('n-inputtextformatted__btn-bold');
         this.#toolbarLeftTag.append(this.#btnBold);
 
         this.#btnItalic = this.createToolButton('I', 'Italique (Ctrl+I)', () => this.execFormat('italic'));
-        this.#btnItalic.addClass('n-inputtextformated__btn-italic');
+        this.#btnItalic.addClass('n-inputtextformatted__btn-italic');
         this.#toolbarLeftTag.append(this.#btnItalic);
 
         this.#btnUnderline = this.createToolButton('U', 'Souligné (Ctrl+U)', () => this.execFormat('underline'));
-        this.#btnUnderline.addClass('n-inputtextformated__btn-underline');
+        this.#btnUnderline.addClass('n-inputtextformatted__btn-underline');
         this.#toolbarLeftTag.append(this.#btnUnderline);
 
         this.#toolbarLeftTag.append(this.createSeparator());
 
         this.#btnLink = this.createToolButton('', 'Insérer un lien', () => this.promptLink());
-        this.#btnLink.addClass('n-inputtextformated__btn-link');
+        this.#btnLink.addClass('n-inputtextformatted__btn-link');
         if (this.#btnLink.element) {
             this.#btnLink.element.innerHTML = `
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -182,7 +182,7 @@ export class NInputTextFormated extends NInput {
         this.#toolbarLeftTag.append(this.createSeparator());
 
         this.#btnBulletList = this.createToolButton('', 'Liste à puces', () => this.execFormat('insertUnorderedList'));
-        this.#btnBulletList.addClass('n-inputtextformated__btn-bullet');
+        this.#btnBulletList.addClass('n-inputtextformatted__btn-bullet');
         if (this.#btnBulletList.element) {
             this.#btnBulletList.element.innerHTML = `
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -198,7 +198,7 @@ export class NInputTextFormated extends NInput {
         this.#toolbarLeftTag.append(this.#btnBulletList);
 
         this.#btnOrderedList = this.createToolButton('', 'Liste numérotée', () => this.execFormat('insertOrderedList'));
-        this.#btnOrderedList.addClass('n-inputtextformated__btn-ordered');
+        this.#btnOrderedList.addClass('n-inputtextformatted__btn-ordered');
         if (this.#btnOrderedList.element) {
             this.#btnOrderedList.element.innerHTML = `
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -214,7 +214,7 @@ export class NInputTextFormated extends NInput {
         this.#toolbarLeftTag.append(this.#btnOrderedList);
 
         this.#btnAlign = this.createToolButton('', 'Alignement du texte', () => this.toggleAlignPopup());
-        this.#btnAlign.addClass('n-inputtextformated__btn-align');
+        this.#btnAlign.addClass('n-inputtextformatted__btn-align');
         if (this.#btnAlign.element) {
             this.#btnAlign.element.innerHTML = `
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -222,7 +222,7 @@ export class NInputTextFormated extends NInput {
                     <line x1="3" y1="12" x2="15" y2="12"></line>
                     <line x1="3" y1="18" x2="18" y2="18"></line>
                 </svg>
-                <svg class="n-inputtextformated__align-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="n-inputtextformatted__align-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                     <polyline points="6 9 12 15 18 9"></polyline>
                 </svg>
             `;
@@ -371,7 +371,7 @@ export class NInputTextFormated extends NInput {
      */
     createToolButton(text, title, onClick) {
         const btn = new NButton({
-            classes: ['n-inputtextformated__tool-btn'],
+            classes: ['n-inputtextformatted__tool-btn'],
             text: text || ''
         });
         if (title) {
@@ -409,12 +409,12 @@ export class NInputTextFormated extends NInput {
      * const sep = editor.createSeparator();
      *
      * @example <caption>Exemple 2 : Inspecter la classe CSS</caption>
-     * console.log(editor.createSeparator().hasClass('n-inputtextformated__separator')); // true
+     * console.log(editor.createSeparator().hasClass('n-inputtextformatted__separator')); // true
      */
     createSeparator() {
         return new NTag({
             tagName: 'div',
-            classes: ['n-inputtextformated__separator']
+            classes: ['n-inputtextformatted__separator']
         });
     }
 
@@ -484,7 +484,7 @@ export class NInputTextFormated extends NInput {
      */
     setButtonActive(btnTag, active) {
         if (!btnTag) return this;
-        btnTag.toggleClass('n-inputtextformated__tool-btn--active', Boolean(active));
+        btnTag.toggleClass('n-inputtextformatted__tool-btn--active', Boolean(active));
         return this;
     }
 
@@ -528,14 +528,14 @@ export class NInputTextFormated extends NInput {
         }
 
         const dialog = new NDialog({
-            classes: ['n-inputtextformated__link-dialog'],
+            classes: ['n-inputtextformatted__link-dialog'],
             headerTitle: 'Lien',
             headerBackButton: true,
             modal: true
         });
 
         const inpUrl = new NInputText({
-            classes: ['n-inputtextformated__link-input'],
+            classes: ['n-inputtextformatted__link-input'],
             inputType: 'url',
             value: 'https://'
         });
@@ -543,16 +543,16 @@ export class NInputTextFormated extends NInput {
 
         const actions = new NTag({
             tagName: 'div',
-            classes: ['n-inputtextformated__link-actions']
+            classes: ['n-inputtextformatted__link-actions']
         });
         dialog.getBodyTag()?.append(actions);
 
         const btnCancel = new NButton({
-            classes: ['n-inputtextformated__link-cancel'],
+            classes: ['n-inputtextformatted__link-cancel'],
             text: 'Annuler'
         });
         const btnConfirm = new NButton({
-            classes: ['n-inputtextformated__link-confirm'],
+            classes: ['n-inputtextformatted__link-confirm'],
             text: 'Valider'
         });
         actions.append(btnCancel, btnConfirm);
@@ -613,7 +613,7 @@ export class NInputTextFormated extends NInput {
     toggleAlignPopup() {
         if (!this.#alignPopup) {
             const popup = new NPopup({
-                classes: ['n-inputtextformated__align-popup'],
+                classes: ['n-inputtextformatted__align-popup'],
                 indexedTag: this.#btnAlign,
                 floatPositionX: 'leftright',
                 floatPositionY: 'topbottom',
@@ -630,7 +630,7 @@ export class NInputTextFormated extends NInput {
 
             for (const item of alignments) {
                 const btn = new NButton({
-                    classes: ['n-inputtextformated__align-item'],
+                    classes: ['n-inputtextformatted__align-item'],
                     text: item.label
                 });
                 const onAlignClick = () => {
@@ -717,4 +717,4 @@ export class NInputTextFormated extends NInput {
     }
 }
 
-export default NInputTextFormated;
+export default NInputTextFormatted;

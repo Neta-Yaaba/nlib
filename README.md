@@ -1,4 +1,4 @@
-# NLib — Universal Cross-Platform Ecosystem
+# NLib � Universal Cross-Platform Ecosystem
 
 **NLib** est une architecture logicielle universelle, modulaire et multi-plateforme conçue selon les normes internationales. Chaque environnement intègre nativement la **classe de base universelle**, la **base de données SQL** (`sql.js` / `SQLite`) et le **pont de communication (Bridge)**.
 
@@ -13,57 +13,57 @@ L'écosystème est organisé en **3 grands piliers** :
 
 ```text
 packages/
-├── js/
-│   ├── frontend/                        (Interface 100 % JS : classe de base, balises DOM en JS, CSS objet, NWindow, SQL, Bridge)
-│   └── backend/                         (Logique JS sans interface : classe de base, traitements, SQL, Bridge)
-│
-├── server/
-│   ├── php/                             (Serveur PHP : classe de base, SQL PDO/SQLite, Bridge RPC)
-│   └── node/                            (Serveur Node : utilisé exactement comme PHP côté serveur, SQL, Bridge RPC)
-│
-└── os/
-    ├── android/                         (Module Android Library - Android Studio / Gradle)
-    │   └── src/main/
-    │       ├── assets/                  (Accueil du code js/frontend)
-    │       ├── res/                     (Ressources Android)
-    │       └── java/com/nlib/
-    │           ├── frontend/            (Classes Java WebView)
-    │           └── backend/             (Classes Java Base, SQLite, APIs Android)
-    │
-    ├── harmonyos/                       (Bibliothèque Statique HAR - DevEco Studio / ArkTS)
-    │   └── src/main/
-    │       ├── resources/rawfile/       (Accueil du code js/frontend)
-    │       └── ets/
-    │           ├── frontend/            (Classes ArkTS ArkWeb)
-    │           └── backend/             (Classes ArkTS Base, SQLite, APIs OHOS)
-    │
-    ├── ios/                             (Swift Package - Xcode / iOS)
-    │   ├── Sources/NLib/
-    │   │   ├── Resources/               (Accueil du code js/frontend)
-    │   │   ├── frontend/                (Classes Swift WKWebView)
-    │   │   └── backend/                 (Classes Swift Base, SQLite3, APIs iOS)
-    │   └── Tests/NLibTests/
-    │
-    ├── macos/                           (Swift Package - Xcode / macOS)
-    │   ├── Sources/NLib/
-    │   │   ├── Resources/               (Accueil du code js/frontend)
-    │   │   ├── frontend/                (Classes Swift WKWebView)
-    │   │   └── backend/                 (Classes Swift Base, SQLite3, APIs macOS)
-    │   └── Tests/NLibTests/
-    │
-    ├── windows/                         (Class Library .NET SDK - Visual Studio / C#)
-    │   ├── assets/                      (Accueil du code js/frontend)
-    │   ├── frontend/                    (Classes C# WebView2)
-    │   └── backend/                     (Classes C# Base, SQLite, APIs Windows)
-    │
-    └── linux/                           (Bibliothèque C/C++ GTK4 - CMake / Meson)
-        ├── data/                        (Ressources GTK4 & accueil du code js/frontend)
-        ├── include/nlib/
-        │   ├── frontend/                (Headers .h publics WebKitGTK/GTK4)
-        │   └── backend/                 (Headers .h publics Base, SQLite3, Linux)
-        └── src/
-            ├── frontend/                (Sources .c/.cpp WebKitGTK/GTK4)
-            └── backend/                 (Sources .c/.cpp Base, SQLite3, Linux)
+�S���� js/
+�   �S���� frontend/                        (Interface 100 % JS : classe de base, balises DOM en JS, CSS objet, NWindow, SQL, Bridge)
+�   ����� backend/                         (Logique JS sans interface : classe de base, traitements, SQL, Bridge)
+�
+�S���� server/
+�   �S���� php/                             (Serveur PHP : classe de base, SQL PDO/SQLite, Bridge RPC)
+�   ����� node/                            (Serveur Node : utilisé exactement comme PHP côté serveur, SQL, Bridge RPC)
+�
+����� os/
+    �S���� android/                         (Module Android Library - Android Studio / Gradle)
+    �   ����� src/main/
+    �       �S���� assets/                  (Accueil du code js/frontend)
+    �       �S���� res/                     (Ressources Android)
+    �       ����� java/com/nlib/
+    �           �S���� frontend/            (Classes Java WebView)
+    �           ����� backend/             (Classes Java Base, SQLite, APIs Android)
+    �
+    �S���� harmonyos/                       (Bibliothèque Statique HAR - DevEco Studio / ArkTS)
+    �   ����� src/main/
+    �       �S���� resources/rawfile/       (Accueil du code js/frontend)
+    �       ����� ets/
+    �           �S���� frontend/            (Classes ArkTS ArkWeb)
+    �           ����� backend/             (Classes ArkTS Base, SQLite, APIs OHOS)
+    �
+    �S���� ios/                             (Swift Package - Xcode / iOS)
+    �   �S���� Sources/NLib/
+    �   �   �S���� Resources/               (Accueil du code js/frontend)
+    �   �   �S���� frontend/                (Classes Swift WKWebView)
+    �   �   ����� backend/                 (Classes Swift Base, SQLite3, APIs iOS)
+    �   ����� Tests/NLibTests/
+    �
+    �S���� macos/                           (Swift Package - Xcode / macOS)
+    �   �S���� Sources/NLib/
+    �   �   �S���� Resources/               (Accueil du code js/frontend)
+    �   �   �S���� frontend/                (Classes Swift WKWebView)
+    �   �   ����� backend/                 (Classes Swift Base, SQLite3, APIs macOS)
+    �   ����� Tests/NLibTests/
+    �
+    �S���� windows/                         (Class Library .NET SDK - Visual Studio / C#)
+    �   �S���� assets/                      (Accueil du code js/frontend)
+    �   �S���� frontend/                    (Classes C# WebView2)
+    �   ����� backend/                     (Classes C# Base, SQLite, APIs Windows)
+    �
+    ����� linux/                           (Bibliothèque C/C++ GTK4 - CMake / Meson)
+        �S���� data/                        (Ressources GTK4 & accueil du code js/frontend)
+        �S���� include/nlib/
+        �   �S���� frontend/                (Headers .h publics WebKitGTK/GTK4)
+        �   ����� backend/                 (Headers .h publics Base, SQLite3, Linux)
+        ����� src/
+            �S���� frontend/                (Sources .c/.cpp WebKitGTK/GTK4)
+            ����� backend/                 (Sources .c/.cpp Base, SQLite3, Linux)
 ```
 
 ---
@@ -122,10 +122,10 @@ const res = await NUtil.db.idb.getAll('ntable'); // IndexedDB : { ok, data, erro
 - **Fait (`packages/js/frontend`)** :
   - `NWindow` et 16 éléments `dom/elements/` (`NTag`, `NImage`, `NMedia`, `NVideo`, `NAudio`, `NButton`, `NCheckButton`, `NRadioButton`, `NCheckBox`, `NRadioBox`, `NTextarea`, `NEditText`, `NEditNumber`, `NEditTag`, `NFilePicker`, `NSelect`).
   - Frames `dom/components/frames/` : `NFrame`, `NDialog`, `NAlert`, `NSignatureDialog`, `NDateTimePicker`, `NImageEditorDialog`, `NExplorerFrame`, `NExplorerItemFrame`.
-  - Inputs `dom/components/inputs/` : `NInput`, `NInputText`, `NInputNumber`, `NInputSelect`, `NInputUnit`, `NInputSearch`, `NInputPassword`, `NInputChecks`, `NInputFiles`, `NInputAmount`, `NInputDateTime`, `NInputRadio`, `NInputSelectDateTime`, `NInputImage`, `NInputTextArea`, `NInputVideo`, `NInputSignature`, `NInputPhone`, `NInputTextFormated`, `NInputColor`.
-  - Items & Panels `dom/components/items/` et `panels/` : `NItem`, `NOption`, `NCheckOption`, `NRadioOption`, `NFileOption`, `NExplorerItemPanel`, `NExplorerItemDetailPanel` (`NExplorerItemDetail`), `NToast`, `NPopup`, `NRequestPanel`, `NDetail`, `NProgress`, `NColorPanel`, `NSignaturePad`, `NDateTimePanel`, `NImageEditor`, `NDataList`.
+  - Inputs `dom/components/inputs/` : `NInput`, `NInputText`, `NInputNumber`, `NInputSelect`, `NInputUnit`, `NInputSearch`, `NInputPassword`, `NInputChecks`, `NInputFiles`, `NInputAmount`, `NInputDateTime`, `NInputRadio`, `NInputSelectDateTime`, `NInputImage`, `NInputTextArea`, `NInputVideo`, `NInputSignature`, `NInputPhone`, `NInputTextFormatted`, `NInputColor`.
+  - Items & Panels `dom/components/items/` et `panels/` : `NItem`, `NOption`, `NCheckOption`, `NRadioOption`, `NFileOption`, `NExplorerItem`, `NExplorerItemDetail` (`NExplorerItemDetail`), `NToast`, `NPopup`, `NRequestPanel`, `NDetail`, `NProgress`, `NColorPanel`, `NSignaturePad`, `NDateTimePanel`, `NImageEditor`, `NDataList`.
   - Styles CSS par couches (`core/`, `base/`, `default/`, `glass/`, `solid/`, etc.), typings TypeScript (`index.d.ts`) et suite de tests unitaires (`tests.html` / `tests/index.js`).
-- **À venir** : serveurs PHP et Node, conteneurs natifs (`android/`, `harmonyos/`, `ios/`, `macos/`, `windows/`, `linux/`).
+- **ì venir** : serveurs PHP et Node, conteneurs natifs (`android/`, `harmonyos/`, `ios/`, `macos/`, `windows/`, `linux/`).
 
 ## Licence
 
