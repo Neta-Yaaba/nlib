@@ -56,7 +56,7 @@ export { NExplorerItem } from './dom/components/items/NExplorerItem.js';
 export { NExplorerItemDetail } from './dom/components/items/NExplorerItemDetail.js';
 export { NToast } from './dom/components/panels/NToast.js';
 export { NPopup } from './dom/components/panels/NPopup.js';
-export { NRequestPanel } from './dom/components/panels/NRequestPanel.js';
+export { NPanel } from './dom/components/panels/NPanel.js';
 export { NDetail } from './dom/components/panels/NDetail.js';
 export { NProgress } from './dom/components/panels/NProgress.js';
 export { NColorPanel } from './dom/components/panels/NColorPanel.js';

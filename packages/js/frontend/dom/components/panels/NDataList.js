@@ -1,23 +1,23 @@
 /**
  * @file NDataList.js
  * @module @nlib/js-frontend/dom/components/panels/NDataList
- * @description Panneau flottant de liste de données combinant `NPopup`, `NRequestPanel` et `NOption`.
+ * @description Panneau flottant de liste de données combinant `NPopup`, `NPanel` et `NOption`.
  * @see NPopup
- * @see NRequestPanel
+ * @see NPanel
  * @see NOption
  */
 
 import { NOption } from '../items/NOption.js';
 import { NPopup } from './NPopup.js';
-import { NRequestPanel } from './NRequestPanel.js';
+import { NPanel } from './NPanel.js';
 
 /**
  * @class NDataList
  * @extends NPopup
- * @classdesc Liste déroulante flottante reposant sur `NPopup` et `NRequestPanel` pour afficher, filtrer et sélectionner des options (`NOption`).
+ * @classdesc Liste déroulante flottante reposant sur `NPopup` et `NPanel` pour afficher, filtrer et sélectionner des options (`NOption`).
  *
  * @see NPopup
- * @see NRequestPanel
+ * @see NPanel
  * @see NOption
  *
  * @example <caption>Exemple 1 : Liste statique attachée à un champ</caption>
@@ -44,8 +44,8 @@ export class NDataList extends NPopup {
     // =========================================================================
 
     /**
-     * Panneau de données interne (`NRequestPanel`).
-     * @type {NRequestPanel|null}
+     * Panneau de données interne (`NPanel`).
+     * @type {NPanel|null}
      * @private
      */
     #panelTag = null;
@@ -73,7 +73,7 @@ export class NDataList extends NPopup {
      *
      * @constructor
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
-     * @param {Function} [options.itemClass=NOption] - Classe d'élément instanciée par `NRequestPanel`.
+     * @param {Function} [options.itemClass=NOption] - Classe d'élément instanciée par `NPanel`.
      * @param {Object|null} [options.defaultRequestParams=null] - Paramètres de requête par défaut.
      * @param {Object|string|null} [options.syncParams=null] - Paramètres de synchronisation temps réel.
      * @param {Array} [options.dataList] - Données initiales à afficher.
@@ -103,7 +103,7 @@ export class NDataList extends NPopup {
 
         this.addClass('n-datalist');
 
-        const panel = new NRequestPanel({
+        const panel = new NPanel({
             classes: ['n-datalist__panel'],
             itemClass,
             defaultRequestParams,
@@ -148,9 +148,9 @@ export class NDataList extends NPopup {
     // =========================================================================
 
     /**
-     * Retourne le panneau `NRequestPanel` interne gérant les éléments.
+     * Retourne le panneau `NPanel` interne gérant les éléments.
      *
-     * @returns {NRequestPanel|null}
+     * @returns {NPanel|null}
      *
      * @example <caption>Exemple 1 : Accéder au panneau interne</caption>
      * const panel = list.getPanelTag();

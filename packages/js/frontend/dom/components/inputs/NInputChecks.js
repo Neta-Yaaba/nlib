@@ -1,9 +1,9 @@
 /**
  * @file NInputChecks.js
  * @module @nlib/js-frontend/dom/components/inputs/NInputChecks
- * @description Composant de sélection multiple par cases à cocher héritant de `NInput`, basé sur `NRequestPanel` et `NCheckOption`.
+ * @description Composant de sélection multiple par cases à cocher héritant de `NInput`, basé sur `NPanel` et `NCheckOption`.
  * @see NInput
- * @see NRequestPanel
+ * @see NPanel
  * @see NCheckOption
  * @see NCheckButton
  */
@@ -12,7 +12,7 @@ import { NArray, NJson, NStr } from '../../../../backend/index.js';
 import { NTag } from '../../elements/NTag.js';
 import { NCheckButton } from '../../elements/NCheckButton.js';
 import { NCheckOption } from '../items/NCheckOption.js';
-import { NRequestPanel } from '../panels/NRequestPanel.js';
+import { NPanel } from '../panels/NPanel.js';
 import { NInput } from './NInput.js';
 
 /**
@@ -21,7 +21,7 @@ import { NInput } from './NInput.js';
  * @classdesc Champ de sélection multiple affichant une liste de `NCheckOption` avec bouton « Sélectionner tout », défilement borné et validation du nombre de choix.
  *
  * @see NInput
- * @see NRequestPanel
+ * @see NPanel
  * @see NCheckOption
  * @see NCheckButton
  *
@@ -114,7 +114,7 @@ export class NInputChecks extends NInput {
             this.getContainerTag()?.append(this.#checksContainer);
         }
 
-        this.#checksPanel = new NRequestPanel({
+        this.#checksPanel = new NPanel({
             classes: ['n-inputchecks__panel'],
             limit: -1,
             itemClass: NCheckOption
@@ -222,9 +222,9 @@ export class NInputChecks extends NInput {
     }
 
     /**
-     * Retourne le panneau `NRequestPanel` gérant les options cochables.
+     * Retourne le panneau `NPanel` gérant les options cochables.
      *
-     * @returns {NRequestPanel|null}
+     * @returns {NPanel|null}
      *
      * @example <caption>Exemple 1 : Accéder au panneau interne</caption>
      * const panel = checks.getCheckDataListTag();

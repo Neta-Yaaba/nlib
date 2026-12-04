@@ -1,6 +1,6 @@
 import { describe, it, assert } from '../index.js';
 import { NWindow, NFrame, NTag } from '../../index.js';
-import { NObject, NConfig, NLang, NWorker } from '../../../backend/index.js';
+import { NObject, NConfig, NLang, NStorage, NWorker } from '../../../backend/index.js';
 
 describe('NWindow (dom/NWindow.js)', () => {
     it('hérite de NObject, s\'attache en singleton à document.body et lit config.baseUrl', async () => {
@@ -256,43 +256,132 @@ describe('NWindow (dom/NWindow.js)', () => {
         assert.equal(label.text, 'Bonjour');
 
         NLang.setLanguage('en');
-        win.applyLanguage();
+        await win.applyLanguage();
         assert.equal(label.text, 'Hello');
 
         win.destroy();
     });
 
-    it('charge une langue via NWorker dans setLanguage() et applique les traductions', async () => {
+    it('charge une langue via NWorker (loadFile sur baseUrl/lang/code.json) dans setLanguage() et applique les traductions', async () => {
+        NConfig.configure({ baseUrl: 'https://app.example.com' });
         await NLang.init({
             language: 'fr',
             languages: { fr: { greeting: 'Bonjour' } }
         });
 
-        NWorker.register('getLanguage', ({ lang }) => {
-            if (lang === 'es') {
-                return { greeting: 'Hola' };
+        const OriginalFetch = globalThis.fetch;
+        try {
+            globalThis.fetch = async (url) => {
+                if (url === 'https://app.example.com/lang/es.json') {
+                    return {
+                        ok: true,
+                        status: 200,
+                        statusText: 'OK',
+                        headers: new Headers({ 'content-type': 'application/json' }),
+                        json: async () => ({ greeting: 'Hola' })
+                    };
+                }
+                return { ok: false, status: 404, statusText: 'Not Found', headers: new Headers(), text: async () => '' };
+            };
+
+            const win = new NWindow();
+            const label = new NTag('p').setTextId('greeting').mount(win.container);
+            let changedTo = null;
+            win.on('language:change', ({ language }) => {
+                changedTo = language;
+            });
+
+            const ok = await win.setLanguage('es');
+            assert.equal(ok, true);
+            assert.equal(NLang.getLanguage(), 'es');
+            assert.equal(NStorage.getString('language'), 'es');
+            assert.equal(document.documentElement.getAttribute('lang'), 'es');
+            assert.equal(label.text, 'Hola');
+            assert.equal(changedTo, 'es');
+
+            const unknownOk = await win.setLanguage('zz');
+            assert.equal(unknownOk, false);
+
+            NStorage.remove('language');
+            win.destroy();
+        } finally {
+            globalThis.fetch = OriginalFetch;
+        }
+    });
+
+    it('résout language.language = auto selon la langue système disponible et bloque les langues non disponibles', async () => {
+        NLang.destroy();
+        NStorage.remove('language');
+        NConfig.configure({
+            language: {
+                language: 'auto',
+                availableLanguages: ['fr', 'en'],
+                languages: {
+                    fr: { greeting: 'Bonjour' },
+                    en: { greeting: 'Hello' }
+                }
             }
-            return null;
         });
 
         const win = new NWindow();
-        const label = new NTag('p').setTextId('greeting').mount(win.container);
-        let changedTo = null;
-        win.on('language:change', ({ language }) => {
-            changedTo = language;
+        await win.ready();
+
+        assert.equal(NLang.hasAvailableLanguages(), true);
+        assert.equal(['fr', 'en'].includes(NLang.getLanguage()), true);
+
+        const blocked = await win.setLanguage('de');
+        assert.equal(blocked, false);
+
+        NStorage.remove('language');
+        NLang.destroy();
+        NConfig.configure({ language: null });
+        win.destroy();
+    });
+
+    it('charge un dictionnaire JSON via loadFile si url est fourni et le synchronise via addLanguage', async () => {
+        NLang.destroy();
+        NStorage.remove('language');
+        await NLang.init({
+            language: 'fr',
+            languages: { fr: { greeting: 'Bonjour' } }
         });
 
-        const ok = await win.setLanguage('es');
-        assert.equal(ok, true);
-        assert.equal(NLang.getLanguage(), 'es');
-        assert.equal(document.documentElement.getAttribute('lang'), 'es');
-        assert.equal(label.text, 'Hola');
-        assert.equal(changedTo, 'es');
+        let fetchCalls = 0;
+        const OriginalFetch = globalThis.fetch;
+        try {
+            globalThis.fetch = async (url) => {
+                fetchCalls += 1;
+                if (url === '/locales/it.json') {
+                    return {
+                        ok: true,
+                        status: 200,
+                        statusText: 'OK',
+                        headers: new Headers({ 'content-type': 'application/json' }),
+                        json: async () => ({ greeting: 'Ciao' })
+                    };
+                }
+                return { ok: false, status: 404, statusText: 'Not Found', headers: new Headers(), text: async () => '' };
+            };
 
-        const unknownOk = await win.setLanguage('zz');
-        assert.equal(unknownOk, false);
+            const win = new NWindow();
+            const label = new NTag('p').setTextId('greeting').mount(win.container);
 
-        NWorker.unregister('getLanguage');
-        win.destroy();
+            const ok = await win.setLanguage('it', '/locales/it.json');
+            assert.equal(ok, true);
+            assert.equal(fetchCalls, 1);
+            assert.equal(NLang.getLanguage(), 'it');
+            assert.equal(label.text, 'Ciao');
+
+            // Si la langue existe déjà dans NLang, aucun nouveau chargement réseau n'est effectué
+            const okCached = await win.setLanguage('it', '/locales/it.json');
+            assert.equal(okCached, true);
+            assert.equal(fetchCalls, 1);
+
+            NStorage.remove('language');
+            NLang.destroy();
+            win.destroy();
+        } finally {
+            globalThis.fetch = OriginalFetch;
+        }
     });
 });

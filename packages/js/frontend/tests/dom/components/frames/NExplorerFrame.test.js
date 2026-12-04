@@ -1,8 +1,8 @@
 import { describe, it, assert } from '../../../index.js';
-import { NExplorerFrame, NExplorerItem, NFrame, NRequestPanel } from '../../../../index.js';
+import { NExplorerFrame, NExplorerItem, NFrame, NPanel } from '../../../../index.js';
 
 describe('NExplorerFrame (dom/components/frames/NExplorerFrame.js)', () => {
-    it('hérite de NFrame, crée un NRequestPanel avec NExplorerItem et gère vues, sélection, tri, filtres et historique', () => {
+    it('hérite de NFrame, crée un NPanel avec NExplorerItem et gère vues, sélection, tri, filtres et historique', () => {
         const explorer = new NExplorerFrame({
             title: 'Explorateur',
             viewMode: 'list',
@@ -15,11 +15,11 @@ describe('NExplorerFrame (dom/components/frames/NExplorerFrame.js)', () => {
 
         assert.equal(explorer instanceof NFrame, true);
         assert.equal(explorer.hasClass('n-explorerframe'), true);
-        assert.equal(explorer.getPanel() instanceof NRequestPanel, true);
+        assert.equal(explorer.getPanel() instanceof NPanel, true);
         assert.equal(explorer.getPanel().getItemCount(), 3);
         assert.equal(explorer.getPanel().getItemAt(0) instanceof NExplorerItem, true);
 
-        // Sélection multiple et conservation lors du changement de vue ou de remplacement de NRequestPanel
+        // Sélection multiple et conservation lors du changement de vue ou de remplacement de NPanel
         explorer.selectItem(1, true);
         explorer.selectItem(3, true);
         assert.deepEqual(explorer.getSelectedIds(), [1, 3]);
@@ -29,7 +29,7 @@ describe('NExplorerFrame (dom/components/frames/NExplorerFrame.js)', () => {
         assert.equal(explorer.getPanel().hasClass('n-explorerframe__panel--icons'), true);
         assert.deepEqual(explorer.getSelectedIds(), [1, 3]);
 
-        const replacement = new NRequestPanel({ itemClass: NExplorerItem });
+        const replacement = new NPanel({ itemClass: NExplorerItem });
         explorer.setPanel(replacement);
         assert.equal(explorer.getPanel(), replacement);
         assert.equal(replacement.getItemCount(), 3);

@@ -1,5 +1,5 @@
 import { describe, it, assert } from '../../../index.js';
-import { NInput, NInputRadio, NRadioOption, NRequestPanel } from '../../../../index.js';
+import { NInput, NInputRadio, NRadioOption, NPanel } from '../../../../index.js';
 
 describe('NInputRadio (dom/components/inputs/NInputRadio.js)', () => {
     it('hérite de NInput, gère les NRadioOption et la sélection unique', () => {
@@ -14,7 +14,7 @@ describe('NInputRadio (dom/components/inputs/NInputRadio.js)', () => {
 
         assert.equal(group instanceof NInput, true);
         assert.equal(group.hasClass('n-inputradio'), true);
-        assert.equal(group.getRadioDataListTag() instanceof NRequestPanel, true);
+        assert.equal(group.getRadioDataListTag() instanceof NPanel, true);
         assert.equal(group.getRadioDataListTag().getItemCount(), 2);
         assert.equal(group.getRadioDataListTag().getItemAt(0) instanceof NRadioOption, true);
         assert.equal(group.getValue(), 'standard');

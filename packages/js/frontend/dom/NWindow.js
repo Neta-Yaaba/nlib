@@ -16,6 +16,7 @@ import {
     NIDB,
     NSW,
     NLang,
+    NStorage,
     NWorker,
     NSql,
     NEnv,
@@ -298,8 +299,27 @@ export class NWindow extends NObject {
 
             opt = NConfig.getObject('language', null);
             if (opt) {
-                await NLang.init(opt);
-                this.applyLanguage();
+                const langOpt = { ...opt };
+                const available = langOpt.availableLanguages !== undefined ? langOpt.availableLanguages : langOpt.availables;
+                if (available !== undefined) {
+                    NLang.setAvailableLanguages(available);
+                }
+                if (NStr.equals(NStr.toLower(NStr.trim(langOpt.language)), 'auto')) {
+                    const resolved = NLang.resolveAvailableLanguage(NEnv.language, langOpt.languages);
+                    if (resolved) {
+                        langOpt.language = resolved;
+                    } else {
+                        delete langOpt.language;
+                    }
+                }
+                await NLang.init(langOpt);
+            }
+            const savedLang = NStr.trim(NStorage.getString('language'));
+            const appliedSaved = !NStr.isEmpty(savedLang)
+                ? await this.setLanguage(savedLang)
+                : false;
+            if (!appliedSaved && opt) {
+                await this.applyLanguage();
             }
 
             const workerIsInit = workerPromise ? await workerPromise : false;
@@ -1107,54 +1127,86 @@ export class NWindow extends NObject {
     // =========================================================================
 
     /**
-     * Réapplique la langue courante (`NLang`) à l'ensemble des composants `.n-lang` du DOM.
+     * Réapplique de manière asynchrone la langue courante (`NLang`) à l'ensemble des composants `.n-lang` du DOM,
+     * en rendant la main au thread principal par lots afin d'éviter tout blocage de l'interface.
      *
-     * @returns {this} L'instance courante pour chaînage.
+     * @async
+     * @param {number} [batchSize=50] - Nombre d'éléments traités avant une pause vers la boucle d'événements.
+     * @returns {Promise<this>} L'instance courante une fois la mise à jour terminée.
      *
      * @example <caption>Exemple 1 : Mettre à jour l'interface après changement de langue</caption>
      * NLang.setLanguage('en');
-     * win.applyLanguage();
+     * await win.applyLanguage();
      *
-     * @example <caption>Exemple 2 : Chaîner après navigation</caption>
-     * win.applyLanguage().scrollTo(0, 0);
+     * @example <caption>Exemple 2 : Configurer la taille de lot puis défiler</caption>
+     * await win.applyLanguage(100);
+     * win.scrollTo(0, 0);
      */
-    applyLanguage() {
+    async applyLanguage(batchSize = 50) {
         if (this.isDestroyed || typeof document === 'undefined') {
             return this;
         }
         const nodes = document.querySelectorAll('.n-lang');
+        const chunk = typeof batchSize === 'number' && batchSize > 0 ? Math.floor(batchSize) : 50;
+        let processed = 0;
+
         for (const el of nodes) {
+            if (this.isDestroyed) {
+                break;
+            }
             if (el._ntag && typeof el._ntag.applyLanguage === 'function') {
                 el._ntag.applyLanguage();
+            }
+            processed += 1;
+            if (processed % chunk === 0 && processed < nodes.length) {
+                await NUtil.sleep(0);
             }
         }
         return this;
     }
 
     /**
-     * Charge et applique la langue demandée à l'ensemble de la fenêtre.
+     * Charge, applique et enregistre dans `NStorage` la langue demandée à l'ensemble de la fenêtre.
+     * Si la langue n'est pas encore enregistrée dans `NLang`, charge le dictionnaire JSON via `NWorker` (`loadFile`) depuis `url` ou `${baseUrl}/lang/${code}.json`, puis le synchronise avec le worker via `addLanguage`.
      *
      * @param {string} lang - Code de langue BCP 47 (`'fr'`, `'en'`, `'fr-FR'`, etc.).
-     * @param {Object} [params={}] - Paramètres complémentaires transmis au worker.
+     * @param {string|null} [url=null] - URL du fichier JSON de traduction à charger si la langue n'est pas encore en mémoire.
      * @returns {Promise<boolean>} `true` si la langue a été activée, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Changer la langue de l'application</caption>
+     * @example <caption>Exemple 1 : Changer la langue via l'URL par défaut</caption>
      * await win.setLanguage('en');
      *
-     * @example <caption>Exemple 2 : Changer la langue avec paramètres</caption>
-     * await win.setLanguage('fr', { persist: true });
+     * @example <caption>Exemple 2 : Charger un dictionnaire JSON depuis une URL personnalisée</caption>
+     * const ok = await win.setLanguage('es', '/locales/es.json');
      */
-    async setLanguage(lang, params = {}) {
+    async setLanguage(lang, url = null) {
         if (this.isDestroyed || !NStr.isString(lang) || NStr.isEmpty(NStr.trim(lang))) {
             return false;
         }
-        const code = NStr.trim(lang);
-        const extra = NJson.isPlainObject(params) ? params : {};
-        const res = await NWorker.request('getLanguage', { ...extra, lang: code });
-        const dictionary = res?.success && NJson.isPlainObject(res.result) ? res.result : null;
+        let code = NStr.trim(lang);
+        if (NLang.hasAvailableLanguages()) {
+            const availableCode = NLang.resolveAvailableLanguage(code);
+            if (!availableCode) {
+                return false;
+            }
+            code = availableCode;
+        }
 
-        if (dictionary && !NUtil.isEmpty(dictionary)) {
-            NLang.addLanguage(code, dictionary);
+        let loadedDictionary = null;
+        if (!NLang.hasLanguage(code)) {
+            const providedUrl = NStr.isString(url) ? NStr.trim(url) : '';
+            const baseUrl = NStr.trim(this.getBaseUrl()).replace(/\/+$/, '');
+            const targetUrl = !NStr.isEmpty(providedUrl)
+                ? providedUrl
+                : `${baseUrl}/lang/${code}.json`;
+
+            const res = await NWorker.request('loadFile', { url: targetUrl, responseType: 'json' });
+            const payload = res?.success ? res.result : null;
+            loadedDictionary = payload?.ok && NJson.isPlainObject(payload.data) ? payload.data : null;
+
+            if (loadedDictionary && !NUtil.isEmpty(loadedDictionary)) {
+                NLang.addLanguage(code, loadedDictionary);
+            }
         }
 
         if (!NLang.hasLanguage(code)) {
@@ -1163,10 +1215,14 @@ export class NWindow extends NObject {
 
         NLang.setLanguage(code);
         const activeLang = NLang.getLanguage() || code;
+        NStorage.set('language', activeLang);
         if (typeof document !== 'undefined' && document.documentElement) {
             document.documentElement.setAttribute('lang', activeLang);
         }
-        this.applyLanguage();
+        if (loadedDictionary && !NUtil.isEmpty(loadedDictionary)) {
+            await NWorker.request('addLanguage', { code: activeLang, dictionary: loadedDictionary });
+        }
+        await this.applyLanguage();
         this.emit('language:change', { language: activeLang, target: this });
         return true;
     }

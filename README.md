@@ -8,7 +8,7 @@
 
 L'écosystème est organisé en **3 grands piliers** :
 1. **`js/`** : La base JavaScript (`frontend/` et `backend/`).
-2. **`server/`** : Les serveurs (`php/`, `node/`).
+2. **`server/`** : Les serveurs (`php/`, `node/`, `python/`).
 3. **`os/`** : Les bibliothèques natives de chaque système d'exploitation, structurées selon les normes officielles de leurs IDE respectifs (Android Studio, DevEco Studio, Xcode SwiftPM, Visual Studio .NET, CMake/Meson GTK4) avec séparation `frontend/` (WebView) et `backend/` (Base, SQLite, APIs système).
 
 ```text
@@ -20,6 +20,7 @@ packages/
 �S���� server/
 �   �S���� php/                             (Serveur PHP : classe de base, SQL PDO/SQLite, Bridge RPC)
 �   ����� node/                            (Serveur Node : utilisé exactement comme PHP côté serveur, SQL, Bridge RPC)
+�   �S���� python/                          (Serveur Python : classe de base, SQL SQLite, Bridge RPC)
 �
 ����� os/
     �S���� android/                         (Module Android Library - Android Studio / Gradle)
@@ -90,6 +91,16 @@ Si le volume du CSS grandit (thèmes, design tokens partagés), il pourra être 
 - **Persistance locale et fichiers (`database/`, `filesystem/`, `cache/`)** : `NDatabase` unifiant `NStorage` (`localStorage`/`sessionStorage` avec contextes et TTL), `NIndexedDB` (chiffrable via `NCryptography.encryptLocal`/`decryptLocal`) et `NSql` (SQLite WebAssembly persisté en IndexedDB) ; `NFile` et `NDirectory` (abstraction fichiers/répertoires) ; `NCache` (cache mémoire/persistant avec TTL).
 - **Réseau, services et synchronisation (`requests/`, `worker/`)** : `NNetwork` (HTTP `fetch`/`xhr`/`native` et chiffrement RSA-OAEP + AES avec `CryptoKey`), `NTableRequest`, `NRequestManager`, `NService` (temps réel/polling via `NNetwork`), `NDataSynchronizer` (synchronisation bidirectionnelle événementielle offline-first), `NWorker` / `NWorkerManager` et `NServiceWorker`.
 
+## Ce que fait NLib PHP (`packages/server/php`)
+
+`packages/server/php` (`namespace NLib\*`, PHP >= 8.1) fournit le socle serveur complet pour sites web, APIs et scripts CLI, utilisable via Composer ou directement via `packages/server/php/bootstrap.php` :
+
+- **Point d'entrée extensible (`Core/`)** : `NServer` (équivalent serveur de `NWindow`, avec cycle de vie `init`/`onInit`/`onReady`/`onRequest`/`onDestroy`, routeur HTTP `get`/`post`/`put`/`delete`/`any`/`dispatch` et exécution unifiée `run()` Web + CLI).
+- **Utilitaires (`Utils/`)** : `NAmount`, `NArray`, `NCrypto`, `NDate`, `NEmail`, `NJson`, `NNumber`, `NPass`, `NPhone`, `NStr`, `NUrl`, `NUtil`.
+- **Configuration, environnement, logs, langue & système** : `NConfig` (JSON & `.ini`), `NEnv` (`.env`, accesseurs typés & détection runtime), `NLog` (tampon, fichier, interception centralisée des erreurs/exceptions/fatals PHP), `NLang` (i18n JSON, pluriels & interpolation), `NSys` (CPU, mémoire, disque, extensions, chronométrage).
+- **Données, cache & fichiers** : `NDatabase` (PDO MySQL/SQLite, CRUD, export/import SQL, génération NSql/SQLite), `NCache` (`memory`, `file`, `apcu` avec TTL et tags), `NFile` et `NDir`.
+- **Requêtes, temps réel & arrière-plan** : `NRequestManager`, `NTableRequest`, `NSyncJournal` (journal externe SQLite/JSONL sans modifier la BDD métier), `NService` (Polling HTTP & SSE compatible `NService.js`) et `NWorker` (moteur unique automatique `process` / `fpm` / `shutdown` avec file SQLite/JSONL).
+
 ## Démarrage rapide
 
 Prérequis : Node.js >= 18 et pnpm >= 9.
@@ -123,9 +134,12 @@ const res = await NUtil.db.idb.getAll('ntable'); // IndexedDB : { ok, data, erro
   - `NWindow` et 16 éléments `dom/elements/` (`NTag`, `NImage`, `NMedia`, `NVideo`, `NAudio`, `NButton`, `NCheckButton`, `NRadioButton`, `NCheckBox`, `NRadioBox`, `NTextarea`, `NEditText`, `NEditNumber`, `NEditTag`, `NFilePicker`, `NSelect`).
   - Frames `dom/components/frames/` : `NFrame`, `NDialog`, `NAlert`, `NSignatureDialog`, `NDateTimePicker`, `NImageEditorDialog`, `NExplorerFrame`, `NExplorerItemFrame`.
   - Inputs `dom/components/inputs/` : `NInput`, `NInputText`, `NInputNumber`, `NInputSelect`, `NInputUnit`, `NInputSearch`, `NInputPassword`, `NInputChecks`, `NInputFiles`, `NInputAmount`, `NInputDateTime`, `NInputRadio`, `NInputSelectDateTime`, `NInputImage`, `NInputTextArea`, `NInputVideo`, `NInputSignature`, `NInputPhone`, `NInputTextFormatted`, `NInputColor`.
-  - Items & Panels `dom/components/items/` et `panels/` : `NItem`, `NOption`, `NCheckOption`, `NRadioOption`, `NFileOption`, `NExplorerItem`, `NExplorerItemDetail` (`NExplorerItemDetail`), `NToast`, `NPopup`, `NRequestPanel`, `NDetail`, `NProgress`, `NColorPanel`, `NSignaturePad`, `NDateTimePanel`, `NImageEditor`, `NDataList`.
+  - Items & Panels `dom/components/items/` et `panels/` : `NItem`, `NOption`, `NCheckOption`, `NRadioOption`, `NFileOption`, `NExplorerItem`, `NExplorerItemDetail` (`NExplorerItemDetail`), `NToast`, `NPopup`, `NPanel`, `NDetail`, `NProgress`, `NColorPanel`, `NSignaturePad`, `NDateTimePanel`, `NImageEditor`, `NDataList`.
   - Styles CSS par couches (`core/`, `base/`, `default/`, `glass/`, `solid/`, etc.), typings TypeScript (`index.d.ts`) et suite de tests unitaires (`tests.html` / `tests/index.js`).
-- **ì venir** : serveurs PHP et Node, conteneurs natifs (`android/`, `harmonyos/`, `ios/`, `macos/`, `windows/`, `linux/`).
+- **Fait (`packages/server/php`)** :
+  - Autoloader PSR-4 autonome ([bootstrap.php](./packages/server/php/bootstrap.php)) et [composer.json](./packages/server/php/composer.json).
+  - Point d'entrée `Core/NServer`, 12 classes `Utils/` (`NAmount`, `NArray`, `NCrypto`, `NDate`, `NEmail`, `NJson`, `NNumber`, `NPass`, `NPhone`, `NStr`, `NUrl`, `NUtil`), `Config/NConfig`, `Environment/NEnv`, `System/NSys`, `Log/NLog`, `Language/NLang`, `Database/NDatabase`, `Cache/NCache`, `Filesystem/NFile`, `Filesystem/NDir`, `Requests/` (`NRequestManager`, `NTableRequest`, `NSyncJournal`, `NService`), `Worker/NWorker`, et suite de tests unitaires dans `packages/server/php/tests/`.
+- **À venir** : serveurs Node et Python, conteneurs natifs (`android/`, `harmonyos/`, `ios/`, `macos/`, `windows/`, `linux/`).
 
 ## Licence
 

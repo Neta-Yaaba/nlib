@@ -1,5 +1,5 @@
 import { describe, it, assert } from '../index.js';
-import { NWorker } from '../../index.js';
+import { NLang, NWorker } from '../../index.js';
 
 describe('NWorker (worker/NWorker.js)', () => {
     it('enregistre des handlers statiques et exécute des requêtes avec repli local ou Worker', async () => {
@@ -107,5 +107,100 @@ describe('NWorker (worker/NWorker.js)', () => {
         } finally {
             globalThis.Worker = OriginalWorker;
         }
+    });
+
+    it('enregistre par défaut l\'action loadFile via NNetwork selon url et responseType sans lever d\'erreur', async () => {
+        assert.equal(NWorker.has('loadFile'), true);
+        const OriginalFetch = globalThis.fetch;
+        try {
+            globalThis.fetch = async (url) => {
+                if (url === '/missing') {
+                    return {
+                        ok: false,
+                        status: 404,
+                        statusText: 'Not Found',
+                        headers: new Headers(),
+                        text: async () => ''
+                    };
+                }
+                const payload = '{"ok":true}';
+                const bytes = new TextEncoder().encode(payload);
+                return {
+                    ok: true,
+                    status: 200,
+                    statusText: 'OK',
+                    headers: new Headers({ 'content-type': 'application/json' }),
+                    json: async () => JSON.parse(payload),
+                    text: async () => payload,
+                    blob: async () => new Blob([payload], { type: 'application/json' }),
+                    arrayBuffer: async () => bytes.buffer
+                };
+            };
+
+            const jsonRes = await NWorker.request('loadFile', { url: '/data.json', responseType: 'json', driver: 'fetch' });
+            assert.equal(jsonRes.success, true);
+            assert.equal(jsonRes.result.ok, true);
+            assert.deepEqual(jsonRes.result.data, { ok: true });
+
+            const textRes = await NWorker.request('loadFile', { url: '/data.txt', responseType: 'text', driver: 'fetch' });
+            assert.equal(textRes.success, true);
+            assert.equal(textRes.result.ok, true);
+            assert.equal(textRes.result.data, '{"ok":true}');
+
+            const blobRes = await NWorker.request('loadFile', { url: '/data.bin', driver: 'fetch' });
+            assert.equal(blobRes.success, true);
+            assert.equal(blobRes.result.ok, true);
+            assert.equal(blobRes.result.data instanceof Blob, true);
+
+            const abRes = await NWorker.request('loadFile', { url: '/data.bin', responseType: 'arrayBuffer', driver: 'fetch' });
+            assert.equal(abRes.success, true);
+            assert.equal(abRes.result.data instanceof ArrayBuffer, true);
+
+            const bytesRes = await NWorker.request('loadFile', { url: '/data.bin', responseType: 'bytes', driver: 'fetch' });
+            assert.equal(bytesRes.success, true);
+            assert.equal(bytesRes.result.data instanceof Uint8Array, true);
+
+            const errRes = await NWorker.request('loadFile', { url: '/missing', responseType: 'text', driver: 'fetch' });
+            assert.equal(errRes.success, true);
+            assert.equal(errRes.result.ok, false);
+            assert.equal(errRes.result.status, 404);
+
+            const invalidTypeRes = await NWorker.request('loadFile', { url: '/data.txt', responseType: 'xml', driver: 'fetch' });
+            assert.equal(invalidTypeRes.success, true);
+            assert.equal(invalidTypeRes.result.ok, false);
+            assert.equal(invalidTypeRes.result.error, 'INVALID_RESPONSE_TYPE');
+
+            assert.equal(NWorker.has('headFile'), true);
+            const headRes = await NWorker.request('headFile', { url: '/data.json', driver: 'fetch' });
+            assert.equal(headRes.success, true);
+            assert.equal(headRes.result.ok, true);
+            assert.equal(headRes.result.status, 200);
+            assert.equal(headRes.result.data, null);
+            assert.equal(headRes.result.headers['content-type'], 'application/json');
+
+            const loadHeadRes = await NWorker.request('loadFile', { url: '/data.json', headOnly: true, driver: 'fetch' });
+            assert.equal(loadHeadRes.success, true);
+            assert.equal(loadHeadRes.result.ok, true);
+            assert.equal(loadHeadRes.result.data, null);
+        } finally {
+            globalThis.fetch = OriginalFetch;
+        }
+    });
+
+    it('enregistre par défaut l\'action addLanguage pour ajouter un dictionnaire dans NLang', async () => {
+        assert.equal(NWorker.has('addLanguage'), true);
+        NLang.destroy();
+
+        const res = await NWorker.request('addLanguage', {
+            code: 'es',
+            dictionary: { greeting: 'Hola' }
+        });
+        assert.equal(res.success, true);
+        assert.equal(res.result.ok, true);
+        assert.equal(NLang.hasLanguage('es'), true);
+        assert.equal(NLang.getLanguage(), 'es');
+        assert.equal(NLang.get('greeting'), 'Hola');
+
+        NLang.destroy();
     });
 });

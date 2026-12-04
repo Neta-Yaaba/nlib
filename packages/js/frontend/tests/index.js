@@ -183,7 +183,7 @@ import './dom/components/items/NExplorerItem.test.js';
 import './dom/components/items/NExplorerItemDetail.test.js';
 import './dom/components/panels/NToast.test.js';
 import './dom/components/panels/NPopup.test.js';
-import './dom/components/panels/NRequestPanel.test.js';
+import './dom/components/panels/NPanel.test.js';
 import './dom/components/panels/NDetail.test.js';
 import './dom/components/panels/NProgress.test.js';
 import './dom/components/panels/NColorPanel.test.js';

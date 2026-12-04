@@ -1,6 +1,6 @@
 /**
- * @file NRequestPanel.js
- * @module @nlib/js-frontend/dom/components/panels/NRequestPanel
+ * @file NPanel.js
+ * @module @nlib/js-frontend/dom/components/panels/NPanel
  * @description Panneau de liste paginée de NLib gérant le chargement asynchrone, la recherche et la synchronisation des éléments `NItem`.
  * @see NTag
  * @see NItem
@@ -13,7 +13,7 @@ import { NItem } from '../items/NItem.js';
 import { NFrame } from '../frames/NFrame.js';
 
 /**
- * @class NRequestPanel
+ * @class NPanel
  * @extends NTag
  * @classdesc Conteneur de liste dynamique gérant la pagination, la recherche locale ou serveur, le défilement infini et les éléments `NItem`.
  *
@@ -22,15 +22,15 @@ import { NFrame } from '../frames/NFrame.js';
  * @see NWorker
  *
  * @example <caption>Exemple 1 : Charger une liste paginée via NWorker</caption>
- * const panel = new NRequestPanel({ limit: 10, primaryKey: 'ID' });
+ * const panel = new NPanel({ limit: 10, primaryKey: 'ID' });
  * await panel.requestDataList({ Type: 'GET_USERS' });
  *
  * @example <caption>Exemple 2 : Recherche et défilement infini</caption>
- * const panel = new NRequestPanel({ defaultRequestParams: { Type: 'GET_ITEMS' } });
+ * const panel = new NPanel({ defaultRequestParams: { Type: 'GET_ITEMS' } });
  * panel.enableScrollMore(panel);
  * await panel.search('alice');
  */
-export class NRequestPanel extends NTag {
+export class NPanel extends NTag {
 
     // =========================================================================
     // Propriétés privées
@@ -174,7 +174,7 @@ export class NRequestPanel extends NTag {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NRequestPanel`.
+     * Crée une nouvelle instance `NPanel`.
      *
      * @constructor
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
@@ -186,10 +186,10 @@ export class NRequestPanel extends NTag {
      * @param {Object|string|null} [options.syncParams=null] - Paramètres de synchronisation temps réel.
      *
      * @example <caption>Exemple 1 : Instanciation avec options</caption>
-     * const panel = new NRequestPanel({ limit: 20, primaryKey: 'id', defaultRequestParams: { Type: 'GET_POSTS' } });
+     * const panel = new NPanel({ limit: 20, primaryKey: 'id', defaultRequestParams: { Type: 'GET_POSTS' } });
      *
      * @example <caption>Exemple 2 : Instanciation par nom de balise</caption>
-     * const list = new NRequestPanel('ul');
+     * const list = new NPanel('ul');
      */
     constructor(options = {}) {
         const opts = typeof options === 'string'
@@ -208,7 +208,7 @@ export class NRequestPanel extends NTag {
 
         super({ tagName: 'div', ...tagOpts });
 
-        this.addClass('n-requestpanel');
+        this.addClass('n-panel');
         this.#lastEventId = NLog.getLogs?.().length ?? 0;
         this.setLimit(limit);
         this.setPrimaryKey(primaryKey);
@@ -294,14 +294,14 @@ export class NRequestPanel extends NTag {
      * if (!panel.isLoading()) await panel.requestDataList();
      *
      * @example <caption>Exemple 2 : État initial</caption>
-     * console.log(new NRequestPanel().isLoading()); // false
+     * console.log(new NPanel().isLoading()); // false
      */
     isLoading() {
         return this.#loading;
     }
 
     /**
-     * Définit l'état de chargement du panneau (`n-requestpanel--loading`).
+     * Définit l'état de chargement du panneau (`n-panel--loading`).
      *
      * @param {boolean} [loading=true] - `true` si un chargement est en cours.
      * @returns {this} L'instance courante pour chaînage.
@@ -314,7 +314,7 @@ export class NRequestPanel extends NTag {
      */
     setLoading(loading = true) {
         this.#loading = Boolean(loading);
-        this.toggleClass('n-requestpanel--loading', this.#loading);
+        this.toggleClass('n-panel--loading', this.#loading);
         return this;
     }
 
@@ -327,7 +327,7 @@ export class NRequestPanel extends NTag {
      * console.log(panel.getTextSearch());
      *
      * @example <caption>Exemple 2 : Valeur par défaut</caption>
-     * console.log(new NRequestPanel().getTextSearch()); // ''
+     * console.log(new NPanel().getTextSearch()); // ''
      */
     getTextSearch() {
         return this.#textSearch;
@@ -359,7 +359,7 @@ export class NRequestPanel extends NTag {
      * console.log(panel.isFirstUpdate());
      *
      * @example <caption>Exemple 2 : État initial</caption>
-     * console.log(new NRequestPanel().isFirstUpdate()); // false
+     * console.log(new NPanel().isFirstUpdate()); // false
      */
     isFirstUpdate() {
         return this.#firstUpdate;
@@ -391,7 +391,7 @@ export class NRequestPanel extends NTag {
      * if (!panel.isUpdated()) await panel.requestDataList({ action: 'update' });
      *
      * @example <caption>Exemple 2 : État initial</caption>
-     * console.log(new NRequestPanel().isUpdated()); // false
+     * console.log(new NPanel().isUpdated()); // false
      */
     isUpdated() {
         return this.#updated;
@@ -440,7 +440,7 @@ export class NRequestPanel extends NTag {
      * if (panel.isUpdatable()) await panel.requestDataList();
      *
      * @example <caption>Exemple 2 : État par défaut</caption>
-     * console.log(new NRequestPanel().isUpdatable()); // true
+     * console.log(new NPanel().isUpdatable()); // true
      */
     isUpdatable() {
         return this.#updatable;
@@ -540,7 +540,7 @@ export class NRequestPanel extends NTag {
      * console.log(panel.getDefaultRequestParams());
      *
      * @example <caption>Exemple 2 : Valeur par défaut</caption>
-     * console.log(new NRequestPanel().getDefaultRequestParams()); // { Type: '' }
+     * console.log(new NPanel().getDefaultRequestParams()); // { Type: '' }
      */
     getDefaultRequestParams() {
         return this.#defaultRequestParams ? { ...this.#defaultRequestParams } : { Type: '' };
@@ -598,7 +598,7 @@ export class NRequestPanel extends NTag {
      * console.log(panel.getDefaultItemClass());
      *
      * @example <caption>Exemple 2 : Par défaut</caption>
-     * console.log(new NRequestPanel().getDefaultItemClass() === NItem); // true
+     * console.log(new NPanel().getDefaultItemClass() === NItem); // true
      */
     getDefaultItemClass() {
         return this.#defaultItemClass;
@@ -717,7 +717,7 @@ export class NRequestPanel extends NTag {
             if (!entry) {
                 continue;
             }
-            const normalized = NRequestPanel.#normalizeItemData(entry, index, this.#primaryKey);
+            const normalized = NPanel.#normalizeItemData(entry, index, this.#primaryKey);
             this.addItem(normalized);
             index += 1;
         }
@@ -746,7 +746,7 @@ export class NRequestPanel extends NTag {
             if (!entry) {
                 continue;
             }
-            const normalized = NRequestPanel.#normalizeItemData(entry, index, this.#primaryKey);
+            const normalized = NPanel.#normalizeItemData(entry, index, this.#primaryKey);
             const existing = this.getItemByData(normalized);
             if (existing) {
                 this.updateItem(existing, normalized);
@@ -788,7 +788,7 @@ export class NRequestPanel extends NTag {
             if (!entry) {
                 continue;
             }
-            const normalized = NRequestPanel.#normalizeItemData(entry, index, this.#primaryKey);
+            const normalized = NPanel.#normalizeItemData(entry, index, this.#primaryKey);
             let item = this.getItemByData(normalized);
             if (item) {
                 this.updateItem(item, normalized, index);
@@ -969,7 +969,7 @@ export class NRequestPanel extends NTag {
      * await panel.verifyPendingSearch();
      *
      * @example <caption>Exemple 2 : Aucune recherche en attente</caption>
-     * console.log(await new NRequestPanel().verifyPendingSearch()); // false
+     * console.log(await new NPanel().verifyPendingSearch()); // false
      */
     async verifyPendingSearch() {
         if (!this.#pendingSearch) {
@@ -1040,7 +1040,7 @@ export class NRequestPanel extends NTag {
     addItem(data, index = null) {
         const item = this.createItem(data);
         item.setPrimaryKey(this.#primaryKey);
-        item.addClass('n-requestpanel__item');
+        item.addClass('n-panel__item');
         this.getContainerItem().addTag(item, index);
         this.#trackItemLoad(item, data);
         return item;
@@ -1085,7 +1085,7 @@ export class NRequestPanel extends NTag {
      * const item = panel.createItem({ ID: 1 });
      *
      * @example <caption>Exemple 2 : Surcharger createItem dans une sous-classe</caption>
-     * class CustomPanel extends NRequestPanel {
+     * class CustomPanel extends NPanel {
      *     createItem(data) { return new NItem({ classes: ['custom'], data }); }
      * }
      */
@@ -1213,7 +1213,7 @@ export class NRequestPanel extends NTag {
      * console.log(panel.getItemCount());
      *
      * @example <caption>Exemple 2 : Panneau vide</caption>
-     * console.log(new NRequestPanel().getItemCount()); // 0
+     * console.log(new NPanel().getItemCount()); // 0
      */
     getItemCount() {
         return this.getContainerItem().getChildCount();
@@ -1318,7 +1318,7 @@ export class NRequestPanel extends NTag {
      * console.log(panel.getLastEventId());
      *
      * @example <caption>Exemple 2 : Vérifier l'initialisation</caption>
-     * console.log(new NRequestPanel().getLastEventId() !== undefined); // true
+     * console.log(new NPanel().getLastEventId() !== undefined); // true
      */
     getLastEventId() {
         return this.#lastEventId;
@@ -1333,7 +1333,7 @@ export class NRequestPanel extends NTag {
      * console.log(panel.getSyncParams());
      *
      * @example <caption>Exemple 2 : Par défaut</caption>
-     * console.log(new NRequestPanel().getSyncParams()); // null
+     * console.log(new NPanel().getSyncParams()); // null
      */
     getSyncParams() {
         return this.#syncParams;
@@ -1614,10 +1614,10 @@ export class NRequestPanel extends NTag {
      * @private
      *
      * @example <caption>Exemple 1 : Normaliser une chaîne</caption>
-     * NRequestPanel.#normalizeItemData('Bonjour', 1, 'ID');
+     * NPanel.#normalizeItemData('Bonjour', 1, 'ID');
      *
      * @example <caption>Exemple 2 : Normaliser un identifiant numérique</caption>
-     * NRequestPanel.#normalizeItemData(42, 1, 'ID');
+     * NPanel.#normalizeItemData(42, 1, 'ID');
      */
     static #normalizeItemData(entry, index, primaryKey) {
         if (NStr.isString(entry)) {
@@ -1651,4 +1651,4 @@ export class NRequestPanel extends NTag {
     }
 }
 
-export default NRequestPanel;
+export default NPanel;

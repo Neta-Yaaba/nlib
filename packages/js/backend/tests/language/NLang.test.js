@@ -104,4 +104,36 @@ describe('NLang (language/NLang.js)', () => {
         NLang.destroy();
         assert.deepEqual(NLang.getLanguages(), []);
     });
+
+    it('gère availableLanguages, isLanguageAvailable et resolveAvailableLanguage', async () => {
+        NLang.destroy();
+        await NLang.init({
+            language: 'fr',
+            availableLanguages: ['fr', 'en'],
+            languages: {
+                fr: { save: 'Enregistrer' },
+                en: { save: 'Save' },
+                de: { save: 'Speichern' }
+            }
+        });
+
+        assert.equal(NLang.hasAvailableLanguages(), true);
+        assert.deepEqual(NLang.getAvailableLanguages(), ['fr', 'en']);
+        assert.equal(NLang.isLanguageAvailable('fr'), true);
+        assert.equal(NLang.isLanguageAvailable('de'), false);
+        assert.equal(NLang.hasLanguage('de'), false);
+        assert.equal(NLang.resolveAvailableLanguage('fr-FR'), 'fr');
+        assert.equal(NLang.resolveAvailableLanguage('en_US'), 'en');
+        assert.equal(NLang.resolveAvailableLanguage('de-DE'), null);
+
+        NLang.setLanguage('de');
+        assert.equal(NLang.getLanguage(), 'fr');
+
+        NLang.setAvailableLanguages(null);
+        assert.equal(NLang.hasAvailableLanguages(), false);
+        assert.deepEqual(NLang.getAvailableLanguages(), ['fr', 'en']);
+        assert.equal(NLang.resolveAvailableLanguage('en-GB', { fr: {}, en: {} }), 'en');
+
+        NLang.destroy();
+    });
 });

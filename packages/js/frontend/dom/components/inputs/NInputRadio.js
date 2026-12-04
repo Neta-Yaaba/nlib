@@ -1,16 +1,16 @@
 /**
  * @file NInputRadio.js
  * @module @nlib/js-frontend/dom/components/inputs/NInputRadio
- * @description Composant de sélection unique par boutons radio héritant de `NInput`, basé sur `NRequestPanel` et `NRadioOption`.
+ * @description Composant de sélection unique par boutons radio héritant de `NInput`, basé sur `NPanel` et `NRadioOption`.
  * @see NInput
- * @see NRequestPanel
+ * @see NPanel
  * @see NRadioOption
  */
 
 import { NJson } from '../../../../backend/index.js';
 import { NTag } from '../../elements/NTag.js';
 import { NRadioOption } from '../items/NRadioOption.js';
-import { NRequestPanel } from '../panels/NRequestPanel.js';
+import { NPanel } from '../panels/NPanel.js';
 import { NInput } from './NInput.js';
 
 /**
@@ -19,7 +19,7 @@ import { NInput } from './NInput.js';
  * @classdesc Champ de sélection unique affichant une liste de `NRadioOption` regroupés sous un même nom de groupe radio avec défilement borné.
  *
  * @see NInput
- * @see NRequestPanel
+ * @see NPanel
  * @see NRadioOption
  *
  * @example <caption>Exemple 1 : Groupe de choix radio</caption>
@@ -100,7 +100,7 @@ export class NInputRadio extends NInput {
             this.getContainerTag()?.append(this.#radiosContainer);
         }
 
-        this.#radiosPanel = new NRequestPanel({
+        this.#radiosPanel = new NPanel({
             classes: ['n-inputradio__panel'],
             limit: -1,
             itemClass: NRadioOption
@@ -209,9 +209,9 @@ export class NInputRadio extends NInput {
     }
 
     /**
-     * Retourne le panneau `NRequestPanel` gérant les options radio.
+     * Retourne le panneau `NPanel` gérant les options radio.
      *
-     * @returns {NRequestPanel|null}
+     * @returns {NPanel|null}
      *
      * @example <caption>Exemple 1 : Accéder au panneau interne</caption>
      * const panel = radioGroup.getRadioDataListTag();

@@ -1,8 +1,8 @@
 import { describe, it, assert } from '../../../index.js';
-import { NDataList, NOption, NPopup, NRequestPanel } from '../../../../index.js';
+import { NDataList, NOption, NPopup, NPanel } from '../../../../index.js';
 
 describe('NDataList (dom/components/panels/NDataList.js)', () => {
-    it('hérite de NPopup, encapsule NRequestPanel et émet itemselect', async () => {
+    it('hérite de NPopup, encapsule NPanel et émet itemselect', async () => {
         const list = new NDataList({
             autoMount: false,
             dataList: [
@@ -13,7 +13,7 @@ describe('NDataList (dom/components/panels/NDataList.js)', () => {
 
         assert.equal(list instanceof NPopup, true);
         assert.equal(list.hasClass('n-datalist'), true);
-        assert.equal(list.getPanelTag() instanceof NRequestPanel, true);
+        assert.equal(list.getPanelTag() instanceof NPanel, true);
         assert.equal(list.getDefaultItemClass(), NOption);
         assert.equal(list.getItemCount(), 2);
         assert.equal(list.getItemAt(0).getItemTitle(), 'Alice');

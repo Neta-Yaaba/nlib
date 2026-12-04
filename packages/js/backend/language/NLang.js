@@ -59,6 +59,13 @@ export class NLang {
      */
     static #dictionaries = null;
 
+    /**
+     * Ensemble des codes de langue autorisés/disponibles (`null` si non restreint).
+     * @type {Set<string>|null}
+     * @private
+     */
+    static #availableLanguages = null;
+
     // =========================================================================
     // Initialisation
     // =========================================================================
@@ -71,6 +78,7 @@ export class NLang {
      * @method init
      * @param {Object} [options={}] - Options d'initialisation.
      * @param {string} [options.language='fr'] - Code de langue initial (BCP 47).
+     * @param {string[]|Set<string>|null} [options.availableLanguages] - Liste des codes de langue disponibles.
      * @param {Object} [options.defaults] - Dictionnaire par défaut utilisé en secours.
      * @param {Object<string, Object>} [options.languages] - Dictionnaires initiaux `{ [code]: dict }`.
      * @returns {Promise<typeof NLang>} La classe `NLang` initialisée.
@@ -85,11 +93,17 @@ export class NLang {
      * @example <caption>Exemple 2 : Initialisation multilingue</caption>
      * await NLang.init({
      *     language: 'en',
+     *     availableLanguages: ['fr', 'en'],
      *     languages: { fr: { save: 'Enregistrer' }, en: { save: 'Save' } }
      * });
      */
     static async init(options = {}) {
         const opts = NJson.isPlainObject(options) ? options : {};
+
+        const availableOpt = opts.availableLanguages !== undefined ? opts.availableLanguages : opts.availables;
+        if (availableOpt !== undefined) {
+            NLang.setAvailableLanguages(availableOpt);
+        }
 
         if (NJson.isPlainObject(opts.defaults)) {
             NLang.setDefaults(opts.defaults);
@@ -103,11 +117,14 @@ export class NLang {
 
         if (opts.language !== undefined) {
             const norm = NLang.#normalizeLanguageCode(opts.language);
-            if (norm) {
+            if (norm && (NLang.#availableLanguages === null || NLang.#availableLanguages.has(norm))) {
                 NLang.#currentLanguage = norm;
             } else {
-                NLog.warn(`NLang.init: Code de langue invalide "${opts.language}", repli sur "fr".`);
-                NLang.#currentLanguage = 'fr';
+                const fallback = NLang.#availableLanguages?.size
+                    ? (NLang.#availableLanguages.has('fr') ? 'fr' : Array.from(NLang.#availableLanguages)[0])
+                    : 'fr';
+                NLog.warn(`NLang.init: Code de langue invalide ou indisponible "${opts.language}", repli sur "${fallback}".`);
+                NLang.#currentLanguage = fallback;
             }
         }
 
@@ -156,12 +173,157 @@ export class NLang {
             NLog.error(`NLang.setLanguage: Code de langue invalide "${code}".`);
             return NLang;
         }
+        if (NLang.#availableLanguages !== null && !NLang.#availableLanguages.has(norm)) {
+            NLog.warn(`NLang.setLanguage: La langue "${norm}" n'est pas disponible.`);
+            return NLang;
+        }
         if (!NLang.#dictionaries?.has(norm)) {
             NLog.warn(`NLang.setLanguage: La langue "${norm}" n'est pas enregistrée.`);
             return NLang;
         }
         NLang.#currentLanguage = norm;
         return NLang;
+    }
+
+    /**
+     * Définit la liste des codes de langue valides ou disponibles (`null` pour ne pas restreindre).
+     *
+     * @static
+     * @method setAvailableLanguages
+     * @param {string[]|Set<string>|null} codes - Codes de langue BCP 47 disponibles ou `null`.
+     * @returns {typeof NLang} La classe `NLang` pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Définir les langues disponibles</caption>
+     * NLang.setAvailableLanguages(['fr', 'en', 'es']);
+     *
+     * @example <caption>Exemple 2 : Réinitialiser la restriction</caption>
+     * NLang.setAvailableLanguages(null);
+     */
+    static setAvailableLanguages(codes) {
+        if (codes === null || codes === undefined) {
+            NLang.#availableLanguages = null;
+            return NLang;
+        }
+        if (!Array.isArray(codes) && !(codes instanceof Set)) {
+            return NLang;
+        }
+        const normalized = new Set();
+        for (const code of codes) {
+            const norm = NLang.#normalizeLanguageCode(code);
+            if (norm) {
+                normalized.add(norm);
+            }
+        }
+        NLang.#availableLanguages = normalized;
+        return NLang;
+    }
+
+    /**
+     * Retourne la liste des codes de langue disponibles (ou enregistrés si aucune liste n'est définie).
+     *
+     * @static
+     * @method getAvailableLanguages
+     * @returns {string[]} Liste des codes de langue disponibles.
+     *
+     * @example <caption>Exemple 1 : Lire les langues disponibles configurées</caption>
+     * NLang.setAvailableLanguages(['fr', 'en']);
+     * console.log(NLang.getAvailableLanguages()); // ['fr', 'en']
+     *
+     * @example <caption>Exemple 2 : Sans liste explicite, retourne les langues enregistrées</caption>
+     * NLang.setAvailableLanguages(null);
+     * console.log(NLang.getAvailableLanguages());
+     */
+    static getAvailableLanguages() {
+        if (NLang.#availableLanguages !== null) {
+            return Array.from(NLang.#availableLanguages);
+        }
+        return NLang.getLanguages();
+    }
+
+    /**
+     * Indique si une liste explicite de langues disponibles est configurée.
+     *
+     * @static
+     * @method hasAvailableLanguages
+     * @returns {boolean} `true` si une liste explicite est définie.
+     *
+     * @example <caption>Exemple 1 : Après setAvailableLanguages</caption>
+     * NLang.setAvailableLanguages(['fr', 'en']);
+     * console.log(NLang.hasAvailableLanguages()); // true
+     *
+     * @example <caption>Exemple 2 : Après réinitialisation</caption>
+     * NLang.setAvailableLanguages(null);
+     * console.log(NLang.hasAvailableLanguages()); // false
+     */
+    static hasAvailableLanguages() {
+        return NLang.#availableLanguages !== null;
+    }
+
+    /**
+     * Vérifie si un code de langue est valide et disponible.
+     *
+     * @static
+     * @method isLanguageAvailable
+     * @param {string} code - Code de langue BCP 47.
+     * @returns {boolean} `true` si la langue est disponible.
+     *
+     * @example <caption>Exemple 1 : Vérifier avec une liste configurée</caption>
+     * NLang.setAvailableLanguages(['fr', 'en']);
+     * console.log(NLang.isLanguageAvailable('en')); // true
+     *
+     * @example <caption>Exemple 2 : Vérifier un code absent</caption>
+     * console.log(NLang.isLanguageAvailable('de')); // false
+     */
+    static isLanguageAvailable(code) {
+        const norm = NLang.#normalizeLanguageCode(code);
+        if (!norm) return false;
+        if (NLang.#availableLanguages !== null) {
+            return NLang.#availableLanguages.has(norm);
+        }
+        return NLang.hasLanguage(norm);
+    }
+
+    /**
+     * Résout un code de langue (exact ou langue de base) vers un code disponible.
+     *
+     * @static
+     * @method resolveAvailableLanguage
+     * @param {string} code - Code de langue BCP 47 (ex: `'fr-FR'`, `'en-US'`).
+     * @param {Object<string, Object>|null} [candidates=null] - Dictionnaires candidats utilisés si aucune liste explicite n'est définie.
+     * @returns {string|null} Code disponible normalisé ou `null`.
+     *
+     * @example <caption>Exemple 1 : Résoudre une variante régionale</caption>
+     * NLang.setAvailableLanguages(['fr', 'en']);
+     * console.log(NLang.resolveAvailableLanguage('fr-FR')); // 'fr'
+     *
+     * @example <caption>Exemple 2 : Résoudre depuis un objet de dictionnaires</caption>
+     * console.log(NLang.resolveAvailableLanguage('en-US', { fr: {}, en: {} })); // 'en'
+     */
+    static resolveAvailableLanguage(code, candidates = null) {
+        const norm = NLang.#normalizeLanguageCode(code);
+        if (!norm) return null;
+
+        const base = norm.includes('-') ? norm.split('-')[0] : null;
+        if (NLang.#availableLanguages !== null) {
+            if (NLang.#availableLanguages.has(norm)) return norm;
+            if (base && NLang.#availableLanguages.has(base)) return base;
+            return null;
+        }
+
+        if (NJson.isPlainObject(candidates)) {
+            const candidateSet = new Set();
+            for (const key of Object.keys(candidates)) {
+                const keyNorm = NLang.#normalizeLanguageCode(key);
+                if (keyNorm) candidateSet.add(keyNorm);
+            }
+            if (candidateSet.has(norm)) return norm;
+            if (base && candidateSet.has(base)) return base;
+            return null;
+        }
+
+        if (NLang.hasLanguage(norm)) return norm;
+        if (base && NLang.hasLanguage(base)) return base;
+        return null;
     }
 
     /**
@@ -260,6 +422,10 @@ export class NLang {
         const norm = NLang.#normalizeLanguageCode(code);
         if (!norm) {
             NLog.error(`NLang.addLanguage: Code de langue invalide "${code}".`);
+            return NLang;
+        }
+        if (NLang.#availableLanguages !== null && !NLang.#availableLanguages.has(norm)) {
+            NLog.warn(`NLang.addLanguage: La langue "${norm}" n'est pas dans la liste des langues disponibles.`);
             return NLang;
         }
         if (!NJson.isPlainObject(dictionary)) {
@@ -390,6 +556,7 @@ export class NLang {
     static destroy() {
         NLang.#dictionaries?.clear();
         NLang.#dictionaries = null;
+        NLang.#availableLanguages = null;
         NLang.#currentLanguage = 'fr';
     }
 

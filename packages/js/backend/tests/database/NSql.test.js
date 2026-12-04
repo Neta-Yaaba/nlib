@@ -54,4 +54,18 @@ describe('NSql (database/NSql.js)', () => {
 
         NSql.destroy();
     });
+
+    it('accepte dbStructureUrl et dbBaseDataUrl dans init() via NNetwork', async () => {
+        NConfig.configure({
+            sql: {
+                wasmPath: 123,
+                dbStructureUrl: '/db/structure.json',
+                dbBaseDataUrl: '/db/seed.sql'
+            }
+        });
+        assert.equal(await NSql.init({ dbStructureUrl: '/db/structure.json', dbBaseDataUrl: '/db/seed.sql' }), false);
+
+        NSql.destroy();
+        NConfig.clear();
+    });
 });

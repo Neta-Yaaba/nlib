@@ -1,9 +1,9 @@
 /**
  * @file NExplorerFrame.js
  * @module @nlib/js-frontend/dom/components/frames/NExplorerFrame
- * @description Frame principale d'exploration de collections de données héritant de `NFrame` et encapsulant `NRequestPanel` + `NExplorerItem`.
+ * @description Frame principale d'exploration de collections de données héritant de `NFrame` et encapsulant `NPanel` + `NExplorerItem`.
  * @see NFrame
- * @see NRequestPanel
+ * @see NPanel
  * @see NExplorerItem
  * @see NExplorerItemFrame
  */
@@ -13,17 +13,17 @@ import { NTag } from '../../elements/NTag.js';
 import { NButton } from '../../elements/NButton.js';
 import { NEditText } from '../../elements/NEditText.js';
 import { NPopup } from '../panels/NPopup.js';
-import { NRequestPanel } from '../panels/NRequestPanel.js';
+import { NPanel } from '../panels/NPanel.js';
 import { NExplorerItem } from '../items/NExplorerItem.js';
 import { NFrame } from './NFrame.js';
 
 /**
  * @class NExplorerFrame
  * @extends NFrame
- * @classdesc Vue d'exploration générique créant un `NRequestPanel` (avec `NExplorerItem` comme item par défaut), gérant les modes d'affichage (`list`, `details`, `icons`, `grid`), la sélection simple/multiple, le tri, la recherche, le filtrage, la navigation entre jeux de données et les alertes.
+ * @classdesc Vue d'exploration générique créant un `NPanel` (avec `NExplorerItem` comme item par défaut), gérant les modes d'affichage (`list`, `details`, `icons`, `grid`), la sélection simple/multiple, le tri, la recherche, le filtrage, la navigation entre jeux de données et les alertes.
  *
  * @see NFrame
- * @see NRequestPanel
+ * @see NPanel
  * @see NExplorerItem
  * @see NExplorerItemFrame
  *
@@ -114,8 +114,8 @@ export class NExplorerFrame extends NFrame {
      * @param {'list'|'details'|'icons'|'grid'} [options.viewMode='list'] - Mode d'affichage initial.
      * @param {'none'|'single'|'multiple'} [options.selectionMode='multiple'] - Mode de sélection initial.
      * @param {Array<Object>} [options.items] - Jeu de données initial.
-     * @param {Object} [options.panelOptions] - Options transmises à `NRequestPanel`.
-     * @param {typeof NItem} [options.itemClass=NExplorerItem] - Classe d'item utilisée par `NRequestPanel`.
+     * @param {Object} [options.panelOptions] - Options transmises à `NPanel`.
+     * @param {typeof NItem} [options.itemClass=NExplorerItem] - Classe d'item utilisée par `NPanel`.
      * @param {boolean} [options.showSearch=true] - Affiche le champ de recherche rapide.
      * @param {boolean} [options.showViewSwitcher=true] - Affiche les boutons de changement de vue.
      * @param {Function|null} [options.itemRenderer=null] - Fonction de personnalisation du rendu des items.
@@ -223,7 +223,7 @@ export class NExplorerFrame extends NFrame {
             this.#itemRenderer = itemRenderer;
         }
 
-        const panel = new NRequestPanel({
+        const panel = new NPanel({
             classes: ['n-explorerframe__panel'],
             itemClass,
             ...panelOptions
@@ -241,15 +241,15 @@ export class NExplorerFrame extends NFrame {
     }
 
     // =========================================================================
-    // Méthodes publiques � Panneau NRequestPanel & Vues
+    // Méthodes publiques � Panneau NPanel & Vues
     // =========================================================================
 
     /**
-     * Retourne l'instance `NRequestPanel` active.
+     * Retourne l'instance `NPanel` active.
      *
-     * @returns {NRequestPanel|null}
+     * @returns {NPanel|null}
      *
-     * @example <caption>Exemple 1 : Accéder au NRequestPanel</caption>
+     * @example <caption>Exemple 1 : Accéder au NPanel</caption>
      * const panel = explorer.getPanel();
      *
      * @example <caption>Exemple 2 : Compter les éléments affichés</caption>
@@ -260,21 +260,21 @@ export class NExplorerFrame extends NFrame {
     }
 
     /**
-     * Remplace le `NRequestPanel` actif sans perdre les données, les filtres ni la sélection courante.
+     * Remplace le `NPanel` actif sans perdre les données, les filtres ni la sélection courante.
      *
-     * @param {NRequestPanel} panel - Nouveau panneau `NRequestPanel` à monter.
+     * @param {NPanel} panel - Nouveau panneau `NPanel` à monter.
      * @returns {this} L'instance courante pour chaînage.
      *
-     * @example <caption>Exemple 1 : Remplacer le panneau par un nouveau NRequestPanel</caption>
-     * explorer.setPanel(new NRequestPanel({ limit: 25 }));
+     * @example <caption>Exemple 1 : Remplacer le panneau par un nouveau NPanel</caption>
+     * explorer.setPanel(new NPanel({ limit: 25 }));
      *
      * @example 2 : Vérifier le panneau actif
-     * const customPanel = new NRequestPanel();
+     * const customPanel = new NPanel();
      * explorer.setPanel(customPanel);
      * console.log(explorer.getPanel() === customPanel); // true
      */
     setPanel(panel) {
-        if (!(panel instanceof NRequestPanel)) return this;
+        if (!(panel instanceof NPanel)) return this;
 
         this.#detachPanelListeners();
         this.#cleanupItemListeners();
@@ -299,7 +299,7 @@ export class NExplorerFrame extends NFrame {
     }
 
     /**
-     * Modifie la classe d'item utilisée par le `NRequestPanel` interne (ex. `NExplorerItem` ou sous-classe).
+     * Modifie la classe d'item utilisée par le `NPanel` interne (ex. `NExplorerItem` ou sous-classe).
      *
      * @param {Function} itemClass - Constructeur d'item héritant de `NItem`.
      * @returns {this} L'instance courante pour chaînage.
@@ -316,7 +316,7 @@ export class NExplorerFrame extends NFrame {
     }
 
     /**
-     * Définit un moteur de rendu personnalisé appliqué aux items créés par `NRequestPanel`.
+     * Définit un moteur de rendu personnalisé appliqué aux items créés par `NPanel`.
      *
      * @param {Function|null} [renderer=null] - Callback `(data, item, frame) => void`.
      * @returns {this} L'instance courante pour chaînage.
@@ -418,7 +418,7 @@ export class NExplorerFrame extends NFrame {
     // =========================================================================
 
     /**
-     * Charge un tableau de données dans l'explorateur et rafraîchit le `NRequestPanel`.
+     * Charge un tableau de données dans l'explorateur et rafraîchit le `NPanel`.
      *
      * @param {Array<Object>} [items=[]] - Données à explorer.
      * @returns {this} L'instance courante pour chaînage.
@@ -450,9 +450,9 @@ export class NExplorerFrame extends NFrame {
     }
 
     /**
-     * Délègue un chargement distant/paginé au `NRequestPanel` interne.
+     * Délègue un chargement distant/paginé au `NPanel` interne.
      *
-     * @param {Object} [params={}] - Paramètres de requête transmis à `NRequestPanel.requestDataList()`.
+     * @param {Object} [params={}] - Paramètres de requête transmis à `NPanel.requestDataList()`.
      * @returns {Promise<any>}
      *
      * @example <caption>Exemple 1 : Charger depuis un worker</caption>
@@ -466,7 +466,7 @@ export class NExplorerFrame extends NFrame {
     }
 
     /**
-     * Recalcule les données filtrées/triées et met à jour le `NRequestPanel` en conservant la sélection.
+     * Recalcule les données filtrées/triées et met à jour le `NPanel` en conservant la sélection.
      *
      * @returns {this} L'instance courante pour chaînage.
      *
@@ -1093,7 +1093,7 @@ export class NExplorerFrame extends NFrame {
     }
 
     /**
-     * Nettoie les écouteurs, popups et le `NRequestPanel` interne puis détruit la frame.
+     * Nettoie les écouteurs, popups et le `NPanel` interne puis détruit la frame.
      *
      * @returns {void}
      *

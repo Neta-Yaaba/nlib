@@ -5,7 +5,7 @@
  * @see NItem
  * @see NCheckBox
  * @see NImage
- * @see NRequestPanel
+ * @see NPanel
  * @see NExplorerFrame
  */
 
@@ -18,7 +18,7 @@ import { NItem } from './NItem.js';
 /**
  * @class NExplorerItem
  * @extends NItem
- * @classdesc Représente un élément affichable dans le `NRequestPanel` de `NExplorerFrame` (case de sélection, vignette `NImage`, titre, résumé et identifiant), avec initialisation optionnelle via `init()`.
+ * @classdesc Représente un élément affichable dans le `NPanel` de `NExplorerFrame` (case de sélection, vignette `NImage`, titre, résumé et identifiant), avec initialisation optionnelle via `init()`.
  *
  * @see NItem
  * @see NExplorerFrame

@@ -10,6 +10,8 @@ import { NIDB } from './NIDB.js';
 import { NLog } from '../log/NLog.js';
 import { NSys } from '../system/NSys.js';
 import { NJson } from '../utils/NJson.js';
+import { NStr } from '../utils/NStr.js';
+import { NNetwork } from '../requests/NNetwork.js';
 import NEnv from '../environment/NEnv.js';
 
 /**
@@ -230,13 +232,16 @@ export class NSql {
     // =========================================================================
 
     /**
-     * Initialise la base de données SQL à partir de la configuration `sql` dans `NConfig`.
+     * Initialise la base de données SQL à partir de la configuration `sql` dans `NConfig` et des options fournies.
      * Tente de restaurer les données persistées dans `NIDB` via `loadFromIndexedDB()`
-     * avant d'utiliser `dbBase64Data`, `dbBaseData` ou de créer les tables de `dbStructure`.
+     * avant d'utiliser `dbBase64Data`, `dbBaseData`/`dbBaseDataUrl` ou de créer les tables de `dbStructure`/`dbStructureUrl`.
      *
      * @static
      * @async
      * @method init
+     * @param {Object} [options={}] - Options complémentaires fusionnées avec `NConfig.getObject('sql', {})`.
+     * @param {string} [options.dbStructureUrl] - URL d'un fichier JSON décrivant `dbStructure` chargé via `NNetwork`.
+     * @param {string} [options.dbBaseDataUrl] - URL d'un script SQL initial (`dbBaseData`) chargé via `NNetwork`.
      * @returns {Promise<boolean>} `true` si l'initialisation a réussi, `false` sinon.
      *
      * @example <caption>Exemple 1 : Initialisation depuis NConfig</caption>
@@ -244,19 +249,13 @@ export class NSql {
      * const ok = await NSql.init();
      * console.log('Base prête :', ok);
      *
-     * @example <caption>Exemple 2 : Initialisation avec structure et données Base64 dans NConfig</caption>
-     * NConfig.configure({
-     *     sql: {
-     *         wasmPath: '/assets/sql-wasm.wasm',
-     *         dbBase64Data: 'SGVsbG8...',
-     *         dbStructure: {
-     *             products: 'CREATE TABLE IF NOT EXISTS products (id INTEGER PRIMARY KEY, name TEXT);'
-     *         }
-     *     }
+     * @example <caption>Exemple 2 : Initialisation avec structure distante</caption>
+     * await NSql.init({
+     *     wasmPath: '/assets/sql-wasm.wasm',
+     *     dbStructureUrl: '/db/structure.json'
      * });
-     * await NSql.init();
      */
-    static async init() {
+    static async init(options = {}) {
         if (NSql.#initPromise) {
             return NSql.#initPromise;
         }
@@ -264,7 +263,8 @@ export class NSql {
             return true;
         }
 
-        const opts = NConfig.getObject('sql', {});
+        const configOpts = NConfig.getObject('sql', {});
+        const opts = NJson.isPlainObject(options) ? { ...configOpts, ...options } : configOpts;
         NSql.#name = NJson.getString(opts, 'name', 'sqldb');
 
         NSql.#initPromise = (async () => {
@@ -327,6 +327,14 @@ export class NSql {
                     if (typeof opts.dbBaseData === 'string' && opts.dbBaseData.trim()) {
                         NSql.#db.run(opts.dbBaseData);
                         hasExistingData = true;
+                    } else if ((!initialBinaryData || initialBinaryData.length === 0) && NStr.isString(opts.dbBaseDataUrl) && !NStr.isEmpty(NStr.trim(opts.dbBaseDataUrl))) {
+                        const remoteBaseData = await NSql.#loadRemoteOption(opts.dbBaseDataUrl, 'text', 'ERR_SQL_BASEDATA_URL');
+                        if (NStr.isString(remoteBaseData) && !NStr.isEmpty(NStr.trim(remoteBaseData))) {
+                            NSql.#db.run(remoteBaseData);
+                            hasExistingData = true;
+                        } else {
+                            hasExistingData = false;
+                        }
                     } else {
                         hasExistingData = Boolean(initialBinaryData && initialBinaryData.length > 0);
                     }
@@ -357,6 +365,11 @@ export class NSql {
                 try {
                     if (NJson.isPlainObject(opts.dbStructure)) {
                         await NSql.createTables(opts.dbStructure);
+                    } else if (NStr.isString(opts.dbStructureUrl) && !NStr.isEmpty(NStr.trim(opts.dbStructureUrl))) {
+                        const remoteStructure = await NSql.#loadRemoteOption(opts.dbStructureUrl, 'json', 'ERR_SQL_STRUCTURE_URL');
+                        if (NJson.isPlainObject(remoteStructure)) {
+                            await NSql.createTables(remoteStructure);
+                        }
                     }
                 } catch (err) {
                     NLog.error('NSql.init : Échec du chargement ou de la création de la structure.', {
@@ -376,6 +389,46 @@ export class NSql {
             return await NSql.#initPromise;
         } finally {
             NSql.#initPromise = null;
+        }
+    }
+
+    /**
+     * Charge une ressource distante (`dbStructureUrl` ou `dbBaseDataUrl`) via `NNetwork`.
+     *
+     * @private
+     * @static
+     * @async
+     * @method #loadRemoteOption
+     * @param {string} url - URL de la ressource à charger.
+     * @param {'json'|'text'} responseType - Type de réponse attendu.
+     * @param {string} logCode - Code d'erreur utilisé pour la journalisation `NLog`.
+     * @returns {Promise<any>} Données chargées ou `null` en cas d'échec.
+     */
+    static async #loadRemoteOption(url, responseType, logCode) {
+        const targetUrl = NStr.trim(url);
+        if (NStr.isEmpty(targetUrl)) {
+            return null;
+        }
+        try {
+            const res = await NNetwork.get(targetUrl, { responseType });
+            if (!res || !res.ok) {
+                NLog.error(`NSql.init : Échec HTTP ${res?.status ?? 0} lors du chargement de "${targetUrl}".`, {
+                    code: logCode,
+                    url: targetUrl,
+                    status: res?.status ?? 0,
+                    database: NSql.#name
+                });
+                return null;
+            }
+            return res.data ?? null;
+        } catch (err) {
+            NLog.error(`NSql.init : Erreur lors du chargement de "${targetUrl}".`, {
+                code: logCode,
+                url: targetUrl,
+                error: err,
+                database: NSql.#name
+            });
+            return null;
         }
     }
 

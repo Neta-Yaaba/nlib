@@ -58,7 +58,7 @@ frontend/
 │       └── panels/
 │           ├── NToast.js
 │           ├── NPopup.js
-│           ├── NRequestPanel.js
+│           ├── NPanel.js
 │           ├── NDetail.js
 │           ├── NProgress.js
 │           ├── NColorPanel.js
@@ -138,9 +138,9 @@ Toutes les classes CSS générées par les composants NLib suivent une conventio
 - **`NPopup`** :
   - Racine : `n-popup`
   - État : `n-popup--visible`
-- **`NRequestPanel`** :
-  - Racine : `n-requestpanel` (`n-requestpanel--loading`)
-  - Enfants internes : `n-requestpanel__item`
+- **`NPanel`** :
+  - Racine : `n-panel` (`n-panel--loading`)
+  - Enfants internes : `n-panel__item`
 - **`NDetail`** :
   - Racine : `n-detail` (`n-detail--line`, `n-detail--line-double`, `n-detail--line-equal`, `n-detail--auto`)
   - Enfants internes : `n-detail__title`, `n-detail__value`

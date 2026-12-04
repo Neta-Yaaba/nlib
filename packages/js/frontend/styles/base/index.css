@@ -60,7 +60,7 @@
 @import './components/items/NExplorerItemDetail.css' layer(nlib.base);
 @import './components/panels/NToast.css' layer(nlib.base);
 @import './components/panels/NPopup.css' layer(nlib.base);
-@import './components/panels/NRequestPanel.css' layer(nlib.base);
+@import './components/panels/NPanel.css' layer(nlib.base);
 @import './components/panels/NDetail.css' layer(nlib.base);
 @import './components/panels/NProgress.css' layer(nlib.base);
 @import './components/panels/NColorPanel.css' layer(nlib.base);

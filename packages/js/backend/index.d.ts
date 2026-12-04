@@ -884,6 +884,16 @@ export interface NSqlPrimaryKeyInfo {
     isAutoIncrement: boolean;
 }
 
+export interface NSqlOptions {
+    name?: string;
+    wasmPath?: string | ((...args: any[]) => any);
+    dbBase64Data?: string;
+    dbBaseData?: string;
+    dbBaseDataUrl?: string;
+    dbStructure?: Record<string, string>;
+    dbStructureUrl?: string;
+}
+
 /**
  * Moteur statique de base de données relationnelle SQLite natif / WebAssembly (`database/NSql.js`).
  */
@@ -895,7 +905,7 @@ export class NSql {
     static readonly rawDatabase: any | null;
     static readonly event: NEvent;
 
-    static init(): Promise<boolean>;
+    static init(options?: NSqlOptions): Promise<boolean>;
     static close(): boolean;
     static saveToIndexedDB(): Promise<{ ok: boolean; error?: string }>;
     static loadFromIndexedDB(): Promise<Uint8Array | null>;
@@ -1654,6 +1664,8 @@ export class NSW {
 
 export interface NLangOptions {
     language?: string;
+    availableLanguages?: string[] | Set<string> | null;
+    availables?: string[] | Set<string> | null;
     defaults?: Record<string, any>;
     languages?: Record<string, Record<string, any>>;
 }
@@ -1668,6 +1680,11 @@ export class NLang {
 
     static getLanguage(): string;
     static setLanguage(code: string): typeof NLang;
+    static setAvailableLanguages(codes: string[] | Set<string> | null): typeof NLang;
+    static getAvailableLanguages(): string[];
+    static hasAvailableLanguages(): boolean;
+    static isLanguageAvailable(code: string): boolean;
+    static resolveAvailableLanguage(code: string, candidates?: Record<string, any> | null): string | null;
     static getLanguages(): string[];
     static hasLanguage(code: string): boolean;
     static addLanguage(code: string, dictionary?: Record<string, any>): typeof NLang;

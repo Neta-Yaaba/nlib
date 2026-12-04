@@ -438,17 +438,16 @@ export class NTableRequest extends NObject {
         // 1. Recherche locale SQL
         if (sql) {
             result = await this.db.sql.selectOne(sql, params);
-            if (isLocalOnly || (result && result.n_local !== 1)) {
+            if (isLocalOnly || result) {
                 return result;
             }
         }
 
-        // 2. Si non trouvé ou à rafraîchir et que le mode en ligne est disponible
+        // 2. Si non trouvé et que le mode en ligne est disponible
         if ((!result || !result[this.#primaryKey]) && this.#isOnline()) {
             try {
                 const networkRes = await this.#fetchRemote(req, requestCode);
                 if (networkRes && networkRes[this.#primaryKey]) {
-                    networkRes.n_local = 1;
                     const existing = await this.db.sql.selectOne(
                         `SELECT * FROM \`${this.#table}\` WHERE \`${this.#primaryKey}\` = :id LIMIT 1`,
                         { id: networkRes[this.#primaryKey] }
@@ -634,7 +633,6 @@ export class NTableRequest extends NObject {
         const record = { ...data };
 
         // 1. Insertion locale
-        record.n_local = 2; // Marqueur local en attente de synchro distante
         const insertedId = await this.db.sql.insert(this.#table, record);
 
         let finalRecord = null;
@@ -685,7 +683,7 @@ export class NTableRequest extends NObject {
 
     /**
      * Met à jour des enregistrements dans la table selon une condition.
-     * Marque les lignes locales modifiées avec `n_local = 3` pour le suivi de synchronisation.
+     * Enregistre le changement auprès du `NDataSynchronizer` si activé.
      *
      * @async
      * @method update
@@ -717,8 +715,7 @@ export class NTableRequest extends NObject {
             return 0;
         }
 
-        const updatePayload = { ...data, n_local: 3 };
-        const affectedRows = await this.db.sql.update(this.#table, updatePayload, where, params);
+        const affectedRows = await this.db.sql.update(this.#table, data, where, params);
 
         if (this.#syncEnabled && affectedRows > 0 && this.synchronizer) {
             const updatedRows = await this.db.sql.select(
@@ -944,24 +941,7 @@ export class NTableRequest extends NObject {
 
         this.#isSyncing = true;
         try {
-            // 1. Envoyer les suppressions locales en attente
             await this.#syncPendingDeletions();
-
-            // 2. Envoyer les créations locales (n_local = 2) et mises à jour locales (n_local = 3)
-            const pendingInserts = await this.db.sql.select(
-                `SELECT * FROM \`${this.#table}\` WHERE n_local = 2`
-            );
-            for (const item of pendingInserts) {
-                await this.#uploadLocalRecord(item, 'insert');
-            }
-
-            const pendingUpdates = await this.db.sql.select(
-                `SELECT * FROM \`${this.#table}\` WHERE n_local = 3`
-            );
-            for (const item of pendingUpdates) {
-                await this.#uploadLocalRecord(item, 'update');
-            }
-
             return true;
         } catch (err) {
             NLog.warn(`NTableRequest.syncDatas : échec de synchronisation sur "${this.#table}".`, {
@@ -1103,24 +1083,12 @@ export class NTableRequest extends NObject {
      */
     async #uploadLocalRecord(record, action) {
         const payload = { ...record };
-        delete payload.n_local;
-        delete payload.nevent_id;
 
-        const res = await this.#fetchRemote({
+        await this.#fetchRemote({
             type: action === 'insert' ? 'SYNC_INSERT' : 'SYNC_UPDATE',
             table: this.#table,
             data: payload
         });
-
-        if (res && res[this.#primaryKey]) {
-            // Mise à jour du marqueur local en "synchronisé" (n_local = 1)
-            await this.db.sql.update(
-                this.#table,
-                { n_local: 1 },
-                `\`${this.#primaryKey}\` = :id`,
-                { id: res[this.#primaryKey] }
-            );
-        }
     }
 
     /**
@@ -1245,7 +1213,7 @@ export class NTableRequest extends NObject {
 
             if (NJson.isPlainObject(ev.record)) {
                 const pkVal = ev.record[this.#primaryKey] ?? ev.recordId;
-                const payload = { ...ev.record, n_local: 1 };
+                const payload = { ...ev.record };
                 const existing = await this.db.sql.selectOne(
                     `SELECT * FROM \`${this.#table}\` WHERE \`${this.#primaryKey}\` = :id LIMIT 1`,
                     { id: pkVal }
@@ -1269,7 +1237,7 @@ export class NTableRequest extends NObject {
     }
 
     /**
-     * Met à jour le marqueur `n_local = 1` pour les enregistrements confirmés par le serveur.
+     * Traite la confirmation de synchronisation émise par `NDataSynchronizer`.
      *
      * @private
      * @async
@@ -1277,7 +1245,7 @@ export class NTableRequest extends NObject {
      * @param {Object} ev - Événement `'confirmed'` émis par `NDataSynchronizer`.
      * @returns {Promise<void>}
      *
-     * @example <caption>Exemple 1 : Marquer des enregistrements confirmés</caption>
+     * @example <caption>Exemple 1 : Traiter une confirmation de collection</caption>
      * await this.#handleSyncConfirmed({ collection: 'users', confirmed: [{ action: 'create', recordId: 1 }] });
      *
      * @example <caption>Exemple 2 : Ignorer une autre collection</caption>
@@ -1286,17 +1254,6 @@ export class NTableRequest extends NObject {
     async #handleSyncConfirmed(ev) {
         if (!this.#syncEnabled || !ev || ev.collection !== this.#getSyncCollectionId()) {
             return;
-        }
-        const confirmed = Array.isArray(ev.confirmed) ? ev.confirmed : [];
-        for (const item of confirmed) {
-            if (item && item.action !== 'delete' && item.recordId !== undefined && item.recordId !== null) {
-                await this.db.sql.update(
-                    this.#table,
-                    { n_local: 1 },
-                    `\`${this.#primaryKey}\` = :id`,
-                    { id: item.recordId }
-                );
-            }
         }
     }
 

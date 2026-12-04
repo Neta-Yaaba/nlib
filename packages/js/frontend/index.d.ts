@@ -1329,7 +1329,7 @@ export declare class NInputChecks extends NInput {
 
     getChecksContainerTag(): NTag | null;
     setScrollContainer(maxHeight?: number | null): this;
-    getCheckDataListTag(): NRequestPanel | null;
+    getCheckDataListTag(): NPanel | null;
     setChecksDataList(data: any[]): this;
     enableCheckAllButton(enabled?: boolean): this;
     getCheckAllButtonTag(): NCheckButton | null;
@@ -1457,7 +1457,7 @@ export declare class NInputRadio extends NInput {
     constructor(options?: string | NInputRadioOptions);
     setScrollContainer(container?: NTag | HTMLElement | null): this;
     getRadiosContainerTag(): NTag | null;
-    getRadioDataListTag(): NRequestPanel | null;
+    getRadioDataListTag(): NPanel | null;
     setRadiosDataList(items?: Array<any>): this;
     onItemRadio(itemData?: any): NRadioOption;
     setValue(value: any): this;
@@ -1840,8 +1840,8 @@ export declare class NExplorerFrame extends NFrame {
         readonly MULTIPLE: 'multiple';
     };
     constructor(options?: string | NExplorerFrameOptions);
-    getPanel(): NRequestPanel | null;
-    setPanel(panel: NRequestPanel): this;
+    getPanel(): NPanel | null;
+    setPanel(panel: NPanel): this;
     setItemClass(itemClass: typeof NItem): this;
     setItemRenderer(renderer?: ((data: any, item: NItem) => void) | null): this;
     setViewMode(mode?: 'list' | 'details' | 'icons' | 'grid'): this;
@@ -1955,7 +1955,7 @@ export declare class NPopup extends NTag {
     destroy(): void;
 }
 
-export interface NRequestPanelOptions extends NTagOptions {
+export interface NPanelOptions extends NTagOptions {
     limit?: number;
     primaryKey?: string;
     defaultRequestParams?: Record<string, any> | null;
@@ -1964,8 +1964,8 @@ export interface NRequestPanelOptions extends NTagOptions {
     syncParams?: Record<string, any> | string | null;
 }
 
-export declare class NRequestPanel extends NTag {
-    constructor(options?: NRequestPanelOptions | string);
+export declare class NPanel extends NTag {
+    constructor(options?: NPanelOptions | string);
 
     getContainerItem(): NTag;
     getLimit(): number;
@@ -2270,7 +2270,7 @@ export interface NDataListOptions extends NPopupOptions {
 export declare class NDataList extends NPopup {
     constructor(options?: NDataListOptions | string);
 
-    getPanelTag(): NRequestPanel | null;
+    getPanelTag(): NPanel | null;
     show(withSearch?: boolean): this;
     setDataList(dataList: Array<any>): this;
     getDataList(): Array<any>;
@@ -2362,8 +2362,8 @@ export declare class NWindow extends NObject {
     onPause(): this;
     onFocus(): this;
     onBlur(): this;
-    applyLanguage(): this;
-    setLanguage(lang: string, params?: Record<string, any>): Promise<boolean>;
+    applyLanguage(batchSize?: number): Promise<this>;
+    setLanguage(lang: string, url?: string | null): Promise<boolean>;
     requestMain(action: string, params?: Record<string, any>, onUpdate?: ((data: any) => void) | null): Promise<any>;
 
     on(event: string, callback: (data: any) => any): this;

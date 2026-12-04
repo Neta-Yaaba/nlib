@@ -1,0 +1,19 @@
+/**
+ * @file NPanel.css
+ * @package @nlib/js-frontend
+ * @description Styles structurels partagés pour le composant `NPanel` (`.n-panel`).
+ */
+
+.n-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-2);
+}
+
+.n-panel--loading {
+    opacity: 0.7;
+}
+
+.n-panel__item {
+    width: 100%;
+}

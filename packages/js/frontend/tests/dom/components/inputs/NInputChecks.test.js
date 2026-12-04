@@ -1,5 +1,5 @@
 import { describe, it, assert } from '../../../index.js';
-import { NCheckButton, NCheckOption, NInput, NInputChecks, NRequestPanel } from '../../../../index.js';
+import { NCheckButton, NCheckOption, NInput, NInputChecks, NPanel } from '../../../../index.js';
 
 describe('NInputChecks (dom/components/inputs/NInputChecks.js)', () => {
     it('hérite de NInput, gère les NCheckOption, checkAll et min/maxLength', () => {
@@ -17,7 +17,7 @@ describe('NInputChecks (dom/components/inputs/NInputChecks.js)', () => {
 
         assert.equal(checks instanceof NInput, true);
         assert.equal(checks.hasClass('n-inputchecks'), true);
-        assert.equal(checks.getCheckDataListTag() instanceof NRequestPanel, true);
+        assert.equal(checks.getCheckDataListTag() instanceof NPanel, true);
         assert.equal(checks.getCheckAllButtonTag() instanceof NCheckButton, true);
         assert.equal(checks.getCheckDataListTag().getItemCount(), 3);
         assert.equal(checks.getCheckDataListTag().getItemAt(0) instanceof NCheckOption, true);

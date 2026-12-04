@@ -8,12 +8,14 @@
  */
 
 import NJson from '../utils/NJson.js';
+import { NStr } from '../utils/NStr.js';
 import { NEnv } from '../environment/NEnv.js';
 import { NLog } from '../log/NLog.js';
 import { NConfig } from '../config/NConfig.js';
 import { NIDB } from '../database/NIDB.js';
 import { NSql } from '../database/NSql.js';
 import { NLang } from '../language/NLang.js';
+import { NNetwork } from '../requests/NNetwork.js';
 
 /**
  * @class NWorker
@@ -379,6 +381,184 @@ export class NWorker {
             return { found: true, result: await handler.request(rawParams) };
         }
         return { found: false, result: null };
+    }
+
+    /**
+     * Gestionnaire par défaut de l'action `'loadFile'` permettant de charger une ressource
+     * via `NNetwork` selon le type de réponse demandé, en journalisant toute erreur dans `NLog`.
+     *
+     * @private
+     * @static
+     * @async
+     * @method #loadFileHandler
+     * @param {Object} [params={}] - Paramètres de chargement.
+     * @param {string} params.url - URL de la ressource à charger.
+     * @param {'blob'|'json'|'text'|'arrayBuffer'|'bytes'|'raw'|'head'} [params.responseType='blob'] - Format de lecture (`'head'` pour une requête `HEAD`).
+     * @param {boolean} [params.headOnly=false] - Si `true`, exécute uniquement une requête `HEAD` via `NNetwork.head()`.
+     * @param {Object} [params.options] - Options complémentaires transmises à `NNetwork.request()` ou `NNetwork.head()`.
+     * @returns {Promise<{ ok: boolean, status: number, statusText: string, headers?: Object, data: any, error?: string }>} Réponse réseau structurée.
+     *
+     * @example <caption>Exemple 1 : Charger un fichier JSON</caption>
+     * const res = await NWorker.request('loadFile', { url: '/api/config.json', responseType: 'json' });
+     *
+     * @example <caption>Exemple 2 : Charger uniquement les en-têtes (HEAD)</caption>
+     * const res = await NWorker.request('loadFile', { url: '/files/doc.pdf', headOnly: true });
+     */
+    static async #loadFileHandler(params = {}) {
+        const opts = NJson.isPlainObject(params) ? params : {};
+        const url = NStr.trim(opts.url);
+        if (NStr.isEmpty(url)) {
+            NLog.error('NWorker [loadFile]: Le paramètre "url" est requis.', {
+                code: 'WORKER_LOAD_FILE_INVALID_URL'
+            });
+            return {
+                ok: false,
+                status: 0,
+                statusText: 'INVALID_URL',
+                headers: {},
+                data: null,
+                error: 'INVALID_URL'
+            };
+        }
+
+        const rawType = NStr.isString(opts.responseType) && !NStr.isEmpty(NStr.trim(opts.responseType))
+            ? NStr.toLower(NStr.trim(opts.responseType))
+            : 'blob';
+
+        const isHead = Boolean(opts.headOnly)
+            || NStr.equals(NStr.toUpper(NStr.trim(opts.method)), 'HEAD')
+            || rawType === 'head';
+
+        const typeMap = {
+            blob: 'blob',
+            json: 'json',
+            text: 'text',
+            arraybuffer: 'arrayBuffer',
+            bytes: 'arrayBuffer',
+            raw: 'raw',
+            head: 'raw'
+        };
+        const mappedType = typeMap[rawType];
+        if (!isHead && !mappedType) {
+            NLog.error(`NWorker [loadFile]: Type de réponse non supporté "${opts.responseType}".`, {
+                code: 'WORKER_LOAD_FILE_INVALID_TYPE',
+                url,
+                responseType: opts.responseType
+            });
+            return {
+                ok: false,
+                status: 0,
+                statusText: 'INVALID_RESPONSE_TYPE',
+                headers: {},
+                data: null,
+                error: 'INVALID_RESPONSE_TYPE'
+            };
+        }
+
+        const baseOpts = NJson.isPlainObject(opts.options) ? opts.options : {};
+        const requestOpts = {
+            ...baseOpts,
+            method: isHead
+                ? 'HEAD'
+                : (NStr.isString(opts.method) && !NStr.isEmpty(NStr.trim(opts.method))
+                    ? NStr.trim(opts.method)
+                    : (baseOpts.method || 'GET')),
+            responseType: isHead ? 'raw' : mappedType
+        };
+
+        for (const key of ['headers', 'body', 'params', 'timeout', 'signal', 'driver', 'onDownloadProgress']) {
+            if (opts[key] !== undefined && requestOpts[key] === undefined) {
+                requestOpts[key] = opts[key];
+            }
+        }
+
+        try {
+            const response = isHead
+                ? await NNetwork.head(url, requestOpts)
+                : await NNetwork.request(url, requestOpts);
+            if (!response || !response.ok) {
+                NLog.error(`NWorker [loadFile]: Échec HTTP ${response?.status ?? 0} ${response?.statusText || ''} pour "${url}".`.trim(), {
+                    code: 'WORKER_LOAD_FILE_HTTP_ERROR',
+                    url,
+                    status: response?.status ?? 0,
+                    statusText: response?.statusText ?? ''
+                });
+            }
+            if (isHead) {
+                return {
+                    ok: Boolean(response?.ok),
+                    status: response?.status ?? 0,
+                    statusText: response?.statusText ?? '',
+                    headers: response?.headers ?? {},
+                    data: null
+                };
+            }
+            if (rawType === 'bytes' && response?.data instanceof ArrayBuffer) {
+                return { ...response, data: new Uint8Array(response.data) };
+            }
+            return response ?? {
+                ok: false,
+                status: 0,
+                statusText: 'EMPTY_RESPONSE',
+                headers: {},
+                data: null,
+                error: 'EMPTY_RESPONSE'
+            };
+        } catch (err) {
+            NLog.error(`NWorker [loadFile]: Erreur lors du chargement de "${url}".`, {
+                code: 'WORKER_LOAD_FILE_ERROR',
+                url,
+                cause: err
+            });
+            return {
+                ok: false,
+                status: 0,
+                statusText: err?.message ?? 'NETWORK_ERROR',
+                headers: {},
+                data: null,
+                error: err?.message ?? 'NETWORK_ERROR'
+            };
+        }
+    }
+
+    /**
+     * Gestionnaire par défaut de l'action `'addLanguage'` enregistrant un dictionnaire dans `NLang` et activant la langue.
+     *
+     * @private
+     * @static
+     * @method #addLanguageHandler
+     * @param {Object} [params={}] - Paramètres d'enregistrement.
+     * @param {string} params.code - Code de langue BCP 47 (accepte aussi `lang` ou `language`).
+     * @param {Object} [params.dictionary={}] - Dictionnaire de traductions (accepte aussi `dict` ou `data`).
+     * @returns {{ ok: boolean, code: string }} Résultat contenant le statut et la langue active.
+     *
+     * @example <caption>Exemple 1 : Enregistrer et activer l'espagnol</caption>
+     * const res = await NWorker.request('addLanguage', { code: 'es', dictionary: { save: 'Guardar' } });
+     *
+     * @example <caption>Exemple 2 : Enregistrer avec la clé lang</caption>
+     * const res = await NWorker.request('addLanguage', { lang: 'en', dictionary: { save: 'Save' } });
+     */
+    static #addLanguageHandler(params = {}) {
+        const opts = NJson.isPlainObject(params) ? params : {};
+        const code = opts.code ?? opts.lang ?? opts.language;
+        const dictionary = opts.dictionary ?? opts.dict ?? opts.data ?? {};
+
+        NLang.addLanguage(code, dictionary);
+        NLang.setLanguage(code);
+
+        return {
+            ok: NLang.hasLanguage(code),
+            code: NLang.getLanguage()
+        };
+    }
+
+    static {
+        NWorker.register('loadFile', NWorker.#loadFileHandler);
+        NWorker.register('headFile', (params = {}) => NWorker.#loadFileHandler({
+            ...(NJson.isPlainObject(params) ? params : {}),
+            headOnly: true
+        }));
+        NWorker.register('addLanguage', NWorker.#addLanguageHandler);
     }
 
     // =========================================================================
