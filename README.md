@@ -95,7 +95,7 @@ Si le volume du CSS grandit (thèmes, design tokens partagés), il pourra être 
 
 `packages/server/php` (`namespace NLib\*`, PHP >= 8.1) fournit le socle serveur complet pour sites web, APIs et scripts CLI, utilisable via Composer ou directement via `packages/server/php/bootstrap.php` :
 
-- **Point d'entrée extensible (`Core/`)** : `NServer` (équivalent serveur de `NWindow`, avec cycle de vie `init`/`onInit`/`onReady`/`onRequest`/`onDestroy`, routeur HTTP `get`/`post`/`put`/`delete`/`any`/`dispatch` et exécution unifiée `run()` Web + CLI).
+- **Point d'entrée extensible (`Core/`)** : `NServer` (équivalent serveur de `NWindow`, avec cycle de vie `init`/`onRequest`/`onDestroy`, routeur HTTP `get`/`post`/`put`/`delete`/`any`/`dispatch` et exécution unifiée `run()` Web + CLI).
 - **Utilitaires (`Utils/`)** : `NAmount`, `NArray`, `NCrypto`, `NDate`, `NEmail`, `NJson`, `NNumber`, `NPass`, `NPhone`, `NStr`, `NUrl`, `NUtil`.
 - **Configuration, environnement, logs, langue & système** : `NConfig` (JSON & `.ini`), `NEnv` (`.env`, accesseurs typés & détection runtime), `NLog` (tampon, fichier, interception centralisée des erreurs/exceptions/fatals PHP), `NLang` (i18n JSON, pluriels & interpolation), `NSys` (CPU, mémoire, disque, extensions, chronométrage).
 - **Données, cache & fichiers** : `NDatabase` (PDO MySQL/SQLite, CRUD, export/import SQL, génération NSql/SQLite), `NCache` (`memory`, `file`, `apcu` avec TTL et tags), `NFile` et `NDir`.

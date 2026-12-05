@@ -6,6 +6,7 @@ use NLib\Cache\NCache;
 use NLib\Config\NConfig;
 use NLib\Database\NDatabase;
 use NLib\Environment\NEnv;
+use NLib\Filesystem\NFile;
 use NLib\Language\NLang;
 use NLib\Log\NLog;
 use NLib\Requests\NRequestManager;
@@ -17,14 +18,16 @@ use NLib\Worker\NWorker;
 /**
  * Point d'entrée général et extensible de NLib PHP pour sites web, applications API et scripts CLI.
  *
- * Orchestre le cycle de vie (`init`, `onInit`, `onReady`, `run`, `destroy`, `onDestroy`),
+ * Orchestre le cycle de vie (`init`, `run`, `destroy`, `onDestroy`),
  * centralise l'accès aux modules NLib (`env`, `config`, `log`, `cache`, `lang`, `db`,
  * `requests`, `worker`, `sys`) et fournit un routeur HTTP léger pour sites et APIs.
  *
  * @example
  * class MyApp extends NServer {
- *     protected function onInit(): void {
+ *     protected function init(): static {
+ *         parent::init();
  *         $this->get('/hello/{name}', fn (array $req): array => ['hello' => $req['params']['name']]);
+ *         return $this;
  *     }
  * }
  * $app = new MyApp(['env' => __DIR__ . '/.env']);
@@ -32,7 +35,6 @@ use NLib\Worker\NWorker;
  *
  * @example
  * $app = new NServer(['log' => ['console' => true, 'captureGlobal' => true]]);
- * $app->init();
  * $app->log('info', 'Script démarré');
  */
 class NServer
@@ -87,15 +89,15 @@ class NServer
     protected array $routes = [];
 
     /**
-     * Initialise le point d'entrée applicatif `NServer`.
+     * Initialise le point d'entrée applicatif `NServer` et appelle `init()`.
      *
-     * @param array<string, mixed> $options Options (`env`, `config`, `log`, `cache`, `lang`, `database`, `worker`, `routes`, `autoInit`).
+     * @param array<string, mixed> $options Options (`env`, `config`, `log`, `cache`, `lang`, `database`, `worker`, `routes`).
      *
      * @example
      * $app = new NServer(['config' => ['app' => ['name' => 'MonSite']]]);
      *
      * @example
-     * $app = new NServer(['env' => __DIR__ . '/.env', 'autoInit' => true]);
+     * $app = new NServer(['env' => __DIR__ . '/.env']);
      */
     public function __construct(array $options = [])
     {
@@ -111,9 +113,7 @@ class NServer
             }
         }
 
-        if (($options['autoInit'] ?? false) === true) {
-            $this->init();
-        }
+        $this->init();
     }
 
     /**
@@ -138,18 +138,19 @@ class NServer
     }
 
     /**
-     * Initialise les modules configurés (`NEnv`, `NConfig`, `NLog`, `NCache`, `NLang`, `NWorker`, `NDatabase`)
-     * et déclenche les hooks `onInit()` et `onReady()`.
+     * Initialise les modules configurés (`NEnv`, `NConfig`, `NLog`, `NCache`, `NLang`, `NWorker`, `NDatabase`).
+     * Peut être redéfinie dans une sous-classe en appelant `parent::init()`.
      *
      * @return static Instance courante pour chaînage.
      *
      * @example
-     * $app = (new NServer(['config' => ['debug' => true]]))->init();
+     * // Dans une sous-classe :
+     * // protected function init(): static { parent::init(); $this->get('/', ...); return $this; }
      *
      * @example
-     * $app->init();
+     * // Appelée automatiquement à la construction de NServer.
      */
-    public function init(): static
+    protected function init(): static
     {
         if ($this->initialized || $this->destroyed) {
             return $this;
@@ -210,9 +211,7 @@ class NServer
             }
         }
 
-        $this->onInit();
         $this->initialized = true;
-        $this->onReady();
 
         return $this;
     }
@@ -598,6 +597,24 @@ class NServer
     }
 
     /**
+     * Reçoit un fichier téléversé via HTTP (`FormData` ou `binary`, monobloc ou par chunks `NNetwork`).
+     *
+     * @param string $destinationDir Répertoire de destination final.
+     * @param array<string, mixed> $options Options transmises à `NFile::receiveUpload()`.
+     * @return array<string, mixed> Résultat normalisé de l'upload.
+     *
+     * @example
+     * $app->post('/api/upload', fn (): array => $this->upload(__DIR__ . '/uploads'));
+     *
+     * @example
+     * $res = $app->upload(__DIR__ . '/uploads', ['allowedExtensions' => ['png', 'jpg']]);
+     */
+    public function upload(string $destinationDir, array $options = []): array
+    {
+        return NFile::receiveUpload($destinationDir, $options);
+    }
+
+    /**
      * Libère les ressources applicatives et déclenche le hook `onDestroy()`.
      *
      * @return void
@@ -623,38 +640,6 @@ class NServer
         if (self::$instance === $this) {
             self::$instance = null;
         }
-    }
-
-    /**
-     * Hook exécuté pendant `init()` après le chargement de la configuration de base.
-     * Destiné à être surchargé dans les sous-classes applicatives.
-     *
-     * @return void
-     *
-     * @example
-     * // Surcharger dans une sous-classe : protected function onInit(): void { $this->get('/ping', ...); }
-     *
-     * @example
-     * // Permet d'enregistrer des routes, tables `NRequestManager` ou actions `NWorker`.
-     */
-    protected function onInit(): void
-    {
-    }
-
-    /**
-     * Hook exécuté une fois l'initialisation terminée.
-     * Destiné à être surchargé dans les sous-classes applicatives.
-     *
-     * @return void
-     *
-     * @example
-     * // Surcharger dans une sous-classe : protected function onReady(): void { $this->log('info', 'Prêt'); }
-     *
-     * @example
-     * // Exécuté immédiatement après onInit().
-     */
-    protected function onReady(): void
-    {
     }
 
     /**

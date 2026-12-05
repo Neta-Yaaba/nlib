@@ -109,6 +109,54 @@ assertTrue(NFile::remove($logPath)['ok'], 'remove log');
 assertTrue(NFile::delete($b64File)['ok'], 'delete b64');
 assertTrue(NFile::delete($movedPath)['ok'], 'delete moved');
 
+// 4. Upload HTTP compatible NNetwork (formData/binary, monobloc et chunks)
+$uploadDir = $tmpDir . '/uploads';
+
+// 4a. Monobloc formData
+$tmpSrc1 = $tmpDir . '/src_mono.txt';
+file_put_contents($tmpSrc1, 'Contenu monobloc');
+$monoRes = NFile::receiveUpload($uploadDir, [
+    'files' => ['file' => ['name' => '../../malicious.txt', 'tmp_name' => $tmpSrc1, 'size' => 16, 'error' => UPLOAD_ERR_OK]],
+    'post' => ['uploadId' => 'upl_1', 'fileName' => 'rapport.txt', 'fileSize' => '16'],
+]);
+assertTrue($monoRes['ok'] && $monoRes['completed'], 'upload monobloc formData ok');
+assertSameValue('rapport.txt', $monoRes['name'], 'upload nom nettoye');
+assertSameValue('Contenu monobloc', NFile::readText($monoRes['path']), 'upload contenu exact');
+
+// 4b. Chunked binary (2 chunks)
+$c0 = NFile::upload($uploadDir, [
+    'server' => ['HTTP_X_UPLOAD_ID' => 'upl_bin_1', 'HTTP_X_CHUNK_INDEX' => '0', 'HTTP_X_TOTAL_CHUNKS' => '2', 'HTTP_X_FILE_NAME' => rawurlencode('video test.bin'), 'HTTP_X_FILE_SIZE' => '10'],
+    'rawBody' => 'HELLO',
+]);
+assertTrue($c0['ok'] && !$c0['completed'], 'chunk 0 en attente du chunk 1');
+
+$c1 = NFile::upload($uploadDir, [
+    'server' => ['HTTP_X_UPLOAD_ID' => 'upl_bin_1', 'HTTP_X_CHUNK_INDEX' => '1', 'HTTP_X_TOTAL_CHUNKS' => '2', 'HTTP_X_FILE_NAME' => rawurlencode('video test.bin'), 'HTTP_X_FILE_SIZE' => '10'],
+    'rawBody' => 'WORLD',
+]);
+assertTrue($c1['ok'] && $c1['completed'] && $c1['isChunked'], 'chunk 1 assemble le fichier');
+assertSameValue('HELLOWORLD', NFile::readBytes($c1['path']), 'fichier chunked reassemble');
+
+// 4c. Validation extension et taille
+$badExt = NFile::receiveUpload($uploadDir, [
+    'server' => ['HTTP_X_UPLOAD_ID' => 'upl_ext', 'HTTP_X_FILE_NAME' => 'script.php'],
+    'rawBody' => '<?php',
+    'allowedExtensions' => ['png', 'txt'],
+]);
+assertSameValue('ERR_UPLOAD_EXTENSION', $badExt['code'], 'refus extension non autorisee');
+
+$tooBig = NFile::receiveUpload($uploadDir, [
+    'server' => ['HTTP_X_UPLOAD_ID' => 'upl_big', 'HTTP_X_FILE_NAME' => 'big.txt', 'HTTP_X_FILE_SIZE' => '5000'],
+    'rawBody' => 'abc',
+    'maxSize' => 100,
+]);
+assertSameValue('ERR_UPLOAD_TOO_LARGE', $tooBig['code'], 'refus taille maximale');
+
+@unlink($tmpSrc1);
+@unlink($monoRes['path']);
+@unlink($c1['path']);
+@rmdir($uploadDir . '/.chunks');
+@rmdir($uploadDir);
 @rmdir($tmpDir . '/sub');
 @rmdir($tmpDir);
 

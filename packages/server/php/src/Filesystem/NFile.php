@@ -1101,6 +1101,365 @@ class NFile
     }
 
     /**
+     * Reçoit un fichier téléversé via HTTP (`FormData` / `$_FILES` ou flux `binary` brut)
+     * en mode monobloc ou par tranches (*chunks*), compatible avec `NNetwork.uploadFile()`.
+     *
+     * @param string $destinationDir Répertoire de destination final.
+     * @param array<string, mixed> $options Options (`fieldName`, `fileName`, `overwrite`, `uniqueName`, `maxSize`, `allowedExtensions`, `allowedMimeTypes`, `tempDir`, `files`, `post`, `server`, `rawBody`).
+     * @return array<string, mixed> Résultat normalisé (`ok`, `completed`, `isChunked`, `uploadId`, `path`, `name`, `size`, `formattedSize`, `mimeType`).
+     *
+     * @example
+     * $res = NFile::receiveUpload(__DIR__ . '/uploads', ['allowedExtensions' => ['png', 'jpg', 'pdf'], 'maxSize' => 5242880]);
+     *
+     * @example
+     * $res = NFile::receiveUpload(__DIR__ . '/uploads', ['fieldName' => 'avatar', 'uniqueName' => true]);
+     */
+    public static function receiveUpload(string $destinationDir, array $options = []): array
+    {
+        $destDir = self::normalizePath($destinationDir);
+        if ($destDir === '') {
+            return self::fail('Répertoire de destination invalide ou vide.', 'ERR_UPLOAD_INVALID_DIR');
+        }
+        if (!self::ensureDir($destDir)) {
+            return self::fail("Impossible de créer le répertoire : \"{$destDir}\".", 'ERR_FILE_MKDIR_FAILED');
+        }
+
+        $files = is_array($options['files'] ?? null) ? $options['files'] : $_FILES;
+        $post = is_array($options['post'] ?? null) ? $options['post'] : $_POST;
+        $server = is_array($options['server'] ?? null) ? $options['server'] : $_SERVER;
+        $rawBody = is_string($options['rawBody'] ?? null) ? $options['rawBody'] : null;
+        $hasFilesOverride = array_key_exists('files', $options);
+
+        $fieldName = is_string($options['fieldName'] ?? null) && NStr::trim($options['fieldName']) !== ''
+            ? NStr::trim($options['fieldName'])
+            : 'file';
+        $overwrite = ($options['overwrite'] ?? true) !== false;
+        $uniqueName = ($options['uniqueName'] ?? false) === true;
+        $maxSize = isset($options['maxSize']) && is_numeric($options['maxSize']) ? max(0, (int) $options['maxSize']) : 0;
+
+        $allowedExtensions = [];
+        if (isset($options['allowedExtensions']) && is_array($options['allowedExtensions'])) {
+            foreach ($options['allowedExtensions'] as $ext) {
+                $cleanExt = ltrim(NStr::toLower(NStr::trim((string) $ext)), '.');
+                if ($cleanExt !== '') {
+                    $allowedExtensions[] = $cleanExt;
+                }
+            }
+        }
+
+        $allowedMimeTypes = [];
+        if (isset($options['allowedMimeTypes']) && is_array($options['allowedMimeTypes'])) {
+            foreach ($options['allowedMimeTypes'] as $mime) {
+                $cleanMime = NStr::toLower(NStr::trim((string) $mime));
+                if ($cleanMime !== '') {
+                    $allowedMimeTypes[] = $cleanMime;
+                }
+            }
+        }
+
+        $isFormData = isset($files[$fieldName]) && is_array($files[$fieldName]);
+        $uploadId = '';
+        $chunkIndex = 0;
+        $totalChunks = 1;
+        $rawFileName = '';
+        $declaredTotalSize = 0;
+
+        if ($isFormData) {
+            $fileEntry = $files[$fieldName];
+            $uploadErr = (int) ($fileEntry['error'] ?? UPLOAD_ERR_OK);
+            if ($uploadErr !== UPLOAD_ERR_OK) {
+                return self::fail("Erreur lors du téléversement PHP (code {$uploadErr}).", 'ERR_UPLOAD_FAILED');
+            }
+
+            $uploadId = NStr::trim((string) ($post['uploadId'] ?? ''));
+            $chunkIndex = isset($post['chunkIndex']) && is_numeric($post['chunkIndex']) ? max(0, (int) $post['chunkIndex']) : 0;
+            $totalChunks = isset($post['totalChunks']) && is_numeric($post['totalChunks']) ? max(1, (int) $post['totalChunks']) : 1;
+            $rawFileName = NStr::trim((string) ($options['fileName'] ?? ($post['fileName'] ?? ($fileEntry['name'] ?? 'uploaded_file.bin'))));
+            $declaredTotalSize = isset($post['fileSize']) && is_numeric($post['fileSize'])
+                ? max(0, (int) $post['fileSize'])
+                : max(0, (int) ($fileEntry['size'] ?? 0));
+        } else {
+            $uploadId = self::resolveUploadHeader($server, 'X-Upload-Id');
+            $chunkIndexStr = self::resolveUploadHeader($server, 'X-Chunk-Index');
+            $totalChunksStr = self::resolveUploadHeader($server, 'X-Total-Chunks');
+            $headerFileName = rawurldecode(self::resolveUploadHeader($server, 'X-File-Name'));
+            $headerFileSize = self::resolveUploadHeader($server, 'X-File-Size');
+
+            $chunkIndex = $chunkIndexStr !== '' && is_numeric($chunkIndexStr) ? max(0, (int) $chunkIndexStr) : 0;
+            $totalChunks = $totalChunksStr !== '' && is_numeric($totalChunksStr) ? max(1, (int) $totalChunksStr) : 1;
+            $rawFileName = NStr::trim((string) ($options['fileName'] ?? $headerFileName));
+            if ($rawFileName === '') {
+                $rawFileName = 'uploaded_file.bin';
+            }
+            $declaredTotalSize = $headerFileSize !== '' && is_numeric($headerFileSize) ? max(0, (int) $headerFileSize) : 0;
+
+            if ($rawBody === null) {
+                $rawBody = @file_get_contents('php://input');
+                if ($rawBody === false) {
+                    $rawBody = '';
+                }
+            }
+
+            if ($rawBody === '' && $uploadId === '') {
+                return self::fail('Aucun fichier ou flux téléversé détecté.', 'ERR_UPLOAD_EMPTY');
+            }
+        }
+
+        if ($uploadId === '') {
+            $uploadId = 'upl_' . bin2hex(random_bytes(6));
+        }
+
+        $safeName = self::sanitizeUploadFileName($rawFileName);
+        if ($safeName === '') {
+            return self::fail('Nom de fichier téléversé invalide.', 'ERR_UPLOAD_INVALID_NAME');
+        }
+
+        if ($allowedExtensions !== []) {
+            $ext = self::getExtension($safeName);
+            if ($ext === '' || !in_array($ext, $allowedExtensions, true)) {
+                return self::fail("Extension non autorisée : \"{$ext}\".", 'ERR_UPLOAD_EXTENSION');
+            }
+        }
+
+        if ($maxSize > 0 && $declaredTotalSize > $maxSize) {
+            return self::fail("Taille maximale dépassée ({$declaredTotalSize} > {$maxSize}).", 'ERR_UPLOAD_TOO_LARGE');
+        }
+
+        $finalName = $uniqueName
+            ? self::getBaseName($safeName) . '_' . bin2hex(random_bytes(4)) . self::getExtension($safeName, true)
+            : $safeName;
+        $targetPath = self::joinPath($destDir, $finalName);
+
+        if (!$overwrite && !$uniqueName && file_exists($targetPath) && ($totalChunks <= 1 || $chunkIndex === 0)) {
+            return self::fail("Le fichier existe déjà : \"{$targetPath}\".", 'ERR_FILE_EXISTS');
+        }
+
+        if ($totalChunks > 1) {
+            $baseTemp = is_string($options['tempDir'] ?? null) && NStr::trim($options['tempDir']) !== ''
+                ? self::normalizePath($options['tempDir'])
+                : self::joinPath($destDir, '.chunks');
+            $safeUploadId = preg_replace('/[^a-zA-Z0-9_-]/', '_', $uploadId) ?: 'upl';
+            $chunkDir = self::joinPath($baseTemp, $safeUploadId);
+
+            if (!self::ensureDir($chunkDir)) {
+                return self::fail('Impossible de créer le dossier temporaire des chunks.', 'ERR_FILE_MKDIR_FAILED');
+            }
+
+            $chunkPath = self::joinPath($chunkDir, "chunk_{$chunkIndex}.part");
+            if ($isFormData) {
+                $tmpName = (string) ($files[$fieldName]['tmp_name'] ?? '');
+                if ($tmpName === '' || !is_file($tmpName)) {
+                    return self::fail('Fichier temporaire de chunk introuvable.', 'ERR_UPLOAD_FAILED');
+                }
+                $moved = is_uploaded_file($tmpName)
+                    ? @move_uploaded_file($tmpName, $chunkPath)
+                    : ($hasFilesOverride ? @copy($tmpName, $chunkPath) : false);
+                if (!$moved) {
+                    return self::fail('Impossible de stocker le chunk téléversé.', 'ERR_UPLOAD_FAILED');
+                }
+            } else {
+                if (@file_put_contents($chunkPath, (string) $rawBody, LOCK_EX) === false) {
+                    return self::fail('Impossible de stocker le chunk binaire.', 'ERR_UPLOAD_FAILED');
+                }
+            }
+
+            $receivedCount = 0;
+            for ($i = 0; $i < $totalChunks; $i++) {
+                if (is_file(self::joinPath($chunkDir, "chunk_{$i}.part"))) {
+                    $receivedCount += 1;
+                }
+            }
+
+            if ($receivedCount < $totalChunks) {
+                return self::ok([
+                    'completed' => false,
+                    'isChunked' => true,
+                    'uploadId' => $uploadId,
+                    'chunkIndex' => $chunkIndex,
+                    'totalChunks' => $totalChunks,
+                    'receivedChunks' => $receivedCount,
+                ]);
+            }
+
+            $assembled = self::assembleUploadChunks($chunkDir, $totalChunks, $targetPath);
+            self::cleanupChunkDir($chunkDir);
+            if (!$assembled) {
+                return self::fail('Échec de réassemblage des chunks.', 'ERR_UPLOAD_ASSEMBLE_FAILED');
+            }
+        } else {
+            if ($isFormData) {
+                $tmpName = (string) ($files[$fieldName]['tmp_name'] ?? '');
+                if ($tmpName === '' || !is_file($tmpName)) {
+                    return self::fail('Fichier temporaire introuvable.', 'ERR_UPLOAD_FAILED');
+                }
+                $moved = is_uploaded_file($tmpName)
+                    ? @move_uploaded_file($tmpName, $targetPath)
+                    : ($hasFilesOverride ? @copy($tmpName, $targetPath) : false);
+                if (!$moved) {
+                    return self::fail('Impossible de déplacer le fichier téléversé.', 'ERR_UPLOAD_FAILED');
+                }
+            } else {
+                if (@file_put_contents($targetPath, (string) $rawBody, LOCK_EX) === false) {
+                    return self::fail('Impossible d\'écrire le flux binaire.', 'ERR_UPLOAD_FAILED');
+                }
+            }
+        }
+
+        $actualSize = (int) @filesize($targetPath);
+        if ($maxSize > 0 && $actualSize > $maxSize) {
+            @unlink($targetPath);
+            return self::fail("Taille maximale dépassée ({$actualSize} > {$maxSize}).", 'ERR_UPLOAD_TOO_LARGE');
+        }
+
+        $mimeType = self::getMimeType($targetPath);
+        if ($allowedMimeTypes !== [] && !in_array(NStr::toLower($mimeType), $allowedMimeTypes, true)) {
+            @unlink($targetPath);
+            return self::fail("Type MIME non autorisé : \"{$mimeType}\".", 'ERR_UPLOAD_MIME');
+        }
+
+        return self::ok([
+            'completed' => true,
+            'isChunked' => $totalChunks > 1,
+            'uploadId' => $uploadId,
+            'chunkIndex' => $chunkIndex,
+            'totalChunks' => $totalChunks,
+            'path' => $targetPath,
+            'name' => $finalName,
+            'size' => $actualSize,
+            'formattedSize' => NNumber::formatBytes($actualSize),
+            'mimeType' => $mimeType,
+            'driver' => 'fs',
+        ]);
+    }
+
+    /**
+     * Alias de `receiveUpload()`.
+     *
+     * @param string $destinationDir Répertoire de destination final.
+     * @param array<string, mixed> $options Options de téléversement.
+     * @return array<string, mixed> Résultat normalisé.
+     *
+     * @example
+     * $res = NFile::upload(__DIR__ . '/uploads');
+     *
+     * @example
+     * $res = NFile::upload(__DIR__ . '/avatars', ['fieldName' => 'avatar']);
+     */
+    public static function upload(string $destinationDir, array $options = []): array
+    {
+        return self::receiveUpload($destinationDir, $options);
+    }
+
+    /**
+     * Lit un en-tête HTTP depuis un tableau `$_SERVER`.
+     *
+     * @param array<string, mixed> $server Tableau serveur.
+     * @param string $headerName Nom de l'en-tête (`X-Upload-Id`, etc.).
+     * @return string Valeur de l'en-tête ou `''`.
+     *
+     * @example
+     * // 'X-Upload-Id' -> cherche 'X-Upload-Id' puis 'HTTP_X_UPLOAD_ID' dans $server.
+     *
+     * @example
+     * // Retourne '' si l'en-tête est absent.
+     */
+    private static function resolveUploadHeader(array $server, string $headerName): string
+    {
+        if (isset($server[$headerName]) && is_string($server[$headerName])) {
+            return NStr::trim($server[$headerName]);
+        }
+        $serverKey = 'HTTP_' . strtoupper(str_replace('-', '_', $headerName));
+        if (isset($server[$serverKey]) && is_string($server[$serverKey])) {
+            return NStr::trim($server[$serverKey]);
+        }
+        return '';
+    }
+
+    /**
+     * Nettoie un nom de fichier téléversé pour prévenir les traversées de répertoire.
+     *
+     * @param string $rawName Nom de fichier brut.
+     * @return string Nom de fichier sécurisé.
+     *
+     * @example
+     * // '../../etc/passwd' -> 'passwd'
+     *
+     * @example
+     * // 'mon rapport (1).pdf' -> 'mon_rapport__1_.pdf'
+     */
+    private static function sanitizeUploadFileName(string $rawName): string
+    {
+        $base = basename(str_replace('\\', '/', NStr::trim($rawName)));
+        $clean = (string) preg_replace('/[^a-zA-Z0-9._-]/', '_', $base);
+        $clean = ltrim($clean, '.');
+        return $clean;
+    }
+
+    /**
+     * Assemble les tranches numérotées dans le fichier de destination final.
+     *
+     * @param string $chunkDir Répertoire contenant les fichiers `chunk_<i>.part`.
+     * @param int $totalChunks Nombre total de tranches.
+     * @param string $targetPath Chemin final du fichier assemblé.
+     * @return bool `true` si l'assemblage a réussi.
+     *
+     * @example
+     * // Concatène chunk_0.part, chunk_1.part, ... dans $targetPath.
+     *
+     * @example
+     * // Retourne false si un chunk manque ou si l'écriture échoue.
+     */
+    private static function assembleUploadChunks(string $chunkDir, int $totalChunks, string $targetPath): bool
+    {
+        $out = @fopen($targetPath, 'wb');
+        if ($out === false) {
+            return false;
+        }
+
+        for ($i = 0; $i < $totalChunks; $i++) {
+            $partPath = self::joinPath($chunkDir, "chunk_{$i}.part");
+            $in = @fopen($partPath, 'rb');
+            if ($in === false) {
+                fclose($out);
+                @unlink($targetPath);
+                return false;
+            }
+            stream_copy_to_stream($in, $out);
+            fclose($in);
+        }
+
+        fclose($out);
+        return true;
+    }
+
+    /**
+     * Supprime le répertoire temporaire d'une session d'upload par chunks.
+     *
+     * @param string $chunkDir Répertoire temporaire à nettoyer.
+     * @return void
+     *
+     * @example
+     * // Supprime tous les fichiers .part puis le dossier temporaire.
+     *
+     * @example
+     * // Appelé après assemblage complet des tranches.
+     */
+    private static function cleanupChunkDir(string $chunkDir): void
+    {
+        if (!is_dir($chunkDir)) {
+            return;
+        }
+        $items = @scandir($chunkDir) ?: [];
+        foreach ($items as $item) {
+            if ($item === '.' || $item === '..') {
+                continue;
+            }
+            @unlink(self::joinPath($chunkDir, $item));
+        }
+        @rmdir($chunkDir);
+    }
+
+    /**
      * Construit un objet de réponse normalisé en succès.
      *
      * @param array<string, mixed> $payload Données complémentaires.

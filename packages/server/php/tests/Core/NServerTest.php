@@ -29,13 +29,13 @@ function assertSameValue(mixed $expected, mixed $actual, string $label): void
 
 class CustomApp extends NServer
 {
-    public bool $initHookCalled = false;
-    public bool $readyHookCalled = false;
+    public bool $initCalled = false;
     public bool $destroyHookCalled = false;
 
-    protected function onInit(): void
+    protected function init(): static
     {
-        $this->initHookCalled = true;
+        parent::init();
+        $this->initCalled = true;
 
         $this->get('/hello/{name}', function (array $req): array {
             return ['message' => NLang::get('greet', ['name' => $req['params']['name']])];
@@ -52,11 +52,8 @@ class CustomApp extends NServer
                 'data' => $req['body'],
             ]);
         });
-    }
 
-    protected function onReady(): void
-    {
-        $this->readyHookCalled = true;
+        return $this;
     }
 
     protected function onRequest(array $request): ?array
@@ -89,11 +86,8 @@ $app = new CustomApp([
 ]);
 
 assertTrue(NServer::instance() === $app, 'instance() retourne CustomApp');
-assertTrue(!$app->isInitialized(), 'non initialise avant init()');
-
-$app->init();
-assertTrue($app->isInitialized(), 'isInitialized true');
-assertTrue($app->initHookCalled && $app->readyHookCalled, 'hooks onInit et onReady appeles');
+assertTrue($app->isInitialized(), 'isInitialized true des la construction');
+assertTrue($app->initCalled, 'init() appele automatiquement');
 assertSameValue('TestNServer', NConfig::getString(['app', 'name']), 'config chargee');
 assertTrue($app->isCli() && !$app->isWeb(), 'isCli / isWeb');
 
