@@ -130,6 +130,12 @@ export class NWindow extends NObject {
      */
     #readyPromise = null;
 
+    /**
+     * Indique si la notification native de chargement de la première frame a déjà été émise.
+     * @type {boolean}
+     */
+    #nativeReadySent = false;
+
     // =========================================================================
     // Constructeur
     // =========================================================================
@@ -884,7 +890,45 @@ export class NWindow extends NObject {
             previousFrame,
             params: { ...params, link: resolvedLink }
         });
+
+        if (!this.#nativeReadySent) {
+            this.#nativeReadySent = true;
+            this.#notifyNativeFirstFrameReady(frame, resolvedLink);
+        }
         return this;
+    }
+
+    /**
+     * Informe le conteneur natif WebView (`pageLoaded`) dès le premier rendu de la frame initiale.
+     *
+     * @param {import('./components/frames/NFrame.js').NFrame} frame - Première frame affichée.
+     * @param {string} url - URL de la frame initiale.
+     * @returns {Promise<void>}
+     * @private
+     *
+     * @example <caption>Exemple 1 : Notification automatique lors du premier bringToFront()</caption>
+     * this.#notifyNativeFirstFrameReady(frame, '/home');
+     *
+     * @example <caption>Exemple 2 : Notification avec frame de bienvenue</caption>
+     * this.#notifyNativeFirstFrameReady(welcomeFrame, '/welcome');
+     */
+    async #notifyNativeFirstFrameReady(frame, url) {
+        if (!NEnv.isWebView || this.isDestroyed) {
+            return;
+        }
+
+        try {
+            if (typeof requestAnimationFrame === 'function') {
+                await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+            }
+            if (this.isDestroyed) {
+                return;
+            }
+
+            await NSys.invokeNative('pageLoaded');
+        } catch {
+            // Silencieux si le pont natif rejette ou est indisponible
+        }
     }
 
     /**
