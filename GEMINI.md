@@ -10,6 +10,7 @@
 - Ne jamais inventer de variables CSS : utiliser uniquement les variables `--n-*` définies dans `packages/js/frontend/styles/core/variables.css`.
 - Utiliser uniquement des sélecteurs simples pour les règles de base (`.n-*`) et, dans les variantes de style, cibler avec `:where([data-n-style="..."] .n-*, .n-*[data-n-style="..."])` et `:where(:hover:not(...))` / `:where(:focus)` pour les états afin de conserver une spécificité nulle `(0, 0, 0)` et des sélecteurs uniformisés.
 
-# Règles d'utilisation des utilitaires NLib
+# Règles d'utilisation des classes et méthodes NLib
 
-- Toujours privilégier les classes utilitaires de `packages/js/backend/utils/` (`NStr`, `NNumber`, `NArray`, `NJson`, `NDate`, `NAmount`, `NEmail`, `NPhone`, `NUrl`, `NCrypto`, `NPass`, `NUtil`) plutôt que de réimplémenter la logique manuellement ou d'utiliser directement les méthodes natives équivalentes quand un utilitaire NLib existe (ex. utiliser `NStr.equals(str1, str2)` plutôt que `str1.equals(str2)` ou des comparaisons/normalisations manuelles).
+- Toujours utiliser en priorité toutes les classes et méthodes de NLib (`NStr`, `NNumber`, `NArray`, `NJson`, `NDate`, `NAmount`, `NEmail`, `NPhone`, `NUrl`, `NCrypto`, `NPass`, `NUtil`, `NConfig`, `NStorage`, `NLang`, `NNetwork`, `NWorker`, `NWindow`, `NTag.getWindow()`, `NProgress`, `NToast`, etc., ainsi que leurs équivalents PHP) plutôt que de réimplémenter la logique manuellement ou d'utiliser des méthodes natives équivalentes.
+- Ne pas ajouter de vérifications manuelles redondantes ni de `?.` partout lorsque les classes et méthodes NLib gèrent déjà la sécurité et les valeurs par défaut (ex. utiliser `NJson.has()` / `NJson.set()` / `NJson.getString()` / `NJson.merge()`, `NStr.equals()`, `this.getWindow()` dans une `NFrame`/`NTag`, `NToast.show()`, etc.).

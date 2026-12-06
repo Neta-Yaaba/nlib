@@ -1,0 +1,14 @@
+{
+    "name": "@nlib/nadmin",
+    "version": "1.0.0",
+    "description": "Interface d'administration générique et extensible pour NLib",
+    "type": "module",
+    "main": "./index.js",
+    "exports": {
+        ".": "./index.js"
+    },
+    "dependencies": {
+        "@nlib/js-backend": "workspace:*",
+        "@nlib/js-frontend": "workspace:*"
+    }
+}

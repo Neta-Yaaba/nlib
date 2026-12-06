@@ -166,6 +166,23 @@ export class NProgress extends NTag {
         NProgress.#instance?.hideProgress();
     }
 
+    /**
+     * Indique si l'indicateur de progression global est actuellement affiché.
+     *
+     * @returns {boolean} `true` si l'instance globale existe, n'est pas détruite et est visible.
+     *
+     * @example <caption>Exemple 1 : Vérifier l'état d'affichage global</caption>
+     * console.log(NProgress.isShow());
+     *
+     * @example <caption>Exemple 2 : Éviter un double affichage</caption>
+     * if (!NProgress.isShow()) {
+     *     NProgress.show('Chargement...');
+     * }
+     */
+    static isShow() {
+        return Boolean(NProgress.#instance && !NProgress.#instance.isDestroyed && NProgress.#instance.isVisible());
+    }
+
     // =========================================================================
     // Méthodes d'instance
     // =========================================================================

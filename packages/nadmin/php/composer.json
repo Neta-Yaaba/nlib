@@ -1,0 +1,13 @@
+{
+    "name": "nlib/nadmin",
+    "description": "Interface d'administration générique et extensible pour NLib PHP",
+    "type": "library",
+    "require": {
+        "php": ">=8.1"
+    },
+    "autoload": {
+        "psr-4": {
+            "NLib\\Admin\\": "src/"
+        }
+    }
+}

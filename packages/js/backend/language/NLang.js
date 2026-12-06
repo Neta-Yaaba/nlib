@@ -487,7 +487,7 @@ export class NLang {
      * @returns {string} Chaîne traduite.
      *
      * @example <caption>Exemple 1 : Récupération simple et hiérarchique</caption>
-     * const label = NLang.get('user.create');
+     * const label = NLang.get(['user', 'create']);
      *
      * @example <caption>Exemple 2 : Interpolation et pluriel avec expression par défaut</caption>
      * const msg = NLang.get('welcome', { name: 'Madi' }, 'Bonjour {name}');
@@ -596,24 +596,15 @@ export class NLang {
      * @param {string} [countParam='count'] - Nom du paramètre numérique pour le pluriel.
      * @returns {string|undefined} Valeur textuelle ou `undefined`.
      *
-     * @example <caption>Exemple 1 : Clé imbriquée pointée</caption>
-     * NLang.#resolveKey({ user: { create: 'Créer' } }, 'user.create'); // 'Créer'
+     * @example <caption>Exemple 1 : Clé imbriquée par tableau</caption>
+     * NLang.#resolveKey({ user: { create: 'Créer' } }, ['user', 'create']); // 'Créer'
      *
      * @example <caption>Exemple 2 : Sélection plurielle simple</caption>
      * NLang.#resolveKey({ messages: { one: '1 msg', other: '{count} msgs' } }, 'messages', { count: 3 }); // '{count} msgs'
      */
     static #resolveKey(dict, key, params = {}, countParam = 'count') {
         if (!NJson.isPlainObject(dict)) return undefined;
-        let val;
-        if (Array.isArray(key)) {
-            val = NJson.get(dict, key, undefined);
-        } else if (typeof key === 'string') {
-            if (Object.prototype.hasOwnProperty.call(dict, key)) {
-                val = dict[key];
-            } else if (key.includes('.')) {
-                val = NJson.get(dict, key.split('.'), undefined);
-            }
-        }
+        let val = NJson.get(dict, key, undefined);
         if (NJson.isPlainObject(val)) {
             const rawCount = params && typeof params === 'object' ? params[countParam] : undefined;
             const num = Number(rawCount);

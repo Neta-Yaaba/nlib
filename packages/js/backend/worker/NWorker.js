@@ -16,6 +16,7 @@ import { NIDB } from '../database/NIDB.js';
 import { NSql } from '../database/NSql.js';
 import { NLang } from '../language/NLang.js';
 import { NNetwork } from '../requests/NNetwork.js';
+import { NRequestManager } from '../requests/NRequestManager.js';
 
 /**
  * @class NWorker
@@ -129,9 +130,7 @@ export class NWorker {
     // =========================================================================
 
     /**
-     * Initialise le Web Worker avec la configuration `worker` de `NConfig` et/ou les options fournies,
-     * puis attend la confirmation du handshake (`ping`).
-     * En l'absence de support `Worker` ou d'URL, bascule en mode repli local.
+     * Initialise le Web Worker à partir des options fournies (`url`, `type`).
      *
      * @static
      * @async
@@ -144,9 +143,8 @@ export class NWorker {
      * @example <caption>Exemple 1 : Initialiser un worker depuis un script module</caption>
      * const ok = await NWorker.init({ url: './processor.js' });
      *
-     * @example <caption>Exemple 2 : Initialiser un worker depuis NConfig</caption>
-     * NConfig.configure({ worker: { url: './worker.js', type: 'module' } });
-     * await NWorker.init();
+     * @example <caption>Exemple 2 : Initialiser un worker avec type classique</caption>
+     * await NWorker.init({ url: './worker.js', type: 'classic' });
      */
     static async init(options = {}) {
         if (NWorker.#terminated) {
@@ -159,10 +157,6 @@ export class NWorker {
             return NWorker.#initPromise;
         }
 
-        const configOpts = NConfig.getObject('worker', {});
-        const providedOpts = NJson.isPlainObject(options) ? options : {};
-        const opts = { ...configOpts, ...providedOpts };
-
         if (NEnv.isWorker && typeof self !== 'undefined') {
             NLog.error('NWorker: Les Web Workers ne sont pas supportés au sein d\'un Web Worker.', {
                 code: 'WORKER_UNSUPPORTED_IN_WORKER'
@@ -172,7 +166,8 @@ export class NWorker {
             return false;
         }
 
-        if (typeof Worker !== 'undefined' && opts.url) {
+        const workerUrl = NJson.get(options, 'url');
+        if (typeof Worker !== 'undefined' && workerUrl) {
             NWorker.#initPromise = new Promise((resolve) => {
                 let settled = false;
                 const finishInit = (ok) => {
@@ -186,8 +181,8 @@ export class NWorker {
                 NWorker.#initResolve = finishInit;
 
                 try {
-                    NWorker.#worker = new Worker(opts.url, {
-                        type: NJson.getString(opts, 'type', 'module') || 'module'
+                    NWorker.#worker = new Worker(workerUrl, {
+                        type: NJson.getString(options, 'type', 'module')
                     });
 
                     NWorker.#worker.onmessage = (event) => {
@@ -260,7 +255,7 @@ export class NWorker {
             return NWorker;
         }
         const isFunc = typeof handler === 'function';
-        const isObj = Boolean(handler && typeof handler === 'object' && (typeof handler.request === 'function' || typeof handler.factory === 'function'));
+        const isObj = Boolean(handler && typeof handler === 'object' && (typeof handler.request === 'function' || typeof handler.execute === 'function' || typeof handler.factory === 'function'));
         if (!isFunc && !isObj) {
             return NWorker;
         }
@@ -344,7 +339,7 @@ export class NWorker {
 
         const { handler } = entry;
         if (typeof handler === 'function') {
-            if (typeof handler.prototype?.request === 'function') {
+            if (typeof handler.prototype?.request === 'function' || typeof handler.prototype?.execute === 'function') {
                 entry.instance = new handler();
                 return entry.instance;
             }
@@ -354,7 +349,7 @@ export class NWorker {
             entry.instance = handler.factory();
             return entry.instance;
         }
-        if (handler && typeof handler.request === 'function') {
+        if (handler && (typeof handler.request === 'function' || typeof handler.execute === 'function')) {
             entry.instance = handler;
             return entry.instance;
         }
@@ -379,6 +374,9 @@ export class NWorker {
         }
         if (handler && typeof handler.request === 'function') {
             return { found: true, result: await handler.request(rawParams) };
+        }
+        if (handler && typeof handler.execute === 'function') {
+            return { found: true, result: await handler.execute(rawParams) };
         }
         return { found: false, result: null };
     }
@@ -559,6 +557,7 @@ export class NWorker {
             headOnly: true
         }));
         NWorker.register('addLanguage', NWorker.#addLanguageHandler);
+        NWorker.register('request', NRequestManager);
     }
 
     // =========================================================================

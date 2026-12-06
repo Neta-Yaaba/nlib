@@ -25,7 +25,7 @@ describe('NLang (language/NLang.js)', () => {
         assert.equal(NLang.hasLanguage('fr-FR'), true);
         assert.equal(NLang.hasLanguage('0'), false);
         assert.equal(NLang.get('save'), 'Enregistrer');
-        assert.equal(NLang.get('user.create'), 'Créer un utilisateur');
+        assert.equal(NLang.get('user.create'), 'user.create');
         assert.equal(NLang.get(['user', 'create']), 'Créer un utilisateur');
         // Une chaîne vide existante ne déclenche pas le repli
         assert.equal(NLang.get('empty_val'), '');
@@ -89,7 +89,7 @@ describe('NLang (language/NLang.js)', () => {
         NLang.addLanguage('fr', { app: { title: 'MonApp FR' } });
         NLang.addLanguage('en', { app: { title: 'MyApp' } });
         NLang.setLanguage('en');
-        assert.equal(NLang.get('app.title'), 'MyApp');
+        assert.equal(NLang.get(['app', 'title']), 'MyApp');
 
         // La langue active 'en' et le code interne '0' ne peuvent pas être utilisés/supprimés comme langue utilisateur
         NLang.setLanguage('0');

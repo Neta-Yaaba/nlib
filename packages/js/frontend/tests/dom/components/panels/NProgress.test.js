@@ -36,15 +36,19 @@ describe('NProgress (dom/components/panels/NProgress.js)', () => {
         assert.equal(localProgress.showProgress('Ignoré'), localProgress);
         assert.equal(localProgress.isDestroyed, true);
 
+        assert.equal(NProgress.isShow(), false);
         const globalProgress = NProgress.show('Chargement...', 25);
         assert.equal(globalProgress.hasClass('n-progress--fixed'), true);
         assert.equal(globalProgress.isVisible(), true);
+        assert.equal(NProgress.isShow(), true);
         NProgress.set(80);
         assert.equal(globalProgress.getAttr('aria-valuenow'), '80');
         NProgress.hide();
         assert.equal(globalProgress.isVisible(), false);
+        assert.equal(NProgress.isShow(), false);
 
         globalProgress.destroy();
+        assert.equal(NProgress.isShow(), false);
         container.destroy();
     });
 });
