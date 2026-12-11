@@ -1,10 +1,10 @@
-import { NRequestManager, NTableRequest, NNetwork, NStorage, NSql, NJson, NConfig } from '@nlib/js-backend';
+﻿import { NRequest, NTableRequest, NNetwork, NStorage, NSql, NJson, NConfig } from '@nlib/js-backend';
 
 /**
- * Gestionnaire de requêtes NAdmin étendant `NRequestManager`, conçu pour être exécuté
+ * Gestionnaire de requêtes NAdmin étendant `NRequest`, conçu pour être exécuté
  * par `NWorker` (`NWorker.request('request', req)`).
  *
- * Centralise la communication AJAX (`NNetwork`) vers `NAdminServer` (`NRequestManager` PHP),
+ * Centralise la communication AJAX (`NNetwork`) vers `NAdminServer` (`NRequest` PHP),
  * l'authentification Bearer (`NStorage`) et la mise en cache locale temporaire (`NSql`).
  *
  * @example
@@ -14,7 +14,7 @@ import { NRequestManager, NTableRequest, NNetwork, NStorage, NSql, NJson, NConfi
  * @example
  * const rows = await NWorker.request('request', { table: 'users', type: 'GETS', page: 1, limit: 25 });
  */
-export class NAdminRequestManager extends NRequestManager {
+export class NAdminRequestManager extends NRequest {
     #storageKey = 'nadmin_token';
     #pendingStorageKey = 'nadmin_pending_token';
     #localCacheReady = false;
@@ -139,7 +139,7 @@ export class NAdminRequestManager extends NRequestManager {
 
     /**
      * Exécute une requête NAdmin : délègue aux `NTableRequest` locaux si enregistrés pour `isLocalOnly`,
-     * ou envoie la requête AJAX au `NRequestManager` PHP de `NAdminServer`.
+     * ou envoie la requête AJAX au `NRequest` PHP de `NAdminServer`.
      *
      * @param {Object} [req={}] - Requête (`type`, `table`, `data`, `id`, `page`, `limit`, `search`, `sql`, etc.).
      * @returns {Promise<any>} Réponse du serveur ou du cache local `NSql`.

@@ -34,4 +34,36 @@ describe('NEnv (environment/NEnv.js)', () => {
         assert.equal(typeof NEnv.isDarkMode, 'boolean');
         assert.equal(typeof NEnv.userAgent, 'string');
     });
+
+    it('garantit la cohérence entre les indicateurs OS, runtime et info', () => {
+        const osFlags = [
+            NEnv.isAndroid,
+            NEnv.isHarmonyOS,
+            NEnv.isIOS,
+            NEnv.isWindows,
+            NEnv.isMacOS,
+            NEnv.isLinux
+        ].filter(Boolean);
+        assert.equal(osFlags.length <= 1, true);
+
+        const runtimeFlags = [NEnv.isBrowser, NEnv.isNode, NEnv.isWorker].filter(Boolean);
+        assert.equal(runtimeFlags.length <= 1, true);
+
+        const info = NEnv.info;
+        assert.deepEqual(Object.keys(info).sort(), [
+            'browser',
+            'isDarkMode',
+            'isDesktop',
+            'isMobile',
+            'isOnline',
+            'isSecureContext',
+            'isTablet',
+            'isTouch',
+            'isWebView',
+            'language',
+            'os',
+            'timezone',
+            'type'
+        ]);
+    });
 });

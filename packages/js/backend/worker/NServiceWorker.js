@@ -1,8 +1,18 @@
-﻿/**
- * @file NSW.js
- * @module @nlib/js-backend/worker/NSW
- * @description Gestionnaire statique de Service Worker, de mode hors-ligne, d'interception réseau
- * et de point d'entrée unique de pages avec repli par Monkey Patching (`fetch` et `XMLHttpRequest`).
+/**
+ * @file NServiceWorker.js
+ * @module @nlib/js-backend/worker/NServiceWorker
+ * @description Gestionnaire statique de Service Worker et de mode hors-ligne.
+ * @see NEvent
+ * @see NCache
+ * @see NEnv
+ * @see NFile
+ * @see NLog
+ * @see NNetwork
+ * @see NJson
+ * @see NStr
+ * @see NArray
+ * @see NNumber
+ * @see NDate
  */
 
 import { NEvent } from '../core/NEvent.js';
@@ -12,10 +22,14 @@ import { NFile } from '../filesystem/NFile.js';
 import { NLog } from '../log/NLog.js';
 import { NNetwork } from '../requests/NNetwork.js';
 import { NJson } from '../utils/NJson.js';
+import { NStr } from '../utils/NStr.js';
+import { NArray } from '../utils/NArray.js';
+import { NNumber } from '../utils/NNumber.js';
+import { NDate } from '../utils/NDate.js';
 
 /**
  * Règle de routage et de mise en cache pour l'interception des requêtes.
- * @typedef {Object} NSWRoute
+ * @typedef {Object} NServiceWorkerRoute
  * @property {string|RegExp|Function} match - Motif d'URL (chaîne, préfixe, extension `'.png'`, RegExp ou fonction `(url, req) => boolean`).
  * @property {'cache-first'|'network-first'|'stale-while-revalidate'|'cache-only'|'network-only'} [strategy='network-first'] - Stratégie de cache.
  * @property {number} [ttl=0] - Durée de validité en cache en secondes (`0` = infini).
@@ -24,26 +38,25 @@ import { NJson } from '../utils/NJson.js';
  */
 
 /**
- * @class NSW
- * @classdesc Gestionnaire statique du mode hors-ligne, d'interception des requêtes (`NCache` / `NFile`),
- * de point d'entrée unique (`entryPoint`) et de Monkey Patching (`fetch` / `XMLHttpRequest`).
+ * @class NServiceWorker
+ * @classdesc Gestionnaire statique de Service Worker et de mode hors-ligne.
  *
  * @example <caption>Exemple 1 : Activer le mode hors-ligne avec point d'entrée unique</caption>
- * await NSW.enable({
+ * await NServiceWorker.enable({
  *     entryPoint: '/index.html',
  *     precache: ['/index.html', '/app.js', '/styles.css'],
  *     defaultStrategy: 'network-first'
  * });
  *
  * @example <caption>Exemple 2 : Définir des règles d'interception par route</caption>
- * NSW.addRoute({ match: /\.(png|jpg|svg|woff2)$/i, strategy: 'cache-first', ttl: 86400 });
- * NSW.addRoute({ match: '/api/catalog', strategy: 'stale-while-revalidate', ttl: 300 });
+ * NServiceWorker.addRoute({ match: /\.(png|jpg|svg|woff2)$/i, strategy: 'cache-first', ttl: 86400 });
+ * NServiceWorker.addRoute({ match: '/api/catalog', strategy: 'stale-while-revalidate', ttl: 300 });
  *
  * @example <caption>Exemple 3 : Résoudre un fichier local ou mis en cache en URL exploitable</caption>
- * const logoUrl = await NSW.resolveFileUrl('/assets/logo.png');
+ * const logoUrl = await NServiceWorker.resolveFileUrl('/assets/logo.png');
  * console.log(logoUrl);
  */
-export class NSW {
+export class NServiceWorker {
 
     // =========================================================================
     // Propriétés statiques privées
@@ -76,7 +89,7 @@ export class NSW {
     /** @type {Array<string>} */
     static #precacheUrls = [];
 
-    /** @type {Array<NSWRoute>} */
+    /** @type {Array<NServiceWorkerRoute>} */
     static #routes = [];
 
     /** @type {Function|null} */
@@ -105,38 +118,37 @@ export class NSW {
     // =========================================================================
 
     /**
-     * Retourne le bus d'événements `NEvent` de `NSW`.
-     * Événements émis : `'enabled'`, `'disabled'`, `'precache'`, `'intercept'`, `'offlineFallback'`.
+     * Retourne le bus d'événements interne.
      *
      * @static
      * @readonly
      * @type {NEvent}
      *
      * @example <caption>Exemple 1 : Écouter les interceptions servies hors-ligne</caption>
-     * NSW.event.on('offlineFallback', ({ url }) => console.log('Hors-ligne :', url));
+     * NServiceWorker.event.on('offlineFallback', ({ url }) => console.log('Hors-ligne :', url));
      *
      * @example <caption>Exemple 2 : Écouter l'activation</caption>
-     * NSW.event.on('enabled', ({ mode }) => console.log('Mode actif :', mode));
+     * NServiceWorker.event.on('enabled', ({ mode }) => console.log('Mode actif :', mode));
      */
     static get event() {
-        if (!NSW.#event) {
-            NSW.#event = new NEvent();
+        if (!NServiceWorker.#event) {
+            NServiceWorker.#event = new NEvent();
         }
-        return NSW.#event;
+        return NServiceWorker.#event;
     }
 
     /**
-     * Indique si l'API native `navigator.serviceWorker` est disponible dans le contexte actuel.
+     * Indique la disponibilité de l'API Service Worker dans l'environnement courant.
      *
      * @static
      * @readonly
      * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier le support natif</caption>
-     * console.log(NSW.isNativeSupported);
+     * console.log(NServiceWorker.isNativeSupported);
      *
      * @example <caption>Exemple 2 : Type retourné</caption>
-     * console.log(typeof NSW.isNativeSupported); // 'boolean'
+     * console.log(typeof NServiceWorker.isNativeSupported); // 'boolean'
      */
     static get isNativeSupported() {
         if (typeof navigator === 'undefined' || !('serviceWorker' in navigator) || !navigator.serviceWorker) {
@@ -149,17 +161,17 @@ export class NSW {
     }
 
     /**
-     * Indique si le code s'exécute à l'intérieur d'un `ServiceWorkerGlobalScope`.
+     * Indique si l'exécution se déroule dans un contexte `ServiceWorkerGlobalScope`.
      *
      * @static
      * @readonly
      * @type {boolean}
      *
      * @example <caption>Exemple 1 : Détecter le contexte Service Worker</caption>
-     * console.log(NSW.isServiceWorkerScope);
+     * console.log(NServiceWorker.isServiceWorkerScope);
      *
      * @example <caption>Exemple 2 : Type retourné</caption>
-     * console.log(typeof NSW.isServiceWorkerScope); // 'boolean'
+     * console.log(typeof NServiceWorker.isServiceWorkerScope); // 'boolean'
      */
     static get isServiceWorkerScope() {
         return (
@@ -170,73 +182,73 @@ export class NSW {
     }
 
     /**
-     * Indique si `NSW` est actuellement activé.
+     * Indique si le gestionnaire est activé.
      *
      * @static
      * @readonly
      * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier l'état d'activation</caption>
-     * console.log(NSW.isEnabled);
+     * console.log(NServiceWorker.isEnabled);
      *
      * @example <caption>Exemple 2 : Activer si inactif</caption>
-     * if (!NSW.isEnabled) { await NSW.enable(); }
+     * if (!NServiceWorker.isEnabled) { await NServiceWorker.enable(); }
      */
     static get isEnabled() {
-        return NSW.#enabled;
+        return NServiceWorker.#enabled;
     }
 
     /**
-     * Indique si le mode Monkey Patching (`fetch` + `XMLHttpRequest`) est actif.
+     * Indique si l'interception par Monkey Patching est active.
      *
      * @static
      * @readonly
      * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier le Monkey Patching</caption>
-     * console.log(NSW.isMonkeyPatched);
+     * console.log(NServiceWorker.isMonkeyPatched);
      *
      * @example <caption>Exemple 2 : Type retourné</caption>
-     * console.log(typeof NSW.isMonkeyPatched); // 'boolean'
+     * console.log(typeof NServiceWorker.isMonkeyPatched); // 'boolean'
      */
     static get isMonkeyPatched() {
-        return NSW.#isMonkeyPatched;
+        return NServiceWorker.#isMonkeyPatched;
     }
 
     /**
-     * Retourne le mode de fonctionnement actuel : `'native-sw'`, `'worker-scope'`, `'monkey-patch'` ou `'inactive'`.
+     * Retourne le mode de fonctionnement actif.
      *
      * @static
      * @readonly
      * @type {'native-sw'|'worker-scope'|'monkey-patch'|'inactive'}
      *
      * @example <caption>Exemple 1 : Lire le mode actif</caption>
-     * console.log(NSW.mode);
+     * console.log(NServiceWorker.mode);
      *
      * @example <caption>Exemple 2 : Vérifier la validité du mode</caption>
-     * console.log(['native-sw', 'worker-scope', 'monkey-patch', 'inactive'].includes(NSW.mode)); // true
+     * console.log(['native-sw', 'worker-scope', 'monkey-patch', 'inactive'].includes(NServiceWorker.mode)); // true
      */
     static get mode() {
-        return NSW.#mode;
+        return NServiceWorker.#mode;
     }
 
     /**
-     * Retourne le point d'entrée unique configuré pour les navigations de pages.
+     * Retourne le point d'entrée unique configuré.
      *
      * @static
      * @readonly
      * @type {string|null}
      *
      * @example <caption>Exemple 1 : Consulter le point d'entrée</caption>
-     * NSW.setEntryPoint('/index.html');
-     * console.log(NSW.entryPoint); // '/index.html'
+     * NServiceWorker.setEntryPoint('/index.html');
+     * console.log(NServiceWorker.entryPoint); // '/index.html'
      *
      * @example <caption>Exemple 2 : Désactiver le point d'entrée</caption>
-     * NSW.setEntryPoint(null);
-     * console.log(NSW.entryPoint); // null
+     * NServiceWorker.setEntryPoint(null);
+     * console.log(NServiceWorker.entryPoint); // null
      */
     static get entryPoint() {
-        return NSW.#entryPoint;
+        return NServiceWorker.#entryPoint;
     }
 
     // =========================================================================
@@ -244,7 +256,7 @@ export class NSW {
     // =========================================================================
 
     /**
-     * Configure les options de `NSW` (point d'entrée unique, stratégie par défaut, pré-cache, routes, script SW).
+     * Configure les options du gestionnaire.
      *
      * @static
      * @method configure
@@ -256,62 +268,65 @@ export class NSW {
      * @param {number} [options.defaultTtl] - TTL par défaut en secondes.
      * @param {boolean} [options.interceptAllGet] - Intercepter toutes les requêtes GET par défaut.
      * @param {Array<string>} [options.precache] - Liste d'URLs/fichiers à pré-cacher.
-     * @param {Array<NSWRoute>} [options.routes] - Règles de routage à ajouter.
+     * @param {Array<NServiceWorkerRoute>} [options.routes] - Règles de routage à ajouter.
      * @param {Function} [options.shouldIntercept] - Prédicat personnalisé `(url, req) => boolean`.
-     * @returns {typeof NSW} La classe `NSW` pour chaînage.
+     * @returns {typeof NServiceWorker} La classe `NServiceWorker` pour chaînage.
      *
      * @example <caption>Exemple 1 : Configurer point d'entrée et stratégie</caption>
-     * NSW.configure({
+     * NServiceWorker.configure({
      *     entryPoint: '/index.html',
      *     defaultStrategy: 'network-first',
      *     defaultTtl: 3600
      * });
      *
      * @example <caption>Exemple 2 : Configurer une liste de pré-cache</caption>
-     * NSW.configure({
+     * NServiceWorker.configure({
      *     precache: ['/index.html', '/assets/app.js', '/assets/logo.png']
      * });
      */
     static configure(options = {}) {
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, null);
-        if (!NJson.isPlainObject(opts)) {
-            return NSW;
+        const opts = NServiceWorker.#toOptions(options);
+        if (!opts) {
+            return NServiceWorker;
         }
-        if (typeof opts.swUrl === 'string' && opts.swUrl.trim()) {
-            NSW.#swUrl = opts.swUrl.trim();
+        if (NStr.isString(opts.swUrl) && !NStr.isEmpty(NStr.trim(opts.swUrl))) {
+            NServiceWorker.#swUrl = NStr.trim(opts.swUrl);
         }
-        if (typeof opts.scope === 'string' && opts.scope.trim()) {
-            NSW.#scope = opts.scope.trim();
+        if (NStr.isString(opts.scope) && !NStr.isEmpty(NStr.trim(opts.scope))) {
+            NServiceWorker.#scope = NStr.trim(opts.scope);
         }
         if (opts.entryPoint !== undefined) {
-            NSW.setEntryPoint(opts.entryPoint);
+            NServiceWorker.setEntryPoint(opts.entryPoint);
         }
-        if (typeof opts.defaultStrategy === 'string' && opts.defaultStrategy.trim()) {
-            NSW.#defaultStrategy = opts.defaultStrategy.trim();
+        if (NStr.isString(opts.defaultStrategy) && !NStr.isEmpty(NStr.trim(opts.defaultStrategy))) {
+            NServiceWorker.#defaultStrategy = NStr.trim(opts.defaultStrategy);
         }
-        if (typeof opts.defaultTtl === 'number' && opts.defaultTtl >= 0) {
-            NSW.#defaultTtl = opts.defaultTtl;
+        if (NNumber.isNumber(opts.defaultTtl) && opts.defaultTtl >= 0) {
+            NServiceWorker.#defaultTtl = opts.defaultTtl;
         }
         if (typeof opts.interceptAllGet === 'boolean') {
-            NSW.#interceptAllGet = opts.interceptAllGet;
+            NServiceWorker.#interceptAllGet = opts.interceptAllGet;
         }
-        if (Array.isArray(opts.precache)) {
+        if (NArray.isArray(opts.precache)) {
             for (let i = 0; i < opts.precache.length; i++) {
                 const u = opts.precache[i];
-                if (typeof u === 'string' && u.trim() && !NSW.#precacheUrls.includes(u.trim())) {
-                    NSW.#precacheUrls.push(u.trim());
+                if (NStr.isString(u)) {
+                    const cleanUrl = NStr.trim(u);
+                    if (!NStr.isEmpty(cleanUrl) && !NArray.contains(NServiceWorker.#precacheUrls, cleanUrl)) {
+                        NServiceWorker.#precacheUrls.push(cleanUrl);
+                    }
                 }
             }
         }
-        if (Array.isArray(opts.routes)) {
+        if (NArray.isArray(opts.routes)) {
             for (let i = 0; i < opts.routes.length; i++) {
-                NSW.addRoute(opts.routes[i]);
+                NServiceWorker.addRoute(opts.routes[i]);
             }
         }
         if (typeof opts.shouldIntercept === 'function') {
-            NSW.#shouldInterceptFn = opts.shouldIntercept;
+            NServiceWorker.#shouldInterceptFn = opts.shouldIntercept;
         }
-        return NSW;
+        return NServiceWorker;
     }
 
     /**
@@ -320,26 +335,26 @@ export class NSW {
      * @static
      * @method setEntryPoint
      * @param {string|null} entryPointUrl - URL ou chemin du point d'entrée, ou `null` pour désactiver.
-     * @returns {typeof NSW} La classe `NSW` pour chaînage.
+     * @returns {typeof NServiceWorker} La classe `NServiceWorker` pour chaînage.
      *
      * @example <caption>Exemple 1 : Définir '/index.html' comme point d'entrée</caption>
-     * NSW.setEntryPoint('/index.html');
-     * console.log(NSW.entryPoint); // '/index.html'
+     * NServiceWorker.setEntryPoint('/index.html');
+     * console.log(NServiceWorker.entryPoint); // '/index.html'
      *
      * @example <caption>Exemple 2 : Désactiver le point d'entrée</caption>
-     * NSW.setEntryPoint(null);
-     * console.log(NSW.entryPoint); // null
+     * NServiceWorker.setEntryPoint(null);
+     * console.log(NServiceWorker.entryPoint); // null
      */
     static setEntryPoint(entryPointUrl) {
-        if (typeof entryPointUrl === 'string' && entryPointUrl.trim()) {
-            NSW.#entryPoint = entryPointUrl.trim();
-            if (!NSW.#precacheUrls.includes(NSW.#entryPoint)) {
-                NSW.#precacheUrls.unshift(NSW.#entryPoint);
+        if (NStr.isString(entryPointUrl) && !NStr.isEmpty(NStr.trim(entryPointUrl))) {
+            NServiceWorker.#entryPoint = NStr.trim(entryPointUrl);
+            if (!NArray.contains(NServiceWorker.#precacheUrls, NServiceWorker.#entryPoint)) {
+                NServiceWorker.#precacheUrls.unshift(NServiceWorker.#entryPoint);
             }
         } else {
-            NSW.#entryPoint = null;
+            NServiceWorker.#entryPoint = null;
         }
-        return NSW;
+        return NServiceWorker;
     }
 
     /**
@@ -347,38 +362,38 @@ export class NSW {
      *
      * @static
      * @method addRoute
-     * @param {NSWRoute|string} route - Définition de la règle (objet ou JSON).
-     * @returns {typeof NSW} La classe `NSW` pour chaînage.
+     * @param {NServiceWorkerRoute|string} route - Définition de la règle (objet ou JSON).
+     * @returns {typeof NServiceWorker} La classe `NServiceWorker` pour chaînage.
      *
      * @example <caption>Exemple 1 : Mettre en cache-first les fichiers statiques</caption>
-     * NSW.addRoute({
+     * NServiceWorker.addRoute({
      *     match: /\.(js|css|png|jpg|jpeg|webp|svg|woff2)$/i,
      *     strategy: 'cache-first',
      *     ttl: 86400
      * });
      *
      * @example <caption>Exemple 2 : Utiliser network-first sur les appels d'API</caption>
-     * NSW.addRoute({
+     * NServiceWorker.addRoute({
      *     match: '/api/',
      *     strategy: 'network-first',
      *     ttl: 600
      * });
      */
     static addRoute(route) {
-        const r = NJson.isPlainObject(route) ? route : NJson.parse(route, null);
-        if (!NJson.isPlainObject(r) || !r.match) {
-            return NSW;
+        const r = NServiceWorker.#toOptions(route);
+        if (!r || !r.match) {
+            return NServiceWorker;
         }
-        NSW.#routes.push({
+        NServiceWorker.#routes.push({
             match: r.match,
-            strategy: r.strategy || NSW.#defaultStrategy,
-            ttl: typeof r.ttl === 'number' ? r.ttl : NSW.#defaultTtl,
-            methods: Array.isArray(r.methods)
-                ? r.methods.map((m) => String(m).toUpperCase())
+            strategy: r.strategy || NServiceWorker.#defaultStrategy,
+            ttl: NNumber.isNumber(r.ttl) ? r.ttl : NServiceWorker.#defaultTtl,
+            methods: NArray.isArray(r.methods)
+                ? r.methods.map((m) => NStr.toUpper(String(m)))
                 : ['GET'],
-            tags: Array.isArray(r.tags) ? r.tags : []
+            tags: NArray.isArray(r.tags) ? r.tags : []
         });
-        return NSW;
+        return NServiceWorker;
     }
 
     /**
@@ -386,17 +401,17 @@ export class NSW {
      *
      * @static
      * @method clearRoutes
-     * @returns {typeof NSW} La classe `NSW` pour chaînage.
+     * @returns {typeof NServiceWorker} La classe `NServiceWorker` pour chaînage.
      *
      * @example <caption>Exemple 1 : Réinitialiser les routes</caption>
-     * NSW.clearRoutes();
+     * NServiceWorker.clearRoutes();
      *
      * @example <caption>Exemple 2 : Chaîner avec une nouvelle route</caption>
-     * NSW.clearRoutes().addRoute({ match: '/api/', strategy: 'network-first' });
+     * NServiceWorker.clearRoutes().addRoute({ match: '/api/', strategy: 'network-first' });
      */
     static clearRoutes() {
-        NSW.#routes = [];
-        return NSW;
+        NServiceWorker.#routes = [];
+        return NServiceWorker;
     }
 
     // =========================================================================
@@ -404,8 +419,7 @@ export class NSW {
     // =========================================================================
 
     /**
-     * Active `NSW` (Service Worker natif, portée `ServiceWorkerGlobalScope` ou Monkey Patching)
-     * et pré-charge les ressources configurées.
+     * Active le gestionnaire et pré-charge les ressources configurées.
      *
      * @static
      * @async
@@ -414,87 +428,87 @@ export class NSW {
      * @returns {Promise<{ ok: boolean, mode: string, precachedCount: number, error: string|null }>} Résultat d'activation.
      *
      * @example <caption>Exemple 1 : Activer le mode hors-ligne complet</caption>
-     * const res = await NSW.enable({
+     * const res = await NServiceWorker.enable({
      *     entryPoint: '/index.html',
      *     precache: ['/index.html', '/main.js', '/style.css']
      * });
      * console.log(res.ok, res.mode);
      *
      * @example <caption>Exemple 2 : Activer avec un fichier sw.js dédié</caption>
-     * const res2 = await NSW.enable({
+     * const res2 = await NServiceWorker.enable({
      *     swUrl: '/sw.js',
      *     entryPoint: '/index.html'
      * });
      */
     static async enable(options = {}) {
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
-        NSW.configure(opts);
+        const opts = NServiceWorker.#toOptions(options) || {};
+        NServiceWorker.configure(opts);
 
         try {
-            if (NSW.isServiceWorkerScope) {
-                NSW.installServiceWorkerListeners();
-                NSW.#enabled = true;
-                NSW.#mode = 'worker-scope';
+            if (NServiceWorker.isServiceWorkerScope) {
+                NServiceWorker.installServiceWorkerListeners();
+                NServiceWorker.#enabled = true;
+                NServiceWorker.#mode = 'worker-scope';
                 const precachedCount = opts.autoPrecache === false
                     ? 0
-                    : await NSW.precache(NSW.#precacheUrls);
-                NSW.#emit('enabled', { mode: NSW.#mode, precachedCount });
-                return { ok: true, mode: NSW.#mode, precachedCount, error: null };
+                    : await NServiceWorker.precache(NServiceWorker.#precacheUrls);
+                NServiceWorker.#emit('enabled', { mode: NServiceWorker.#mode, precachedCount });
+                return { ok: true, mode: NServiceWorker.#mode, precachedCount, error: null };
             }
 
             let nativeRegistered = false;
-            if (!opts.forceMonkeyPatch && NSW.#swUrl && NSW.isNativeSupported) {
+            if (!opts.forceMonkeyPatch && NServiceWorker.#swUrl && NServiceWorker.isNativeSupported) {
                 try {
-                    NSW.#registration = await navigator.serviceWorker.register(NSW.#swUrl, {
-                        scope: NSW.#scope,
+                    NServiceWorker.#registration = await navigator.serviceWorker.register(NServiceWorker.#swUrl, {
+                        scope: NServiceWorker.#scope,
                         type: 'module'
                     });
                     nativeRegistered = true;
-                    NSW.#syncConfigToNativeSw();
+                    NServiceWorker.#syncConfigToNativeSw();
                 } catch (swErr) {
-                    NLog.warn(`NSW.enable : Échec d'enregistrement du Service Worker "${NSW.#swUrl}". Bascule sur Monkey Patching.`, {
+                    NLog.warn(`NServiceWorker.enable : Échec d'enregistrement du Service Worker "${NServiceWorker.#swUrl}". Bascule sur Monkey Patching.`, {
                         code: 'WARN_SW_REGISTER_FALLBACK',
-                        swUrl: NSW.#swUrl,
+                        swUrl: NServiceWorker.#swUrl,
                         error: swErr?.message
                     });
                     nativeRegistered = false;
                 }
             }
 
-            if (!nativeRegistered || opts.monkeyPatch !== false) {
-                NSW.enableMonkeyPatch();
+            if (opts.monkeyPatch !== false && (!nativeRegistered || opts.monkeyPatch === true)) {
+                NServiceWorker.enableMonkeyPatch();
             }
 
-            NSW.#enabled = true;
-            NSW.#mode = nativeRegistered ? 'native-sw' : 'monkey-patch';
+            NServiceWorker.#enabled = true;
+            NServiceWorker.#mode = nativeRegistered ? 'native-sw' : 'monkey-patch';
 
             const precachedCount = opts.autoPrecache === false
                 ? 0
-                : await NSW.precache(NSW.#precacheUrls);
+                : await NServiceWorker.precache(NServiceWorker.#precacheUrls);
 
-            NSW.#emit('enabled', { mode: NSW.#mode, precachedCount });
+            NServiceWorker.#emit('enabled', { mode: NServiceWorker.#mode, precachedCount });
             return {
                 ok: true,
-                mode: NSW.#mode,
+                mode: NServiceWorker.#mode,
                 precachedCount,
                 error: null
             };
         } catch (err) {
-            NLog.error('NSW.enable : Erreur lors de l\'activation.', {
+            NLog.error('NServiceWorker.enable : Erreur lors de l\'activation.', {
                 code: 'ERR_SW_ENABLE',
                 error: err?.message
             });
             return {
                 ok: false,
-                mode: NSW.#mode,
+                mode: NServiceWorker.#mode,
                 precachedCount: 0,
-                error: err?.message || 'Erreur lors de l\'activation de NSW.'
+                error: err?.message || 'Erreur lors de l\'activation de NServiceWorker.'
             };
         }
     }
 
     /**
-     * Désactive `NSW`, restaure `fetch` et `XMLHttpRequest`, et désenregistre optionnellement le Service Worker natif.
+     * Désactive le gestionnaire et restaure les API interceptées.
      *
      * @static
      * @async
@@ -503,66 +517,66 @@ export class NSW {
      * @returns {Promise<boolean>} `true` une fois désactivé.
      *
      * @example <caption>Exemple 1 : Désactiver l'interception</caption>
-     * await NSW.disable();
-     * console.log(NSW.isEnabled); // false
+     * await NServiceWorker.disable();
+     * console.log(NServiceWorker.isEnabled); // false
      *
      * @example <caption>Exemple 2 : Désactiver et désenregistrer le Service Worker natif</caption>
-     * await NSW.disable({ unregisterNative: true });
+     * await NServiceWorker.disable({ unregisterNative: true });
      */
     static async disable(options = {}) {
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
-        NSW.disableMonkeyPatch();
+        const opts = NServiceWorker.#toOptions(options) || {};
+        NServiceWorker.disableMonkeyPatch();
 
-        if ((opts.unregisterNative || opts.unregister) && NSW.#registration && typeof NSW.#registration.unregister === 'function') {
+        if ((opts.unregisterNative || opts.unregister) && NServiceWorker.#registration && typeof NServiceWorker.#registration.unregister === 'function') {
             try {
-                await NSW.#registration.unregister();
-                NSW.#registration = null;
+                await NServiceWorker.#registration.unregister();
+                NServiceWorker.#registration = null;
             } catch {
                 // Ignore
             }
         }
 
-        NSW.#enabled = false;
-        NSW.#mode = 'inactive';
-        NSW.#emit('disabled', {});
+        NServiceWorker.#enabled = false;
+        NServiceWorker.#mode = 'inactive';
+        NServiceWorker.#emit('disabled', {});
         return true;
     }
 
     /**
-     * Installe le Monkey Patching sur `globalThis.fetch` et `globalThis.XMLHttpRequest`.
+     * Active l'interception des requêtes par Monkey Patching.
      *
      * @static
      * @method enableMonkeyPatch
      * @returns {boolean} `true` si le Monkey Patching est actif.
      *
      * @example <caption>Exemple 1 : Activer explicitement le Monkey Patching</caption>
-     * NSW.enableMonkeyPatch();
-     * console.log(NSW.isMonkeyPatched); // true
+     * NServiceWorker.enableMonkeyPatch();
+     * console.log(NServiceWorker.isMonkeyPatched); // true
      *
      * @example <caption>Exemple 2 : Appel idempotent</caption>
-     * NSW.enableMonkeyPatch();
-     * NSW.enableMonkeyPatch();
-     * console.log(NSW.isMonkeyPatched); // true
+     * NServiceWorker.enableMonkeyPatch();
+     * NServiceWorker.enableMonkeyPatch();
+     * console.log(NServiceWorker.isMonkeyPatched); // true
      */
     static enableMonkeyPatch() {
-        if (NSW.#isMonkeyPatched) {
+        if (NServiceWorker.#isMonkeyPatched) {
             return true;
         }
 
         if (typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function') {
-            NSW.#originalFetch = globalThis.fetch.bind(globalThis);
+            NServiceWorker.#originalFetch = globalThis.fetch.bind(globalThis);
 
             globalThis.fetch = async function patchedNLibFetch(input, init = {}) {
-                if (!NSW.#enabled) {
-                    return await NSW.#originalFetch(input, init);
+                if (!NServiceWorker.#enabled) {
+                    return await NServiceWorker.#originalFetch(input, init);
                 }
-                return await NSW.#handlePatchedFetch(input, init);
+                return await NServiceWorker.#handlePatchedFetch(input, init);
             };
         }
 
         if (typeof globalThis !== 'undefined' && typeof globalThis.XMLHttpRequest === 'function') {
             const Proto = globalThis.XMLHttpRequest.prototype;
-            NSW.#originalXhr = {
+            NServiceWorker.#originalXhr = {
                 open: Proto.open,
                 send: Proto.send,
                 setRequestHeader: Proto.setRequestHeader
@@ -575,82 +589,82 @@ export class NSW {
                     async: async !== false,
                     headers: {}
                 };
-                return NSW.#originalXhr.open.call(this, method, url, async, user, password);
+                return NServiceWorker.#originalXhr.open.call(this, method, url, async, user, password);
             };
 
             Proto.setRequestHeader = function patchedXhrSetHeader(name, value) {
                 if (this.__nlibXhrMeta && name) {
                     this.__nlibXhrMeta.headers[String(name).toLowerCase()] = String(value);
                 }
-                return NSW.#originalXhr.setRequestHeader.call(this, name, value);
+                return NServiceWorker.#originalXhr.setRequestHeader.call(this, name, value);
             };
 
             Proto.send = function patchedXhrSend(body) {
                 const meta = this.__nlibXhrMeta;
                 if (
-                    !NSW.#enabled ||
+                    !NServiceWorker.#enabled ||
                     !meta ||
                     !meta.async ||
                     meta.method !== 'GET' ||
-                    !NSW.#shouldIntercept(meta.url, { method: meta.method, headers: meta.headers })
+                    !NServiceWorker.#shouldIntercept(meta.url, { method: meta.method, headers: meta.headers })
                 ) {
-                    return NSW.#originalXhr.send.call(this, body);
+                    return NServiceWorker.#originalXhr.send.call(this, body);
                 }
 
-                NSW
+                NServiceWorker
                     .handleRequest(meta.url, {
                         method: meta.method,
                         headers: meta.headers
                     })
                     .then(async (response) => {
                         if (!response) {
-                            return NSW.#originalXhr.send.call(this, body);
+                            return NServiceWorker.#originalXhr.send.call(this, body);
                         }
-                        await NSW.#fulfillXhrWithResponse(this, response);
+                        await NServiceWorker.#fulfillXhrWithResponse(this, response);
                     })
                     .catch(() => {
-                        NSW.#originalXhr.send.call(this, body);
+                        NServiceWorker.#originalXhr.send.call(this, body);
                     });
             };
         }
 
-        NSW.#isMonkeyPatched = true;
+        NServiceWorker.#isMonkeyPatched = true;
         return true;
     }
 
     /**
-     * Désactive le Monkey Patching et restaure `globalThis.fetch` et `XMLHttpRequest.prototype`.
+     * Désactive l'interception par Monkey Patching et restaure les API d'origine.
      *
      * @static
      * @method disableMonkeyPatch
      * @returns {boolean} `true` une fois restauré.
      *
      * @example <caption>Exemple 1 : Désactiver le Monkey Patching</caption>
-     * NSW.disableMonkeyPatch();
-     * console.log(NSW.isMonkeyPatched); // false
+     * NServiceWorker.disableMonkeyPatch();
+     * console.log(NServiceWorker.isMonkeyPatched); // false
      *
      * @example <caption>Exemple 2 : Appel sûr même si inactif</caption>
-     * console.log(NSW.disableMonkeyPatch()); // true
+     * console.log(NServiceWorker.disableMonkeyPatch()); // true
      */
     static disableMonkeyPatch() {
-        if (!NSW.#isMonkeyPatched) {
+        if (!NServiceWorker.#isMonkeyPatched) {
             return true;
         }
 
-        if (NSW.#originalFetch && typeof globalThis !== 'undefined') {
-            globalThis.fetch = NSW.#originalFetch;
-            NSW.#originalFetch = null;
+        if (NServiceWorker.#originalFetch && typeof globalThis !== 'undefined') {
+            globalThis.fetch = NServiceWorker.#originalFetch;
+            NServiceWorker.#originalFetch = null;
         }
 
-        if (NSW.#originalXhr && typeof globalThis !== 'undefined' && typeof globalThis.XMLHttpRequest === 'function') {
+        if (NServiceWorker.#originalXhr && typeof globalThis !== 'undefined' && typeof globalThis.XMLHttpRequest === 'function') {
             const Proto = globalThis.XMLHttpRequest.prototype;
-            Proto.open = NSW.#originalXhr.open;
-            Proto.send = NSW.#originalXhr.send;
-            Proto.setRequestHeader = NSW.#originalXhr.setRequestHeader;
-            NSW.#originalXhr = null;
+            Proto.open = NServiceWorker.#originalXhr.open;
+            Proto.send = NServiceWorker.#originalXhr.send;
+            Proto.setRequestHeader = NServiceWorker.#originalXhr.setRequestHeader;
+            NServiceWorker.#originalXhr = null;
         }
 
-        NSW.#isMonkeyPatched = false;
+        NServiceWorker.#isMonkeyPatched = false;
         return true;
     }
 
@@ -660,46 +674,60 @@ export class NSW {
      * @static
      * @async
      * @method precache
-     * @param {Array<string>} [urls=NSW.#precacheUrls] - Liste d'URLs à pré-cacher.
+     * @param {Array<string>} [urls=NServiceWorker.#precacheUrls] - Liste d'URLs à pré-cacher.
      * @param {Object|string} [options={}] - Options (`{ ttl: 0, forceRefresh: false }`).
      * @returns {Promise<number>} Nombre de ressources mises en cache avec succès.
      *
      * @example <caption>Exemple 1 : Pré-cacher les fichiers essentiels</caption>
-     * const count = await NSW.precache(['/index.html', '/app.js', '/logo.png']);
+     * const count = await NServiceWorker.precache(['/index.html', '/app.js', '/logo.png']);
      * console.log(`${count} fichiers prêts`);
      *
      * @example <caption>Exemple 2 : Forcer le rafraîchissement</caption>
-     * await NSW.precache(['/index.html'], { forceRefresh: true });
+     * await NServiceWorker.precache(['/index.html'], { forceRefresh: true });
      */
-    static async precache(urls = NSW.#precacheUrls, options = {}) {
-        if (!Array.isArray(urls) || urls.length === 0) {
+    static async precache(urls = NServiceWorker.#precacheUrls, options = {}) {
+        if (!NArray.isArray(urls) || NArray.isEmpty(urls)) {
             return 0;
         }
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const opts = NServiceWorker.#toOptions(options) || {};
 
         let successCount = 0;
         for (let i = 0; i < urls.length; i++) {
             const url = urls[i];
-            if (typeof url !== 'string' || !url.trim()) {
+            if (!NStr.isString(url) || NStr.isEmpty(NStr.trim(url))) {
                 continue;
             }
-            const cleanUrl = url.trim();
-            if (!NSW.#precacheUrls.includes(cleanUrl)) {
-                NSW.#precacheUrls.push(cleanUrl);
+            const cleanUrl = NStr.trim(url);
+            if (!NArray.contains(NServiceWorker.#precacheUrls, cleanUrl)) {
+                NServiceWorker.#precacheUrls.push(cleanUrl);
             }
 
-            const data = await NCache.cacheUrl(cleanUrl, {
-                ttl: opts.ttl ?? NSW.#defaultTtl,
-                forceRefresh: Boolean(opts.forceRefresh),
-                tags: ['__precache__']
-            });
+            if (!opts.forceRefresh && (await NCache.has(cleanUrl))) {
+                const existing = await NCache.match(cleanUrl);
+                if (existing && !NServiceWorker.#isCacheEntryExpired(existing)) {
+                    successCount++;
+                    continue;
+                }
+            }
 
-            if (data !== null) {
-                successCount++;
+            try {
+                const netRes = await NServiceWorker.#performNetworkFetch(cleanUrl, { method: 'GET', headers: {} });
+                if (netRes && netRes.ok) {
+                    const cached = await NServiceWorker.#cacheNetworkResponse(
+                        cleanUrl,
+                        netRes,
+                        opts.ttl ?? NServiceWorker.#defaultTtl
+                    );
+                    if (cached) {
+                        successCount++;
+                    }
+                }
+            } catch {
+                // Ignore les erreurs de pré-cache individuelles
             }
         }
 
-        NSW.#emit('precache', { total: urls.length, cached: successCount });
+        NServiceWorker.#emit('precache', { total: urls.length, cached: successCount });
         return successCount;
     }
 
@@ -708,8 +736,7 @@ export class NSW {
     // =========================================================================
 
     /**
-     * Traite une requête (URL ou `Request`) selon les routes, le point d'entrée unique,
-     * les stratégies de cache (`NCache`) et les fichiers locaux (`NFile`).
+     * Traite une requête selon les règles de routage et de cache configurées.
      *
      * @static
      * @async
@@ -719,58 +746,57 @@ export class NSW {
      * @returns {Promise<Response|Object|null>} Instance `Response` ou objet compatible.
      *
      * @example <caption>Exemple 1 : Résoudre une requête avec repli cache</caption>
-     * const response = await NSW.handleRequest('/api/items', { strategy: 'network-first' });
+     * const response = await NServiceWorker.handleRequest('/api/items', { strategy: 'network-first' });
      * console.log(response?.status);
      *
      * @example <caption>Exemple 2 : Résoudre une navigation via le point d'entrée</caption>
-     * NSW.setEntryPoint('/index.html');
-     * const navRes = await NSW.handleRequest('/dashboard/settings', { mode: 'navigate' });
+     * NServiceWorker.setEntryPoint('/index.html');
+     * const navRes = await NServiceWorker.handleRequest('/dashboard/settings', { mode: 'navigate' });
      */
     static async handleRequest(requestOrUrl, init = {}) {
-        const initOpts = NJson.isPlainObject(init) ? init : NJson.parse(init, {});
-        const parsed = NSW.#parseRequestInput(requestOrUrl, initOpts);
+        const initOpts = NServiceWorker.#toOptions(init) || {};
+        const parsed = NServiceWorker.#parseRequestInput(requestOrUrl, initOpts);
         if (!parsed.url) {
             return null;
         }
 
-        const route = NSW.#matchRoute(parsed.url, parsed);
-        const strategy = initOpts.strategy || route?.strategy || NSW.#defaultStrategy;
-        const ttl = initOpts.ttl ?? route?.ttl ?? NSW.#defaultTtl;
+        const route = NServiceWorker.#matchRoute(parsed.url, parsed);
+        const strategy = initOpts.strategy || route?.strategy || NServiceWorker.#defaultStrategy;
+        const ttl = initOpts.ttl ?? route?.ttl ?? NServiceWorker.#defaultTtl;
         const tags = route?.tags || [];
 
-        NSW.#emit('intercept', {
+        NServiceWorker.#emit('intercept', {
             url: parsed.url,
             method: parsed.method,
             strategy,
             isNavigation: parsed.isNavigation
         });
 
-        if (parsed.isNavigation && NSW.#entryPoint) {
-            return await NSW.#handleNavigationWithEntryPoint(parsed, strategy, ttl);
+        if (parsed.isNavigation && NServiceWorker.#entryPoint) {
+            return await NServiceWorker.#handleNavigationWithEntryPoint(parsed, strategy, ttl);
         }
 
         switch (strategy) {
             case 'cache-only':
-                return await NSW.#strategyCacheOnly(parsed.url);
+                return await NServiceWorker.#strategyCacheOnly(parsed.url);
 
             case 'network-only':
-                return await NSW.#strategyNetworkOnly(parsed);
+                return await NServiceWorker.#strategyNetworkOnly(parsed);
 
             case 'cache-first':
-                return await NSW.#strategyCacheFirst(parsed, ttl, tags);
+                return await NServiceWorker.#strategyCacheFirst(parsed, ttl, tags);
 
             case 'stale-while-revalidate':
-                return await NSW.#strategyStaleWhileRevalidate(parsed, ttl, tags);
+                return await NServiceWorker.#strategyStaleWhileRevalidate(parsed, ttl, tags);
 
             case 'network-first':
             default:
-                return await NSW.#strategyNetworkFirst(parsed, ttl, tags);
+                return await NServiceWorker.#strategyNetworkFirst(parsed, ttl, tags);
         }
     }
 
     /**
-     * Résout une URL ou un chemin de fichier en Data URL exploitable hors-ligne
-     * via `NCache`, `NFile` ou le réseau.
+     * Résout une URL ou un chemin de fichier en Data URL exploitable hors-ligne.
      *
      * @static
      * @async
@@ -780,26 +806,33 @@ export class NSW {
      * @returns {Promise<string>} Data URL ou l'URL d'origine en repli.
      *
      * @example <caption>Exemple 1 : Obtenir une URL hors-ligne pour une image</caption>
-     * const src = await NSW.resolveFileUrl('/assets/logo.png');
+     * const src = await NServiceWorker.resolveFileUrl('/assets/logo.png');
      * console.log(typeof src); // 'string'
      *
      * @example <caption>Exemple 2 : Résoudre un fichier enregistré dans NFile</caption>
      * await NFile.writeText('local/hello.txt', 'Contenu local');
-     * const fileUrl = await NSW.resolveFileUrl('local/hello.txt');
+     * const fileUrl = await NServiceWorker.resolveFileUrl('local/hello.txt');
      * console.log(fileUrl.startsWith('data:')); // true
      */
     static async resolveFileUrl(urlOrPath, options = {}) {
-        if (typeof urlOrPath !== 'string' || !urlOrPath.trim()) {
+        if (!NStr.isString(urlOrPath) || NStr.isEmpty(NStr.trim(urlOrPath))) {
             return '';
         }
-        const target = urlOrPath.trim();
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const target = NStr.trim(urlOrPath);
+        const opts = NServiceWorker.#toOptions(options) || {};
 
         try {
             if (!opts.forceRefresh) {
-                const cachedDataUrl = await NCache.matchUrl(target, { format: 'dataUrl' });
-                if (cachedDataUrl) {
-                    return cachedDataUrl;
+                const cachedRes = await NCache.match(target);
+                if (cachedRes) {
+                    if (NServiceWorker.#isCacheEntryExpired(cachedRes)) {
+                        await NCache.delete(target);
+                    } else {
+                        const dataUrl = await NServiceWorker.#responseToDataUrl(cachedRes, target);
+                        if (dataUrl) {
+                            return dataUrl;
+                        }
+                    }
                 }
             }
 
@@ -810,35 +843,37 @@ export class NSW {
                 }
             }
 
-            const fetchedDataUrl = await NCache.cacheUrl(target, {
-                ttl: opts.ttl ?? NSW.#defaultTtl,
-                forceRefresh: Boolean(opts.forceRefresh),
-                format: 'dataUrl'
-            });
+            const netRes = await NServiceWorker.#performNetworkFetch(target, { method: 'GET', headers: {} });
+            if (netRes && netRes.ok) {
+                await NServiceWorker.#cacheNetworkResponse(target, netRes, opts.ttl ?? NServiceWorker.#defaultTtl);
+                const fetchedDataUrl = await NServiceWorker.#responseToDataUrl(netRes, target);
+                if (fetchedDataUrl) {
+                    return fetchedDataUrl;
+                }
+            }
 
-            return fetchedDataUrl || target;
+            return target;
         } catch {
             return target;
         }
     }
 
     /**
-     * Attache les écouteurs standards (`install`, `activate`, `fetch`, `message`)
-     * dans un `ServiceWorkerGlobalScope`.
+     * Attache les écouteurs standards dans un contexte Service Worker.
      *
      * @static
      * @method installServiceWorkerListeners
      * @returns {boolean} `true` si les écouteurs ont été attachés.
      *
      * @example <caption>Exemple 1 : Dans un fichier sw.js dédié</caption>
-     * NSW.configure({ entryPoint: '/index.html', precache: ['/index.html', '/app.js'] });
-     * NSW.installServiceWorkerListeners();
+     * NServiceWorker.configure({ entryPoint: '/index.html', precache: ['/index.html', '/app.js'] });
+     * NServiceWorker.installServiceWorkerListeners();
      *
      * @example <caption>Exemple 2 : Vérifier le type de retour</caption>
-     * console.log(typeof NSW.installServiceWorkerListeners()); // 'boolean'
+     * console.log(typeof NServiceWorker.installServiceWorkerListeners()); // 'boolean'
      */
     static installServiceWorkerListeners() {
-        if (NSW.#isWorkerScopeAttached || typeof self === 'undefined' || typeof self.addEventListener !== 'function') {
+        if (NServiceWorker.#isWorkerScopeAttached || typeof self === 'undefined' || typeof self.addEventListener !== 'function') {
             return false;
         }
 
@@ -847,7 +882,7 @@ export class NSW {
                 self.skipWaiting();
             }
             if (typeof event.waitUntil === 'function') {
-                event.waitUntil(NSW.precache(NSW.#precacheUrls));
+                event.waitUntil(NServiceWorker.precache(NServiceWorker.#precacheUrls));
             }
         });
 
@@ -862,13 +897,13 @@ export class NSW {
             if (!req || req.method !== 'GET') {
                 return;
             }
-            const parsed = NSW.#parseRequestInput(req, {});
-            if (!NSW.#shouldIntercept(parsed.url, parsed)) {
+            const parsed = NServiceWorker.#parseRequestInput(req, {});
+            if (!NServiceWorker.#shouldIntercept(parsed.url, parsed)) {
                 return;
             }
             if (typeof event.respondWith === 'function') {
                 event.respondWith(
-                    NSW.handleRequest(req).then((res) => {
+                    NServiceWorker.handleRequest(req).then((res) => {
                         if (res) return res;
                         return fetch(req);
                     })
@@ -882,48 +917,48 @@ export class NSW {
                 return;
             }
             if (data.type === 'NLIB_SW_CONFIG' && data.config) {
-                NSW.configure(data.config);
+                NServiceWorker.configure(data.config);
                 if (Array.isArray(data.config.precache) && data.config.precache.length > 0) {
-                    NSW.precache(data.config.precache);
+                    NServiceWorker.precache(data.config.precache);
                 }
             }
         });
 
-        NSW.#isWorkerScopeAttached = true;
+        NServiceWorker.#isWorkerScopeAttached = true;
         return true;
     }
 
     /**
-     * Désactive le Monkey Patching, réinitialise la configuration et libère le bus d'événements.
+     * Réinitialise la configuration et libère les ressources actives.
      *
      * @static
      * @method destroy
      * @returns {void}
      *
-     * @example <caption>Exemple 1 : Réinitialiser NSW</caption>
-     * NSW.destroy();
-     * console.log(NSW.isEnabled); // false
+     * @example <caption>Exemple 1 : Réinitialiser NServiceWorker</caption>
+     * NServiceWorker.destroy();
+     * console.log(NServiceWorker.isEnabled); // false
      *
      * @example <caption>Exemple 2 : Nettoyage en fin de cycle</caption>
-     * NSW.destroy();
-     * console.log(NSW.mode); // 'inactive'
+     * NServiceWorker.destroy();
+     * console.log(NServiceWorker.mode); // 'inactive'
      */
     static destroy() {
-        NSW.disableMonkeyPatch();
-        NSW.#enabled = false;
-        NSW.#mode = 'inactive';
-        NSW.#swUrl = null;
-        NSW.#scope = '/';
-        NSW.#entryPoint = null;
-        NSW.#defaultStrategy = 'network-first';
-        NSW.#defaultTtl = 0;
-        NSW.#interceptAllGet = true;
-        NSW.#precacheUrls = [];
-        NSW.#routes = [];
-        NSW.#shouldInterceptFn = null;
-        NSW.#registration = null;
-        NSW.#event?.clear?.();
-        NSW.#event = null;
+        NServiceWorker.disableMonkeyPatch();
+        NServiceWorker.#enabled = false;
+        NServiceWorker.#mode = 'inactive';
+        NServiceWorker.#swUrl = null;
+        NServiceWorker.#scope = '/';
+        NServiceWorker.#entryPoint = null;
+        NServiceWorker.#defaultStrategy = 'network-first';
+        NServiceWorker.#defaultTtl = 0;
+        NServiceWorker.#interceptAllGet = true;
+        NServiceWorker.#precacheUrls = [];
+        NServiceWorker.#routes = [];
+        NServiceWorker.#shouldInterceptFn = null;
+        NServiceWorker.#registration = null;
+        NServiceWorker.#event?.clear?.();
+        NServiceWorker.#event = null;
     }
 
     // =========================================================================
@@ -931,7 +966,7 @@ export class NSW {
     // =========================================================================
 
     /**
-     * Gère les navigations de pages avec repli sur le point d'entrée unique (`#entryPoint`).
+     * Gère les navigations avec repli sur le point d'entrée unique.
      *
      * @static
      * @private
@@ -943,48 +978,48 @@ export class NSW {
      * @returns {Promise<Response|Object>} Réponse résolue.
      *
      * @example <caption>Exemple 1 : Navigation avec cache-first</caption>
-     * // await NSW.#handleNavigationWithEntryPoint(parsed, 'cache-first', 0);
+     * // await NServiceWorker.#handleNavigationWithEntryPoint(parsed, 'cache-first', 0);
      *
      * @example <caption>Exemple 2 : Navigation hors-ligne</caption>
-     * // await NSW.#handleNavigationWithEntryPoint(parsed, 'network-first', 60);
+     * // await NServiceWorker.#handleNavigationWithEntryPoint(parsed, 'network-first', 60);
      */
     static async #handleNavigationWithEntryPoint(parsed, strategy, ttl) {
-        const entryUrl = NSW.#entryPoint;
+        const entryUrl = NServiceWorker.#entryPoint;
 
         if (NEnv.isOffline || strategy === 'cache-first' || strategy === 'cache-only') {
-            const cachedEntry = await NSW.#readCachedOrFileResponse(entryUrl);
+            const cachedEntry = await NServiceWorker.#readCachedOrFileResponse(entryUrl);
             if (cachedEntry) {
-                NSW.#emit('offlineFallback', { url: parsed.url, entryPoint: entryUrl });
+                NServiceWorker.#emit('offlineFallback', { url: parsed.url, entryPoint: entryUrl });
                 return cachedEntry;
             }
         }
 
         try {
-            const netRes = await NSW.#performNetworkFetch(parsed.url, parsed);
+            const netRes = await NServiceWorker.#performNetworkFetch(parsed.url, parsed);
             if (netRes && netRes.ok) {
-                await NCache.putResponse(parsed.url, netRes.clone ? netRes.clone() : netRes.data, { ttl });
+                await NServiceWorker.#cacheNetworkResponse(parsed.url, netRes, ttl);
                 return netRes;
             }
         } catch {
             // Repli sur le cache ci-dessous
         }
 
-        const cachedExact = await NSW.#readCachedOrFileResponse(parsed.url);
+        const cachedExact = await NServiceWorker.#readCachedOrFileResponse(parsed.url);
         if (cachedExact) {
             return cachedExact;
         }
 
-        const cachedEntryPoint = await NSW.#readCachedOrFileResponse(entryUrl);
+        const cachedEntryPoint = await NServiceWorker.#readCachedOrFileResponse(entryUrl);
         if (cachedEntryPoint) {
-            NSW.#emit('offlineFallback', { url: parsed.url, entryPoint: entryUrl });
+            NServiceWorker.#emit('offlineFallback', { url: parsed.url, entryPoint: entryUrl });
             return cachedEntryPoint;
         }
 
-        return NSW.#createOfflineErrorResponse(parsed.url);
+        return NServiceWorker.#createOfflineErrorResponse(parsed.url);
     }
 
     /**
-     * Stratégie `cache-first` : cherche dans le cache ou les fichiers locaux, sinon réseau puis mise en cache.
+     * Applique la stratégie `cache-first` sur une requête.
      *
      * @static
      * @private
@@ -996,21 +1031,21 @@ export class NSW {
      * @returns {Promise<Response|Object>} Réponse résolue.
      *
      * @example <caption>Exemple 1 : Lecture cache-first</caption>
-     * // await NSW.#strategyCacheFirst(parsed, 3600, []);
+     * // await NServiceWorker.#strategyCacheFirst(parsed, 3600, []);
      *
      * @example <caption>Exemple 2 : Avec tags</caption>
-     * // await NSW.#strategyCacheFirst(parsed, 3600, ['assets']);
+     * // await NServiceWorker.#strategyCacheFirst(parsed, 3600, ['assets']);
      */
     static async #strategyCacheFirst(parsed, ttl, tags) {
-        const cached = await NSW.#readCachedOrFileResponse(parsed.url);
+        const cached = await NServiceWorker.#readCachedOrFileResponse(parsed.url);
         if (cached) {
             return cached;
         }
-        return await NSW.#fetchAndCache(parsed, ttl, tags);
+        return await NServiceWorker.#fetchAndCache(parsed, ttl, tags);
     }
 
     /**
-     * Stratégie `network-first` : interroge le réseau et met à jour le cache, avec repli sur le cache.
+     * Applique la stratégie `network-first` sur une requête.
      *
      * @static
      * @private
@@ -1022,21 +1057,17 @@ export class NSW {
      * @returns {Promise<Response|Object>} Réponse résolue.
      *
      * @example <caption>Exemple 1 : Lecture network-first</caption>
-     * // await NSW.#strategyNetworkFirst(parsed, 600, []);
+     * // await NServiceWorker.#strategyNetworkFirst(parsed, 600, []);
      *
      * @example <caption>Exemple 2 : Avec tags</caption>
-     * // await NSW.#strategyNetworkFirst(parsed, 600, ['api']);
+     * // await NServiceWorker.#strategyNetworkFirst(parsed, 600, ['api']);
      */
     static async #strategyNetworkFirst(parsed, ttl, tags) {
         if (!NEnv.isOffline) {
             try {
-                const netRes = await NSW.#performNetworkFetch(parsed.url, parsed);
+                const netRes = await NServiceWorker.#performNetworkFetch(parsed.url, parsed);
                 if (netRes && netRes.ok) {
-                    await NCache.putResponse(
-                        parsed.url,
-                        typeof netRes.clone === 'function' ? netRes.clone() : netRes,
-                        { ttl, tags }
-                    );
+                    await NServiceWorker.#cacheNetworkResponse(parsed.url, netRes, ttl, tags);
                     return netRes;
                 }
             } catch {
@@ -1044,17 +1075,17 @@ export class NSW {
             }
         }
 
-        const cached = await NSW.#readCachedOrFileResponse(parsed.url);
+        const cached = await NServiceWorker.#readCachedOrFileResponse(parsed.url);
         if (cached) {
-            NSW.#emit('offlineFallback', { url: parsed.url });
+            NServiceWorker.#emit('offlineFallback', { url: parsed.url });
             return cached;
         }
 
-        return NSW.#createOfflineErrorResponse(parsed.url);
+        return NServiceWorker.#createOfflineErrorResponse(parsed.url);
     }
 
     /**
-     * Stratégie `stale-while-revalidate` : sert immédiatement le cache tout en rafraîchissant en arrière-plan.
+     * Applique la stratégie `stale-while-revalidate` sur une requête.
      *
      * @static
      * @private
@@ -1066,14 +1097,14 @@ export class NSW {
      * @returns {Promise<Response|Object>} Réponse résolue.
      *
      * @example <caption>Exemple 1 : Réponse immédiate depuis le cache</caption>
-     * // await NSW.#strategyStaleWhileRevalidate(parsed, 300, []);
+     * // await NServiceWorker.#strategyStaleWhileRevalidate(parsed, 300, []);
      *
      * @example <caption>Exemple 2 : Sans entrée en cache</caption>
-     * // await NSW.#strategyStaleWhileRevalidate(parsed, 300, ['catalog']);
+     * // await NServiceWorker.#strategyStaleWhileRevalidate(parsed, 300, ['catalog']);
      */
     static async #strategyStaleWhileRevalidate(parsed, ttl, tags) {
-        const cached = await NSW.#readCachedOrFileResponse(parsed.url);
-        const networkPromise = NSW.#fetchAndCache(parsed, ttl, tags);
+        const cached = await NServiceWorker.#readCachedOrFileResponse(parsed.url);
+        const networkPromise = NServiceWorker.#fetchAndCache(parsed, ttl, tags);
 
         if (cached) {
             return cached;
@@ -1082,7 +1113,7 @@ export class NSW {
     }
 
     /**
-     * Stratégie `cache-only` : lit uniquement depuis `NCache` ou `NFile`.
+     * Applique la stratégie `cache-only` sur une URL.
      *
      * @static
      * @private
@@ -1092,18 +1123,18 @@ export class NSW {
      * @returns {Promise<Response|Object>} Réponse résolue.
      *
      * @example <caption>Exemple 1 : Lecture en cache</caption>
-     * // await NSW.#strategyCacheOnly('/api/items');
+     * // await NServiceWorker.#strategyCacheOnly('/api/items');
      *
      * @example <caption>Exemple 2 : Ressource absente</caption>
-     * // await NSW.#strategyCacheOnly('/inconnu'); // 503 offline
+     * // await NServiceWorker.#strategyCacheOnly('/inconnu'); // 503 offline
      */
     static async #strategyCacheOnly(url) {
-        const cached = await NSW.#readCachedOrFileResponse(url);
-        return cached || NSW.#createOfflineErrorResponse(url);
+        const cached = await NServiceWorker.#readCachedOrFileResponse(url);
+        return cached || NServiceWorker.#createOfflineErrorResponse(url);
     }
 
     /**
-     * Stratégie `network-only` : interroge uniquement le réseau sans utiliser le cache.
+     * Applique la stratégie `network-only` sur une requête.
      *
      * @static
      * @private
@@ -1113,22 +1144,22 @@ export class NSW {
      * @returns {Promise<Response|Object>} Réponse résolue.
      *
      * @example <caption>Exemple 1 : Requête réseau directe</caption>
-     * // await NSW.#strategyNetworkOnly(parsed);
+     * // await NServiceWorker.#strategyNetworkOnly(parsed);
      *
      * @example <caption>Exemple 2 : Repli hors-ligne 503 en cas d'échec</caption>
-     * // await NSW.#strategyNetworkOnly(parsed);
+     * // await NServiceWorker.#strategyNetworkOnly(parsed);
      */
     static async #strategyNetworkOnly(parsed) {
         try {
-            const netRes = await NSW.#performNetworkFetch(parsed.url, parsed);
-            return netRes || NSW.#createOfflineErrorResponse(parsed.url);
+            const netRes = await NServiceWorker.#performNetworkFetch(parsed.url, parsed);
+            return netRes || NServiceWorker.#createOfflineErrorResponse(parsed.url);
         } catch {
-            return NSW.#createOfflineErrorResponse(parsed.url);
+            return NServiceWorker.#createOfflineErrorResponse(parsed.url);
         }
     }
 
     /**
-     * Exécute la requête réseau et enregistre la réponse dans `NCache`.
+     * Exécute la requête réseau et met en cache la réponse obtenue.
      *
      * @static
      * @private
@@ -1140,32 +1171,28 @@ export class NSW {
      * @returns {Promise<Response|Object>} Réponse résolue.
      *
      * @example <caption>Exemple 1 : Mise en cache réseau</caption>
-     * // await NSW.#fetchAndCache(parsed, 3600, []);
+     * // await NServiceWorker.#fetchAndCache(parsed, 3600, []);
      *
      * @example <caption>Exemple 2 : Repli sur cache en cas d'erreur</caption>
-     * // await NSW.#fetchAndCache(parsed, 3600, ['api']);
+     * // await NServiceWorker.#fetchAndCache(parsed, 3600, ['api']);
      */
     static async #fetchAndCache(parsed, ttl, tags) {
         try {
-            const netRes = await NSW.#performNetworkFetch(parsed.url, parsed);
+            const netRes = await NServiceWorker.#performNetworkFetch(parsed.url, parsed);
             if (netRes && netRes.ok) {
-                await NCache.putResponse(
-                    parsed.url,
-                    typeof netRes.clone === 'function' ? netRes.clone() : netRes,
-                    { ttl, tags }
-                );
+                await NServiceWorker.#cacheNetworkResponse(parsed.url, netRes, ttl, tags);
                 return netRes;
             }
         } catch {
             // Repli sur cache éventuel
         }
 
-        const cached = await NSW.#readCachedOrFileResponse(parsed.url);
-        return cached || NSW.#createOfflineErrorResponse(parsed.url);
+        const cached = await NServiceWorker.#readCachedOrFileResponse(parsed.url);
+        return cached || NServiceWorker.#createOfflineErrorResponse(parsed.url);
     }
 
     /**
-     * Cherche une réponse dans `NCache` ou dans `NFile`.
+     * Recherche une réponse dans le cache ou les fichiers locaux.
      *
      * @static
      * @private
@@ -1175,27 +1202,31 @@ export class NSW {
      * @returns {Promise<Response|Object|null>} Réponse trouvée ou `null`.
      *
      * @example <caption>Exemple 1 : Lecture depuis NCache</caption>
-     * // await NSW.#readCachedOrFileResponse('/index.html');
+     * // await NServiceWorker.#readCachedOrFileResponse('/index.html');
      *
      * @example <caption>Exemple 2 : Lecture depuis NFile</caption>
-     * // await NSW.#readCachedOrFileResponse('local/config.json');
+     * // await NServiceWorker.#readCachedOrFileResponse('local/config.json');
      */
     static async #readCachedOrFileResponse(url) {
         if (!url) {
             return null;
         }
 
-        const cachedRes = await NCache.matchUrl(url, { format: 'response' });
+        const cachedRes = await NCache.match(url);
         if (cachedRes) {
-            return cachedRes;
+            if (NServiceWorker.#isCacheEntryExpired(cachedRes)) {
+                await NCache.delete(url);
+            } else {
+                return cachedRes;
+            }
         }
 
         const cleanPath = url.split('?')[0].split('#')[0];
         if (await NFile.exists(cleanPath)) {
-            const fileRead = await NFile.read(cleanPath, { format: 'bytes' });
-            if (fileRead.ok && fileRead.data) {
-                return NSW.#buildResponse(fileRead.data, 200, {
-                    'content-type': fileRead.mimeType || NFile.getMimeType(cleanPath)
+            const fileBytes = await NFile.read(cleanPath, { format: 'bytes' });
+            if (fileBytes !== null) {
+                return NServiceWorker.#buildResponse(fileBytes, 200, {
+                    'content-type': NFile.getMimeType(cleanPath)
                 });
             }
         }
@@ -1204,7 +1235,7 @@ export class NSW {
     }
 
     /**
-     * Exécute un appel réseau réel sans repasser par le Monkey Patch de `fetch`.
+     * Exécute une requête réseau directe.
      *
      * @static
      * @private
@@ -1215,31 +1246,33 @@ export class NSW {
      * @returns {Promise<Response|Object|null>} Réponse réseau ou `null`.
      *
      * @example <caption>Exemple 1 : Appel réseau direct</caption>
-     * // await NSW.#performNetworkFetch('/api/data', parsed);
+     * // await NServiceWorker.#performNetworkFetch('/api/data', parsed);
      *
      * @example <caption>Exemple 2 : Fallback via NNetwork</caption>
-     * // await NSW.#performNetworkFetch('/api/data', parsed);
+     * // await NServiceWorker.#performNetworkFetch('/api/data', parsed);
      */
     static async #performNetworkFetch(url, parsed) {
-        const fetchFn = NSW.#originalFetch || (typeof globalThis !== 'undefined' ? globalThis.fetch : null);
+        const fetchFn = NServiceWorker.#originalFetch || (typeof globalThis !== 'undefined' ? globalThis.fetch : null);
         if (typeof fetchFn === 'function') {
             return await fetchFn(parsed.rawInput || url, parsed.rawInit);
         }
 
-        const netRes = await NNetwork.get(url, {
+        const netRes = await NNetwork.get({
+            url,
             headers: parsed.headers,
             responseType: 'arraybuffer'
         });
 
-        if (!netRes || !netRes.ok) {
+        if (!netRes || !netRes.status) {
             return null;
         }
 
-        return NSW.#buildResponse(netRes.data, netRes.status || 200, netRes.headers || {});
+        const bytes = await NFile.toUint8Array(netRes.data);
+        return NServiceWorker.#buildResponse(bytes, netRes.httpStatus || 200, netRes.headers || {});
     }
 
     /**
-     * Intercepte un appel à `globalThis.fetch` lorsque le Monkey Patching est actif.
+     * Intercepte un appel réseau lorsque le Monkey Patching est actif.
      *
      * @static
      * @private
@@ -1250,27 +1283,27 @@ export class NSW {
      * @returns {Promise<Response|Object>} Réponse interceptée ou réseau.
      *
      * @example <caption>Exemple 1 : Requête interceptée</caption>
-     * // await NSW.#handlePatchedFetch('/api/items', {});
+     * // await NServiceWorker.#handlePatchedFetch('/api/items', {});
      *
      * @example <caption>Exemple 2 : Requête passante</caption>
-     * // await NSW.#handlePatchedFetch('data:text/plain,ok', {});
+     * // await NServiceWorker.#handlePatchedFetch('data:text/plain,ok', {});
      */
     static async #handlePatchedFetch(input, init = {}) {
-        const parsed = NSW.#parseRequestInput(input, init);
-        if (!NSW.#shouldIntercept(parsed.url, parsed)) {
-            return await NSW.#originalFetch(input, init);
+        const parsed = NServiceWorker.#parseRequestInput(input, init);
+        if (!NServiceWorker.#shouldIntercept(parsed.url, parsed)) {
+            return await NServiceWorker.#originalFetch(input, init);
         }
 
-        const handled = await NSW.handleRequest(input, init);
+        const handled = await NServiceWorker.handleRequest(input, init);
         if (handled) {
             return handled;
         }
 
-        return await NSW.#originalFetch(input, init);
+        return await NServiceWorker.#originalFetch(input, init);
     }
 
     /**
-     * Alimente une instance `XMLHttpRequest` interceptée avec une `Response`.
+     * Alimente une instance `XMLHttpRequest` avec une réponse résolue.
      *
      * @static
      * @private
@@ -1281,10 +1314,10 @@ export class NSW {
      * @returns {Promise<void>}
      *
      * @example <caption>Exemple 1 : Réponse texte</caption>
-     * // await NSW.#fulfillXhrWithResponse(xhr, response);
+     * // await NServiceWorker.#fulfillXhrWithResponse(xhr, response);
      *
      * @example <caption>Exemple 2 : Réponse JSON</caption>
-     * // await NSW.#fulfillXhrWithResponse(xhr, jsonResponse);
+     * // await NServiceWorker.#fulfillXhrWithResponse(xhr, jsonResponse);
      */
     static async #fulfillXhrWithResponse(xhr, response) {
         let bytes;
@@ -1349,7 +1382,7 @@ export class NSW {
     }
 
     /**
-     * Analyse une entrée `fetch` (`string`, `URL` ou `Request`) et ses options `init`.
+     * Analyse une entrée de requête et ses options associées.
      *
      * @static
      * @private
@@ -1359,10 +1392,10 @@ export class NSW {
      * @returns {{ url: string, method: string, headers: Object, mode: string, isNavigation: boolean, rawInput: any, rawInit: Object }}
      *
      * @example <caption>Exemple 1 : Chaîne URL</caption>
-     * // NSW.#parseRequestInput('/api/items', { method: 'GET' });
+     * // NServiceWorker.#parseRequestInput('/api/items', { method: 'GET' });
      *
      * @example <caption>Exemple 2 : Navigation</caption>
-     * // NSW.#parseRequestInput('/dashboard', { mode: 'navigate' });
+     * // NServiceWorker.#parseRequestInput('/dashboard', { mode: 'navigate' });
      */
     static #parseRequestInput(input, init = {}) {
         let url = '';
@@ -1370,32 +1403,32 @@ export class NSW {
         let mode = init?.mode || '';
         const headers = {};
 
-        if (typeof input === 'string') {
-            url = input.trim();
+        if (NStr.isString(input)) {
+            url = NStr.trim(input);
         } else if (typeof URL !== 'undefined' && input instanceof URL) {
             url = input.href;
         } else if (input && typeof input === 'object') {
             url = String(input.url || '');
-            if (input.method) method = String(input.method).toUpperCase();
+            if (input.method) method = NStr.toUpper(String(input.method));
             if (input.mode && !mode) mode = input.mode;
             if (input.headers && typeof input.headers.forEach === 'function') {
                 input.headers.forEach((v, k) => {
-                    headers[k.toLowerCase()] = v;
+                    headers[NStr.toLower(k)] = v;
                 });
             }
         }
 
         if (init?.method) {
-            method = String(init.method).toUpperCase();
+            method = NStr.toUpper(String(init.method));
         }
         if (init?.headers) {
             if (typeof init.headers.forEach === 'function') {
                 init.headers.forEach((v, k) => {
-                    headers[k.toLowerCase()] = v;
+                    headers[NStr.toLower(k)] = v;
                 });
             } else if (typeof init.headers === 'object') {
                 for (const [k, v] of Object.entries(init.headers)) {
-                    headers[k.toLowerCase()] = String(v);
+                    headers[NStr.toLower(k)] = String(v);
                 }
             }
         }
@@ -1405,8 +1438,8 @@ export class NSW {
         const ext = NFile.getExtension(cleanPath);
         const isNavigation =
             mode === 'navigate' ||
-            accept.includes('text/html') ||
-            (method === 'GET' && !ext && !cleanPath.includes('/api/'));
+            NStr.contains(accept, 'text/html') ||
+            (method === 'GET' && NStr.isEmpty(ext) && !NStr.contains(cleanPath, '/api/'));
 
         return {
             url,
@@ -1420,7 +1453,7 @@ export class NSW {
     }
 
     /**
-     * Détermine si une requête doit être interceptée par `NSW`.
+     * Détermine si une requête doit être interceptée par `NServiceWorker`.
      *
      * @static
      * @private
@@ -1430,29 +1463,29 @@ export class NSW {
      * @returns {boolean} `true` si la requête doit être interceptée.
      *
      * @example <caption>Exemple 1 : URL GET classique</caption>
-     * // NSW.#shouldIntercept('/api/data', { method: 'GET' }); // true
+     * // NServiceWorker.#shouldIntercept('/api/data', { method: 'GET' }); // true
      *
      * @example <caption>Exemple 2 : URL data: ignorée</caption>
-     * // NSW.#shouldIntercept('data:text/plain,ok', { method: 'GET' }); // false
+     * // NServiceWorker.#shouldIntercept('data:text/plain,ok', { method: 'GET' }); // false
      */
     static #shouldIntercept(url, parsed) {
-        if (!url || url.startsWith('data:') || url.startsWith('blob:')) {
+        if (NStr.isEmpty(url) || NStr.startsWith(url, 'data:') || NStr.startsWith(url, 'blob:')) {
             return false;
         }
-        if (typeof NSW.#shouldInterceptFn === 'function') {
+        if (typeof NServiceWorker.#shouldInterceptFn === 'function') {
             try {
-                return Boolean(NSW.#shouldInterceptFn(url, parsed));
+                return Boolean(NServiceWorker.#shouldInterceptFn(url, parsed));
             } catch {
                 return false;
             }
         }
-        if (NSW.#matchRoute(url, parsed)) {
+        if (NServiceWorker.#matchRoute(url, parsed)) {
             return true;
         }
         if (parsed.method !== 'GET') {
             return false;
         }
-        return NSW.#interceptAllGet;
+        return NServiceWorker.#interceptAllGet;
     }
 
     /**
@@ -1463,18 +1496,18 @@ export class NSW {
      * @method #matchRoute
      * @param {string} url - URL à tester.
      * @param {Object} parsed - Métadonnées de la requête.
-     * @returns {NSWRoute|null} Règle correspondante ou `null`.
+     * @returns {NServiceWorkerRoute|null} Règle correspondante ou `null`.
      *
      * @example <caption>Exemple 1 : Correspondance par préfixe</caption>
-     * // NSW.#matchRoute('/api/users', { method: 'GET' });
+     * // NServiceWorker.#matchRoute('/api/users', { method: 'GET' });
      *
      * @example <caption>Exemple 2 : Aucune règle correspondante</caption>
-     * // NSW.#matchRoute('/autre', { method: 'GET' }); // null
+     * // NServiceWorker.#matchRoute('/autre', { method: 'GET' }); // null
      */
     static #matchRoute(url, parsed) {
-        for (let i = 0; i < NSW.#routes.length; i++) {
-            const route = NSW.#routes[i];
-            if (Array.isArray(route.methods) && !route.methods.includes(parsed.method)) {
+        for (let i = 0; i < NServiceWorker.#routes.length; i++) {
+            const route = NServiceWorker.#routes[i];
+            if (NArray.isArray(route.methods) && !NArray.contains(route.methods, parsed.method)) {
                 continue;
             }
             const matcher = route.match;
@@ -1488,11 +1521,12 @@ export class NSW {
                     // Ignore
                 }
             }
-            if (typeof matcher === 'string') {
-                if (matcher.startsWith('.') && url.split('?')[0].toLowerCase().endsWith(matcher.toLowerCase())) {
-                    return route;
-                }
-                if (url.includes(matcher)) {
+            if (NStr.isString(matcher)) {
+                if (NStr.startsWith(matcher, '.')) {
+                    if (NStr.endsWith(url.split('?')[0], matcher, false)) {
+                        return route;
+                    }
+                } else if (NStr.contains(url, matcher)) {
                     return route;
                 }
             }
@@ -1501,7 +1535,7 @@ export class NSW {
     }
 
     /**
-     * Synchronise la configuration actuelle vers le Service Worker natif via `postMessage`.
+     * Synchronise la configuration actuelle vers le Service Worker natif.
      *
      * @static
      * @private
@@ -1509,23 +1543,23 @@ export class NSW {
      * @returns {void}
      *
      * @example <caption>Exemple 1 : Synchronisation après enregistrement</caption>
-     * // NSW.#syncConfigToNativeSw();
+     * // NServiceWorker.#syncConfigToNativeSw();
      *
      * @example <caption>Exemple 2 : Sans enregistrement actif</caption>
-     * // NSW.#syncConfigToNativeSw();
+     * // NServiceWorker.#syncConfigToNativeSw();
      */
     static #syncConfigToNativeSw() {
-        const sw = NSW.#registration?.active || NSW.#registration?.waiting || NSW.#registration?.installing;
+        const sw = NServiceWorker.#registration?.active || NServiceWorker.#registration?.waiting || NServiceWorker.#registration?.installing;
         if (sw && typeof sw.postMessage === 'function') {
             try {
                 sw.postMessage({
                     type: 'NLIB_SW_CONFIG',
                     config: {
-                        entryPoint: NSW.#entryPoint,
-                        defaultStrategy: NSW.#defaultStrategy,
-                        defaultTtl: NSW.#defaultTtl,
-                        interceptAllGet: NSW.#interceptAllGet,
-                        precache: NSW.#precacheUrls
+                        entryPoint: NServiceWorker.#entryPoint,
+                        defaultStrategy: NServiceWorker.#defaultStrategy,
+                        defaultTtl: NServiceWorker.#defaultTtl,
+                        interceptAllGet: NServiceWorker.#interceptAllGet,
+                        precache: NServiceWorker.#precacheUrls
                     }
                 });
             } catch {
@@ -1535,7 +1569,7 @@ export class NSW {
     }
 
     /**
-     * Construit un objet `Response` (ou objet compatible) à partir d'octets, d'un statut et d'en-têtes.
+     * Construit une réponse HTTP à partir d'octets, d'un statut et d'en-têtes.
      *
      * @static
      * @private
@@ -1546,10 +1580,10 @@ export class NSW {
      * @returns {Response|Object} Réponse construite.
      *
      * @example <caption>Exemple 1 : Réponse 200</caption>
-     * // NSW.#buildResponse(bytes, 200, { 'content-type': 'text/plain' });
+     * // NServiceWorker.#buildResponse(bytes, 200, { 'content-type': 'text/plain' });
      *
      * @example <caption>Exemple 2 : Réponse 503</caption>
-     * // NSW.#buildResponse(bytes, 503, {});
+     * // NServiceWorker.#buildResponse(bytes, 503, {});
      */
     static #buildResponse(bytes, status = 200, headers = {}) {
         if (typeof Response !== 'undefined') {
@@ -1564,7 +1598,7 @@ export class NSW {
     }
 
     /**
-     * Construit une réponse d'erreur hors-ligne standardisée (503 Service Unavailable).
+     * Construit une réponse d'erreur hors-ligne standardisée.
      *
      * @static
      * @private
@@ -1573,10 +1607,10 @@ export class NSW {
      * @returns {Response|Object} Réponse 503.
      *
      * @example <caption>Exemple 1 : Réponse 503 JSON</caption>
-     * // NSW.#createOfflineErrorResponse('/api/items');
+     * // NServiceWorker.#createOfflineErrorResponse('/api/items');
      *
      * @example <caption>Exemple 2 : URL page</caption>
-     * // NSW.#createOfflineErrorResponse('/dashboard');
+     * // NServiceWorker.#createOfflineErrorResponse('/dashboard');
      */
     static #createOfflineErrorResponse(url) {
         const payload = NJson.stringify({
@@ -1586,9 +1620,122 @@ export class NSW {
             error: 'Ressource indisponible hors-ligne et absente du cache.'
         });
         const bytes = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(payload) : new Uint8Array(0);
-        return NSW.#buildResponse(bytes, 503, {
+        return NServiceWorker.#buildResponse(bytes, 503, {
             'content-type': 'application/json; charset=utf-8'
         });
+    }
+
+    /**
+     * Normalise un paramètre d'options en objet clé-valeur.
+     *
+     * @static
+     * @private
+     * @method #toOptions
+     * @param {any} value - Objet ou chaîne JSON candidate.
+     * @returns {Object|null} Objet d'options normalisé ou `null`.
+     *
+     * @example <caption>Exemple 1 : Normaliser un objet</caption>
+     * // NServiceWorker.#toOptions({ defaultTtl: 60 });
+     *
+     * @example <caption>Exemple 2 : Normaliser une chaîne JSON</caption>
+     * // NServiceWorker.#toOptions('{"defaultStrategy":"cache-first"}');
+     */
+    static #toOptions(value) {
+        const parsed = NJson.isNJson(value) && !NArray.isArray(value)
+            ? value
+            : (NStr.isString(value) ? NJson.parse(value, null) : null);
+        return NJson.isNJson(parsed) && !NArray.isArray(parsed) ? parsed : null;
+    }
+
+    /**
+     * Convertit une `Response` en Data URL.
+     *
+     * @static
+     * @private
+     * @async
+     * @method #responseToDataUrl
+     * @param {Response|Object} response - Réponse HTTP.
+     * @param {string} targetUrl - URL ou chemin cible.
+     * @returns {Promise<string>} Data URL ou chaîne vide.
+     *
+     * @example <caption>Exemple 1 : Convertir une réponse</caption>
+     * // await NServiceWorker.#responseToDataUrl(res, '/logo.png');
+     *
+     * @example <caption>Exemple 2 : Convertir une réponse texte</caption>
+     * // await NServiceWorker.#responseToDataUrl(res, '/hello.txt');
+     */
+    static async #responseToDataUrl(response, targetUrl) {
+        if (!response) {
+            return '';
+        }
+        if (typeof response.arrayBuffer === 'function') {
+            const source = typeof response.clone === 'function' ? response.clone() : response;
+            const buf = await source.arrayBuffer();
+            const mime = response.headers?.get?.('content-type') || NFile.getMimeType(targetUrl);
+            return await NFile.toDataUrl(new Uint8Array(buf), mime);
+        }
+        if (response.data !== undefined) {
+            const mime = response.headers?.['content-type'] || NFile.getMimeType(targetUrl);
+            return await NFile.toDataUrl(response.data, mime);
+        }
+        return '';
+    }
+
+    /**
+     * Vérifie si une entrée de cache a dépassé son horodatage d'expiration.
+     *
+     * @static
+     * @private
+     * @method #isCacheEntryExpired
+     * @param {Response|Object} response - Réponse lue depuis `NCache`.
+     * @returns {boolean} Indique si l'entrée est expirée.
+     *
+     * @example <caption>Exemple 1 : Vérifier une entrée fraîche</caption>
+     * // NServiceWorker.#isCacheEntryExpired(res); // false
+     *
+     * @example <caption>Exemple 2 : Vérifier une entrée expirée</caption>
+     * // NServiceWorker.#isCacheEntryExpired(expiredRes); // true
+     */
+    static #isCacheEntryExpired(response) {
+        const rawExp = response?.headers?.get?.('x-nlib-expires-at');
+        if (!rawExp) {
+            return false;
+        }
+        const expiresAt = NNumber.toFloat(rawExp, 0);
+        return NNumber.isPositive(expiresAt) && NDate.timestamp() > expiresAt;
+    }
+
+    /**
+     * Enregistre une réponse réseau valide dans `NCache`.
+     *
+     * @static
+     * @private
+     * @async
+     * @method #cacheNetworkResponse
+     * @param {string} url - URL de la ressource.
+     * @param {Response|Object} netRes - Réponse réseau.
+     * @param {number} [ttl=0] - Durée de vie en cache en secondes.
+     * @returns {Promise<boolean>} Indique si la mise en cache a réussi.
+     *
+     * @example <caption>Exemple 1 : Mettre en cache une réponse</caption>
+     * // await NServiceWorker.#cacheNetworkResponse('/api/items', res, 300);
+     *
+     * @example <caption>Exemple 2 : Mettre en cache un flux cloné</caption>
+     * // await NServiceWorker.#cacheNetworkResponse('/api/items', res.clone());
+     */
+    static async #cacheNetworkResponse(url, netRes, ttl = 0) {
+        let entry = typeof netRes.clone === 'function' ? netRes.clone() : netRes;
+        if (NNumber.isPositive(ttl) && typeof Response !== 'undefined' && entry instanceof Response) {
+            const headers = new Headers(entry.headers);
+            headers.set('x-nlib-expires-at', String(NDate.timestamp() + ttl * 1000));
+            const buf = await entry.arrayBuffer();
+            entry = new Response(buf, {
+                status: entry.status,
+                statusText: entry.statusText,
+                headers
+            });
+        }
+        return await NCache.put(url, entry);
     }
 
     /**
@@ -1602,16 +1749,16 @@ export class NSW {
      * @returns {void}
      *
      * @example <caption>Exemple 1 : Émission d'activation</caption>
-     * // NSW.#emit('enabled', { mode: 'monkey-patch' });
+     * // NServiceWorker.#emit('enabled', { mode: 'monkey-patch' });
      *
      * @example <caption>Exemple 2 : Émission de désactivation</caption>
-     * // NSW.#emit('disabled', {});
+     * // NServiceWorker.#emit('disabled', {});
      */
     static #emit(eventName, payload) {
-        if (NSW.#event && !NSW.#event.isEmpty) {
-            NSW.#event.emit(eventName, payload);
+        if (NServiceWorker.#event) {
+            NServiceWorker.#event.emit(eventName, payload);
         }
     }
 }
 
-export default NSW;
+export default NServiceWorker;

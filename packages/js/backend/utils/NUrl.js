@@ -5,7 +5,7 @@
  * la normalisation, la manipulation des paramètres de requête et l'obfuscation d'identifiants d'URL.
  */
 
-import { NJson } from './NJson.js';
+import { NCrypto } from './NCrypto.js';
 
 /**
  * @class NUrl
@@ -32,7 +32,7 @@ export class NUrl {
     // =========================================================================
 
     /**
-     * Instancie un objet `URL` natif (avec base factice si l'URL est relative).
+     * Instancie un objet `URL` natif (avec base factice `'http://nlib.local'` si l'URL est relative).
      *
      * @static
      * @private
@@ -61,7 +61,14 @@ export class NUrl {
             }
             return { instance: new URL(trimmed), isRelative: false };
         } catch {
-            if (trimmed.startsWith('/') || trimmed.startsWith('?') || trimmed.startsWith('#') || trimmed.startsWith('./') || trimmed.startsWith('../')) {
+            const hasScheme = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed);
+            const isRelativePath = trimmed.startsWith('/')
+                || trimmed.startsWith('?')
+                || trimmed.startsWith('#')
+                || trimmed.startsWith('./')
+                || trimmed.startsWith('../')
+                || (!hasScheme && !/\s/.test(trimmed) && trimmed.includes('/'));
+            if (isRelativePath) {
                 try {
                     return {
                         instance: new URL(trimmed, 'http://nlib.local'),
@@ -98,6 +105,149 @@ export class NUrl {
         return `${instance.pathname}${instance.search}${instance.hash}`;
     }
 
+    /**
+     * Convertit un objet ou une chaîne JSON en objet simple, ou retourne `fallback`.
+     *
+     * @static
+     * @private
+     * @method #parseObject
+     * @param {any} value - Valeur à analyser.
+     * @param {Object|null} [fallback={}] - Valeur de repli si l'entrée n'est pas un objet valide.
+     * @returns {Object|null} Objet simple extrait ou `fallback`.
+     *
+     * @example <caption>Exemple 1 : Objet déjà formé</caption>
+     * // this.#parseObject({ a: 1 }) -> { a: 1 }
+     *
+     * @example <caption>Exemple 2 : Chaîne JSON</caption>
+     * // this.#parseObject('{"a":1}') -> { a: 1 }
+     */
+    static #parseObject(value, fallback = {}) {
+        if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+            return value;
+        }
+        if (typeof value === 'string') {
+            const trimmed = value.trim();
+            if (!trimmed.startsWith('{')) {
+                return fallback;
+            }
+            try {
+                const parsed = JSON.parse(trimmed);
+                return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+                    ? parsed
+                    : fallback;
+            } catch {
+                return fallback;
+            }
+        }
+        return fallback;
+    }
+
+    /**
+     * Convertit une chaîne Base64 standard en Base64URL (RFC 4648 §5).
+     *
+     * @static
+     * @private
+     * @method #toBase64Url
+     * @param {string} base64 - Chaîne Base64 standard.
+     * @returns {string} Chaîne Base64URL sans remplissage `=`.
+     *
+     * @example <caption>Exemple 1 : Conversion Base64 vers Base64URL</caption>
+     * // this.#toBase64Url('ab+d/w==') -> 'ab-d_w'
+     *
+     * @example <caption>Exemple 2 : Chaîne vide</caption>
+     * // this.#toBase64Url('') -> ''
+     */
+    static #toBase64Url(base64) {
+        if (typeof base64 !== 'string' || base64.length === 0) {
+            return '';
+        }
+        return base64
+            .replace(/\+/g, '-')
+            .replace(/\//g, '_')
+            .replace(/=+$/, '');
+    }
+
+    /**
+     * Convertit une chaîne Base64URL (RFC 4648 §5) en Base64 standard.
+     *
+     * @static
+     * @private
+     * @method #fromBase64Url
+     * @param {string} base64Url - Chaîne Base64URL.
+     * @returns {string} Chaîne Base64 standard avec remplissage `=`, ou `''` si invalide.
+     *
+     * @example <caption>Exemple 1 : Conversion Base64URL vers Base64</caption>
+     * // this.#fromBase64Url('ab-d_w') -> 'ab+d/w=='
+     *
+     * @example <caption>Exemple 2 : Chaîne invalide</caption>
+     * // this.#fromBase64Url('   ') -> ''
+     */
+    static #fromBase64Url(base64Url) {
+        if (typeof base64Url !== 'string') {
+            return '';
+        }
+        const trimmed = base64Url.trim();
+        if (trimmed.length === 0) {
+            return '';
+        }
+        let b64 = trimmed.replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4 !== 0) {
+            b64 += '=';
+        }
+        return b64;
+    }
+
+    /**
+     * Calcule une somme de contrôle 16 bits à partir d'une clé et d'une charge utile.
+     *
+     * @static
+     * @private
+     * @method #computeIdChecksum
+     * @param {Uint8Array} keyBytes - Octets de la clé.
+     * @param {Uint8Array} payloadBytes - Octets de la charge utile.
+     * @returns {number} Somme de contrôle sur 16 bits.
+     *
+     * @example <caption>Exemple 1 : Calcul de checksum</caption>
+     * // this.#computeIdChecksum(keyBytes, payloadBytes) -> 0..65535
+     *
+     * @example <caption>Exemple 2 : Vérification d'intégrité</caption>
+     * // this.#computeIdChecksum(keyBytes, payloadBytes) === extractedChecksum
+     */
+    static #computeIdChecksum(keyBytes, payloadBytes) {
+        let checksum = 0x5a3c;
+        for (let i = 0; i < keyBytes.length; i++) {
+            checksum = ((checksum << 5) - checksum + keyBytes[i]) & 0xffff;
+        }
+        for (let i = 0; i < payloadBytes.length; i++) {
+            checksum = ((checksum << 5) - checksum + payloadBytes[i]) & 0xffff;
+        }
+        return checksum;
+    }
+
+    /**
+     * Applique un masquage XOR réversible octet par octet avec la clé fournie.
+     *
+     * @static
+     * @private
+     * @method #xorIdBytes
+     * @param {Uint8Array} bytes - Tableau d'octets à transformer sur place.
+     * @param {Uint8Array} keyBytes - Octets de la clé.
+     * @returns {Uint8Array} Tableau d'octets transformé.
+     *
+     * @example <caption>Exemple 1 : Masquage</caption>
+     * // this.#xorIdBytes(combined, keyBytes)
+     *
+     * @example <caption>Exemple 2 : Démasquage</caption>
+     * // this.#xorIdBytes(combined, keyBytes)
+     */
+    static #xorIdBytes(bytes, keyBytes) {
+        for (let i = 0; i < bytes.length; i++) {
+            const k = keyBytes[i % keyBytes.length] ^ ((i * 31 + 17) & 0xff);
+            bytes[i] = bytes[i] ^ k;
+        }
+        return bytes;
+    }
+
     // =========================================================================
     // Méthodes publiques — Validation & Vérifications
     // =========================================================================
@@ -109,9 +259,9 @@ export class NUrl {
      * @method isValid
      * @param {any} url - Valeur à tester.
      * @param {Object|string} [options={}] - Options de validation (objet ou JSON).
-     * @param {string[]} [options.allowedProtocols=['http:', 'https:']] - Protocoles autorisés.
+     * @param {string[]} [options.allowedProtocols=['http:', 'https:']] - Protocoles autorisés (un tableau vide rejette toute URL absolue).
      * @param {boolean} [options.allowRelative=false] - Si `true`, accepte également les chemins relatifs.
-     * @param {boolean} [options.requireTld=true] - Si `true`, exige un TLD (ou `'localhost'` / adresse IP) sur le nom d'hôte.
+     * @param {boolean} [options.requireTld=true] - Si `true`, exige un TLD (ou `'localhost'` / adresse IPv4 ou IPv6) sur le nom d'hôte.
      * @returns {boolean} `true` si l'URL est valide selon les critères, sinon `false`.
      *
      * @example <caption>Exemple 1 : URLs HTTP/HTTPS valides</caption>
@@ -126,7 +276,7 @@ export class NUrl {
         if (typeof url !== 'string' || url.trim().length === 0) {
             return false;
         }
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const opts = NUrl.#parseObject(options, {});
         const allowRelative = opts.allowRelative ?? false;
         const resolved = NUrl.#toUrlInstance(url);
         if (!resolved) {
@@ -136,16 +286,20 @@ export class NUrl {
             return allowRelative;
         }
 
-        const allowedProtocols = Array.isArray(opts.allowedProtocols)
-            ? opts.allowedProtocols
+        let allowedProtocols = ['http:', 'https:'];
+        if (Array.isArray(opts.allowedProtocols)) {
+            allowedProtocols = opts.allowedProtocols
                 .filter((p) => typeof p === 'string' && p.trim().length > 0)
                 .map((p) => {
                     const lower = p.trim().toLowerCase();
                     return lower.endsWith(':') ? lower : `${lower}:`;
-                })
-            : ['http:', 'https:'];
+                });
+            if (allowedProtocols.length === 0) {
+                return false;
+            }
+        }
 
-        if (allowedProtocols.length > 0 && !allowedProtocols.includes(resolved.instance.protocol.toLowerCase())) {
+        if (!allowedProtocols.includes(resolved.instance.protocol.toLowerCase())) {
             return false;
         }
 
@@ -154,8 +308,9 @@ export class NUrl {
             const host = resolved.instance.hostname.toLowerCase();
             const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
             const isIpv4 = /^(\d{1,3}\.){3}\d{1,3}$/.test(host);
+            const isIpv6 = host.startsWith('[') && host.endsWith(']');
             const hasTld = host.includes('.') && !host.startsWith('.') && !host.endsWith('.');
-            if (!isLocal && !isIpv4 && !hasTld) {
+            if (!isLocal && !isIpv4 && !isIpv6 && !hasTld) {
                 return false;
             }
         }
@@ -455,7 +610,7 @@ export class NUrl {
     // =========================================================================
 
     /**
-     * Convertit une chaîne de requête ou une URL complète en objet clé-valeur.
+     * Convertit une chaîne de requête ou une URL complète en objet clé-valeur (en ignorant les clés de prototype réservées).
      *
      * @static
      * @method parseQueryString
@@ -482,13 +637,20 @@ export class NUrl {
         const qIdx = searchPart.indexOf('?');
         if (qIdx !== -1) {
             searchPart = searchPart.slice(qIdx + 1);
-        } else if (searchPart.includes('://') || searchPart.startsWith('/')) {
+        } else if (
+            searchPart.includes('://')
+            || searchPart.startsWith('/')
+            || (!searchPart.includes('=') && searchPart.includes('/'))
+        ) {
             return {};
         }
 
         const params = new URLSearchParams(searchPart);
         const result = {};
         for (const [key, value] of params.entries()) {
+            if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+                continue;
+            }
             if (Object.prototype.hasOwnProperty.call(result, key)) {
                 if (Array.isArray(result[key])) {
                     result[key].push(value);
@@ -520,8 +682,8 @@ export class NUrl {
      * // '?active=true'
      */
     static stringifyQueryParams(params, prefixQuestionMark = false) {
-        const obj = NJson.isPlainObject(params) ? params : NJson.parse(params, null);
-        if (!NJson.isPlainObject(obj)) {
+        const obj = NUrl.#parseObject(params, null);
+        if (!obj) {
             return '';
         }
         const searchParams = new URLSearchParams();
@@ -592,8 +754,8 @@ export class NUrl {
      */
     static setQueryParams(url, params) {
         const resolved = NUrl.#toUrlInstance(url);
-        const obj = NJson.isPlainObject(params) ? params : NJson.parse(params, null);
-        if (!resolved || !NJson.isPlainObject(obj)) {
+        const obj = NUrl.#parseObject(params, null);
+        if (!resolved || !obj) {
             return typeof url === 'string' ? url : '';
         }
         const { instance, isRelative } = resolved;
@@ -689,7 +851,9 @@ export class NUrl {
         const cleanedParts = [];
 
         if (protocolMatch) {
-            prefix = protocolMatch[1];
+            const scheme = protocolMatch[1];
+            const isFileRoot = scheme.toLowerCase() === 'file://' && protocolMatch[2].startsWith('/');
+            prefix = isFileRoot ? 'file:///' : scheme;
             const restFirst = protocolMatch[2].replace(/^\/+|\/+$/g, '');
             if (restFirst) {
                 cleanedParts.push(restFirst);
@@ -749,8 +913,8 @@ export class NUrl {
      * // 'http://localhost:8080/health'
      */
     static build(parts = {}) {
-        const cfg = NJson.isPlainObject(parts) ? parts : NJson.parse(parts, null);
-        if (!NJson.isPlainObject(cfg)) {
+        const cfg = NUrl.#parseObject(parts, null);
+        if (!cfg) {
             return '';
         }
 
@@ -760,7 +924,10 @@ export class NUrl {
         } else if (typeof cfg.hostname === 'string' && cfg.hostname.trim().length > 0) {
             const proto = (cfg.protocol || 'https').replace(/:\/?\/?$/, '');
             const host = cfg.hostname.trim();
-            const port = cfg.port ? `:${cfg.port}` : '';
+            const hasPort = typeof cfg.port === 'number'
+                ? Number.isFinite(cfg.port) && cfg.port > 0
+                : typeof cfg.port === 'string' && cfg.port.trim().length > 0;
+            const port = hasPort ? `:${String(cfg.port).trim()}` : '';
             baseStr = `${proto}://${host}${port}`;
         }
 
@@ -772,15 +939,17 @@ export class NUrl {
         }
 
         if (cfg.query) {
-            const queryObj = NJson.isPlainObject(cfg.query) ? cfg.query : NJson.parse(cfg.query, null);
-            if (NJson.isPlainObject(queryObj)) {
+            const queryObj = NUrl.#parseObject(cfg.query, null);
+            if (queryObj) {
                 fullUrl = NUrl.setQueryParams(fullUrl, queryObj);
             }
         }
 
-        if (typeof cfg.hash === 'string' && cfg.hash.trim().length > 0) {
+        if (typeof cfg.hash === 'string') {
             const cleanHash = cfg.hash.trim().replace(/^#/, '');
-            fullUrl = `${fullUrl.split('#')[0]}#${cleanHash}`;
+            if (cleanHash.length > 0) {
+                fullUrl = `${fullUrl.split('#')[0]}#${cleanHash}`;
+            }
         }
 
         return fullUrl;
@@ -816,7 +985,7 @@ export class NUrl {
             return '';
         }
         const { instance, isRelative } = resolved;
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const opts = NUrl.#parseObject(options, {});
         const stripTrailingSlash = opts.stripTrailingSlash ?? true;
         const stripHash = opts.stripHash ?? false;
         const stripQuery = opts.stripQuery ?? false;
@@ -910,15 +1079,7 @@ export class NUrl {
         if (text === null || text === undefined || text === '') {
             return '';
         }
-        const bytes = new TextEncoder().encode(String(text));
-        let binary = '';
-        for (let i = 0; i < bytes.length; i++) {
-            binary += String.fromCharCode(bytes[i]);
-        }
-        return btoa(binary)
-            .replace(/\+/g, '-')
-            .replace(/\//g, '_')
-            .replace(/=+$/, '');
+        return NUrl.#toBase64Url(NCrypto.encodeBase64(String(text)));
     }
 
     /**
@@ -936,23 +1097,11 @@ export class NUrl {
      * console.log(NUrl.decodeBase64Url('***invalide***')); // ''
      */
     static decodeBase64Url(base64Url) {
-        if (typeof base64Url !== 'string' || base64Url.trim().length === 0) {
+        const b64 = NUrl.#fromBase64Url(base64Url);
+        if (!b64) {
             return '';
         }
-        try {
-            let b64 = base64Url.trim().replace(/-/g, '+').replace(/_/g, '/');
-            while (b64.length % 4 !== 0) {
-                b64 += '=';
-            }
-            const binary = atob(b64);
-            const bytes = new Uint8Array(binary.length);
-            for (let i = 0; i < binary.length; i++) {
-                bytes[i] = binary.charCodeAt(i);
-            }
-            return new TextDecoder().decode(bytes);
-        } catch {
-            return '';
-        }
+        return NCrypto.decodeBase64(b64);
     }
 
     /**
@@ -978,35 +1127,18 @@ export class NUrl {
         }
         const rawStr = String(idOrValue);
         const keyStr = typeof salt === 'string' && salt.length > 0 ? salt : 'nlib-url-key';
-        const keyBytes = new TextEncoder().encode(keyStr);
-
-        let checksum = 0x5a3c;
-        for (let i = 0; i < keyBytes.length; i++) {
-            checksum = ((checksum << 5) - checksum + keyBytes[i]) & 0xffff;
-        }
-        const payloadBytes = new TextEncoder().encode(rawStr);
-        for (let i = 0; i < payloadBytes.length; i++) {
-            checksum = ((checksum << 5) - checksum + payloadBytes[i]) & 0xffff;
-        }
+        const encoder = new TextEncoder();
+        const keyBytes = encoder.encode(keyStr);
+        const payloadBytes = encoder.encode(rawStr);
+        const checksum = NUrl.#computeIdChecksum(keyBytes, payloadBytes);
 
         const combined = new Uint8Array(2 + payloadBytes.length);
         combined[0] = (checksum >>> 8) & 0xff;
         combined[1] = checksum & 0xff;
         combined.set(payloadBytes, 2);
 
-        for (let i = 0; i < combined.length; i++) {
-            const k = keyBytes[i % keyBytes.length] ^ ((i * 31 + 17) & 0xff);
-            combined[i] = combined[i] ^ k;
-        }
-
-        let binary = '';
-        for (let i = 0; i < combined.length; i++) {
-            binary += String.fromCharCode(combined[i]);
-        }
-        return btoa(binary)
-            .replace(/\+/g, '-')
-            .replace(/\//g, '_')
-            .replace(/=+$/, '');
+        NUrl.#xorIdBytes(combined, keyBytes);
+        return NUrl.#toBase64Url(NCrypto.bytesToBase64(combined));
     }
 
     /**
@@ -1028,42 +1160,24 @@ export class NUrl {
      * console.log(NUrl.decodeId(token, 'autre-secret')); // null
      */
     static decodeId(token, salt = 'nlib-url-key', asNumber = false) {
-        if (typeof token !== 'string' || token.trim().length === 0) {
+        const b64 = NUrl.#fromBase64Url(token);
+        if (!b64) {
             return null;
         }
         try {
-            let b64 = token.trim().replace(/-/g, '+').replace(/_/g, '/');
-            while (b64.length % 4 !== 0) {
-                b64 += '=';
-            }
-            const binary = atob(b64);
-            if (binary.length < 3) {
+            const combined = NCrypto.base64ToBytes(b64);
+            if (combined.length < 3) {
                 return null;
-            }
-
-            const combined = new Uint8Array(binary.length);
-            for (let i = 0; i < binary.length; i++) {
-                combined[i] = binary.charCodeAt(i);
             }
 
             const keyStr = typeof salt === 'string' && salt.length > 0 ? salt : 'nlib-url-key';
             const keyBytes = new TextEncoder().encode(keyStr);
 
-            for (let i = 0; i < combined.length; i++) {
-                const k = keyBytes[i % keyBytes.length] ^ ((i * 31 + 17) & 0xff);
-                combined[i] = combined[i] ^ k;
-            }
+            NUrl.#xorIdBytes(combined, keyBytes);
 
             const extractedChecksum = (combined[0] << 8) | combined[1];
             const payloadBytes = combined.slice(2);
-
-            let expectedChecksum = 0x5a3c;
-            for (let i = 0; i < keyBytes.length; i++) {
-                expectedChecksum = ((expectedChecksum << 5) - expectedChecksum + keyBytes[i]) & 0xffff;
-            }
-            for (let i = 0; i < payloadBytes.length; i++) {
-                expectedChecksum = ((expectedChecksum << 5) - expectedChecksum + payloadBytes[i]) & 0xffff;
-            }
+            const expectedChecksum = NUrl.#computeIdChecksum(keyBytes, payloadBytes);
 
             if (extractedChecksum !== expectedChecksum) {
                 return null;
@@ -1071,6 +1185,9 @@ export class NUrl {
 
             const decodedStr = new TextDecoder().decode(payloadBytes);
             if (asNumber) {
+                if (decodedStr.trim().length === 0) {
+                    return null;
+                }
                 const num = Number(decodedStr);
                 return Number.isFinite(num) ? num : null;
             }

@@ -2,64 +2,108 @@ import { describe, it, assert } from '../index.js';
 import { NCache } from '../../index.js';
 
 describe('NCache (cache/NCache.js)', () => {
-    it('met en cache, lit, utilise remember et invalide par tag', async () => {
-        await NCache.clear();
+    it('gère la configuration et le comportement sûr sans CacheStorage', async () => {
+        const origCaches = globalThis.caches;
+        globalThis.caches = undefined;
 
-        await NCache.set('user_1', { id: 1, name: 'Alice' }, { tags: ['users', 'admins'] });
-        assert.equal(await NCache.has('user_1'), true);
-        assert.deepEqual(await NCache.get('user_1'), { id: 1, name: 'Alice' });
+        try {
+            NCache.configure({ cacheName: 'test-cache-v1', hostDir: '/test-app' });
+            assert.equal(NCache.getCacheName(), 'test-cache-v1');
+            assert.equal(NCache.getHostDir(), '/test-app');
+            assert.equal(NCache.hasCacheApi(), false);
 
-        let computeCount = 0;
-        const val1 = await NCache.remember('computed_key', 60, async () => {
-            computeCount += 1;
-            return 'computed_value';
-        });
-        const val2 = await NCache.remember('computed_key', 60, async () => {
-            computeCount += 1;
-            return 'other_value';
-        });
-        assert.equal(val1, 'computed_value');
-        assert.equal(val2, 'computed_value');
-        assert.equal(computeCount, 1);
-
-        const removedByTag = await NCache.clearByTag('admins');
-        assert.equal(removedByTag >= 1, true);
-        assert.equal(await NCache.has('user_1'), false);
-
-        await NCache.clear();
+            assert.equal(await NCache.openCache(), null);
+            assert.equal(await NCache.put('https://nlib.dev/a.json', new Response('ok')), false);
+            assert.equal(await NCache.match('https://nlib.dev/a.json'), null);
+            assert.equal(await NCache.has('https://nlib.dev/a.json'), false);
+            assert.equal(await NCache.delete('https://nlib.dev/a.json'), false);
+            assert.deepEqual(await NCache.keys(), []);
+            assert.equal(await NCache.deleteOldCaches(), 0);
+            assert.equal(await NCache.deleteCache(), false);
+        } finally {
+            globalThis.caches = origCaches;
+            NCache.configure({ cacheName: 'nlib-cache-v1', hostDir: '' });
+        }
     });
 
-    it('gère stats, getOrSet, keys, delete, prune, cacheFile/getFile et putResponse/matchUrl', async () => {
-        await NCache.clear();
+    it('enregistre, lit, liste et supprime les réponses réseau dans CacheStorage', async () => {
+        const origCaches = globalThis.caches;
+        const stores = new Map();
 
-        assert.equal(['native', 'caches', 'idb', 'store', 'memory'].includes(NCache.driver), true);
-        await NCache.getOrSet('k_or_set', 60, () => 99);
-        assert.equal(await NCache.get('k_or_set'), 99);
+        globalThis.caches = {
+            async open(name) {
+                if (!stores.has(name)) {
+                    stores.set(name, new Map());
+                }
+                const bucket = stores.get(name);
+                return {
+                    async match(req) {
+                        const key = typeof req === 'string' ? req : req.url;
+                        return bucket.get(key);
+                    },
+                    async put(req, res) {
+                        const key = typeof req === 'string' ? req : req.url;
+                        bucket.set(key, res);
+                    },
+                    async delete(req) {
+                        const key = typeof req === 'string' ? req : req.url;
+                        return bucket.delete(key);
+                    },
+                    async keys() {
+                        return Array.from(bucket.keys()).map((url) => ({ url }));
+                    }
+                };
+            },
+            async keys() {
+                return Array.from(stores.keys());
+            },
+            async delete(name) {
+                return stores.delete(name);
+            }
+        };
 
-        const keyList = await NCache.keys();
-        assert.equal(keyList.includes('k_or_set'), true);
+        try {
+            NCache.configure({ cacheName: 'app-v2', hostDir: '/app' });
+            await globalThis.caches.open('app-v1');
 
-        await NCache.delete('k_or_set');
-        assert.equal(await NCache.has('k_or_set'), false);
+            assert.equal(NCache.hasCacheApi(), true);
+            assert.notEqual(await NCache.openCache(), null);
 
-        assert.equal(typeof NCache.stats.hits, 'number');
-        assert.equal(typeof NCache.stats.misses, 'number');
-        assert.equal(typeof await NCache.prune(), 'number');
+            // Validation URL via NUrl et validation Response / GET
+            assert.equal(await NCache.put('', new Response('x')), false);
+            assert.equal(await NCache.put('ftp://invalid.dev/file', new Response('x')), false);
+            assert.equal(await NCache.put('https://nlib.dev/a.json', 'not-a-response'), false);
+            assert.equal(await NCache.put(new Request('https://nlib.dev/submit', { method: 'POST' }), new Response('ok')), false);
 
-        await NCache.cacheFile('notes.txt', 'Contenu test', { mimeType: 'text/plain' });
-        const fileText = await NCache.getFile('notes.txt', { format: 'text' });
-        assert.equal(fileText, 'Contenu test');
+            // Enregistrement et lecture (URL absolue et relative)
+            const res = new Response(JSON.stringify({ ok: true }), {
+                headers: { 'content-type': 'application/json' }
+            });
+            assert.equal(await NCache.put('https://nlib.dev/api/status.json', res), true);
+            assert.equal(await NCache.put('/app/style.css', new Response('body{}')), true);
 
-        await NCache.putResponse('https://nlib.dev/api/ping', { ok: true });
-        const matched = await NCache.matchUrl('https://nlib.dev/api/ping');
-        assert.deepEqual(matched, { ok: true });
-        await NCache.deleteUrl('https://nlib.dev/api/ping');
+            assert.equal(await NCache.has('https://nlib.dev/api/status.json'), true);
+            assert.equal(await NCache.has('/app/style.css'), true);
+            assert.equal(await NCache.has(''), false);
 
-        NCache.configure({ defaultTtl: 120, defaultNamespace: 'test_ns', maxMemoryEntries: 200 });
-        await NCache.set('cfg_key', 'ok', { driver: 'memory' });
-        assert.equal(await NCache.get('cfg_key', { driver: 'memory' }), 'ok');
-        NCache.configure({ defaultTtl: 0, defaultNamespace: 'default', maxMemoryEntries: 500 });
+            const cached = await NCache.match('https://nlib.dev/api/status.json');
+            assert.notEqual(cached, null);
+            assert.deepEqual(await cached.json(), { ok: true });
 
-        await NCache.clear();
+            const urls = await NCache.keys();
+            assert.equal(urls.includes('https://nlib.dev/api/status.json'), true);
+            assert.equal(urls.includes('/app/style.css'), true);
+
+            assert.equal(await NCache.delete('https://nlib.dev/api/status.json'), true);
+            assert.equal(await NCache.delete('https://nlib.dev/api/status.json'), false);
+            assert.equal(await NCache.has('https://nlib.dev/api/status.json'), false);
+
+            assert.equal(await NCache.deleteOldCaches(), 1);
+            assert.equal(await NCache.deleteCache(), true);
+            assert.equal(await NCache.has('/app/style.css'), false);
+        } finally {
+            globalThis.caches = origCaches;
+            NCache.configure({ cacheName: 'nlib-cache-v1', hostDir: '' });
+        }
     });
 });

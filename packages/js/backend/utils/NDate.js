@@ -4,9 +4,6 @@
  * @description Classe utilitaire statique pour la validation, la conversion, le calcul et le formatage des dates.
  */
 
-
-import { NJson } from './NJson.js';
-
 /**
  * @class NDate
  * @classdesc Utilitaire statique de manipulation, comparaison et formatage des dates et heures.
@@ -32,8 +29,11 @@ export class NDate {
     // =========================================================================
 
     /**
-     *Complète un nombre avec des zéros en tête (ex: `5` -> `'05'`).
+     * Complète un nombre avec des zéros en tête (ex: `5` -> `'05'`).
      *
+     * @static
+     * @private
+     * @method #pad
      * @param {number} num - Nombre à formater.
      * @param {number} [length=2] - Longueur souhaitée.
      * @returns {string} Chaîne complétée avec des zéros.
@@ -46,6 +46,45 @@ export class NDate {
      */
     static #pad(num, length = 2) {
         return String(Math.trunc(Math.abs(num))).padStart(length, '0');
+    }
+
+    /**
+     * Formate une instance `Date` selon un modèle en heure locale ou UTC.
+     *
+     * @static
+     * @private
+     * @method #formatDate
+     * @param {Date} date - Instance `Date` valide.
+     * @param {string} pattern - Modèle de formatage.
+     * @param {boolean} [utc=false] - Utilise les composants UTC si `true`.
+     * @returns {string} Date formatée.
+     *
+     * @example <caption>Exemple 1 : Formatage local</caption>
+     * // Interne : #formatDate(new Date(), 'YYYY-MM-DD', false)
+     *
+     * @example <caption>Exemple 2 : Formatage UTC</caption>
+     * // Interne : #formatDate(new Date(), 'YYYY-MM-DD HH:mm:ss', true)
+     */
+    static #formatDate(date, pattern, utc = false) {
+        const year = utc ? date.getUTCFullYear() : date.getFullYear();
+        const month = utc ? date.getUTCMonth() + 1 : date.getMonth() + 1;
+        const day = utc ? date.getUTCDate() : date.getDate();
+        const hours = utc ? date.getUTCHours() : date.getHours();
+        const minutes = utc ? date.getUTCMinutes() : date.getMinutes();
+        const seconds = utc ? date.getUTCSeconds() : date.getSeconds();
+        const ms = utc ? date.getUTCMilliseconds() : date.getMilliseconds();
+
+        const tokens = {
+            YYYY: String(year),
+            YY: String(year).slice(-2),
+            MM: this.#pad(month, 2),
+            DD: this.#pad(day, 2),
+            HH: this.#pad(hours, 2),
+            mm: this.#pad(minutes, 2),
+            ss: this.#pad(seconds, 2),
+            SSS: this.#pad(ms, 3)
+        };
+        return String(pattern).replace(/YYYY|YY|MM|DD|HH|mm|ss|SSS/g, (match) => tokens[match]);
     }
 
     // =========================================================================
@@ -68,30 +107,7 @@ export class NDate {
      * console.log(NDate.now('DD/MM/YYYY HH:mm'));
      */
     static now(format = 'YYYY-MM-DD HH:mm:ss', utc = true) {
-        const date = new Date();
-        const formatMap = utc
-            ? {
-                YYYY: String(date.getUTCFullYear()),
-                YY: String(date.getUTCFullYear()).slice(-2),
-                MM: String(date.getUTCMonth() + 1).padStart(2, '0'),
-                DD: String(date.getUTCDate()).padStart(2, '0'),
-                HH: String(date.getUTCHours()).padStart(2, '0'),
-                mm: String(date.getUTCMinutes()).padStart(2, '0'),
-                ss: String(date.getUTCSeconds()).padStart(2, '0'),
-                SSS: String(date.getUTCMilliseconds()).padStart(3, '0')
-            }
-            : {
-                YYYY: String(date.getFullYear()),
-                YY: String(date.getFullYear()).slice(-2),
-                MM: String(date.getMonth() + 1).padStart(2, '0'),
-                DD: String(date.getDate()).padStart(2, '0'),
-                HH: String(date.getHours()).padStart(2, '0'),
-                mm: String(date.getMinutes()).padStart(2, '0'),
-                ss: String(date.getSeconds()).padStart(2, '0'),
-                SSS: String(date.getMilliseconds()).padStart(3, '0')
-            };
-
-        return String(format).replace(/YYYY|YY|MM|DD|HH|mm|ss|SSS/g, (match) => formatMap[match]);
+        return this.#formatDate(new Date(), format, utc);
     }
 
     /**
@@ -221,7 +237,10 @@ export class NDate {
                 if (
                     constructed.getFullYear() === y &&
                     constructed.getMonth() === m - 1 &&
-                    constructed.getDate() === day
+                    constructed.getDate() === day &&
+                    constructed.getHours() === h &&
+                    constructed.getMinutes() === min &&
+                    constructed.getSeconds() === sec
                 ) {
                     return constructed;
                 }
@@ -240,7 +259,10 @@ export class NDate {
                 if (
                     constructed.getFullYear() === y &&
                     constructed.getMonth() === m - 1 &&
-                    constructed.getDate() === day
+                    constructed.getDate() === day &&
+                    constructed.getHours() === h &&
+                    constructed.getMinutes() === min &&
+                    constructed.getSeconds() === sec
                 ) {
                     return constructed;
                 }
@@ -426,8 +448,17 @@ export class NDate {
         if (!a || !b) {
             return false;
         }
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
-        if (NJson.get(opts, 'ignoreTime', false) === true) {
+        let opts = {};
+        if (typeof options === 'string') {
+            try {
+                opts = JSON.parse(options) || {};
+            } catch {
+                opts = {};
+            }
+        } else if (options && typeof options === 'object') {
+            opts = options;
+        }
+        if (opts?.ignoreTime === true) {
             return (
                 a.getFullYear() === b.getFullYear() &&
                 a.getMonth() === b.getMonth() &&
@@ -776,6 +807,9 @@ export class NDate {
      * console.log(NDate.toSql(NDate.addHours('2026-11-10 01:00:00', -2))); // '2026-11-09 23:00:00'
      */
     static addHours(value, hours) {
+        if (typeof hours !== 'number' || !Number.isFinite(hours)) {
+            return null;
+        }
         return this.addMinutes(value, hours * 60);
     }
 
@@ -795,6 +829,9 @@ export class NDate {
      * console.log(NDate.toSql(NDate.addMinutes('2026-11-10 14:15:00', -30))); // '2026-11-10 13:45:00'
      */
     static addMinutes(value, minutes) {
+        if (typeof minutes !== 'number' || !Number.isFinite(minutes)) {
+            return null;
+        }
         return this.addSeconds(value, minutes * 60);
     }
 
@@ -1121,17 +1158,7 @@ export class NDate {
         if (!d || typeof pattern !== 'string') {
             return '';
         }
-        const tokens = {
-            YYYY: String(d.getFullYear()),
-            YY: String(d.getFullYear()).slice(-2),
-            MM: this.#pad(d.getMonth() + 1, 2),
-            DD: this.#pad(d.getDate(), 2),
-            HH: this.#pad(d.getHours(), 2),
-            mm: this.#pad(d.getMinutes(), 2),
-            ss: this.#pad(d.getSeconds(), 2),
-            SSS: this.#pad(d.getMilliseconds(), 3)
-        };
-        return pattern.replace(/YYYY|YY|MM|DD|HH|mm|ss|SSS/g, (match) => tokens[match]);
+        return this.#formatDate(d, pattern, false);
     }
 
     /**

@@ -7,10 +7,13 @@ describe('NJson (utils/NJson.js)', () => {
         assert.equal(NJson.isValid(raw), true);
         assert.equal(NJson.isValid('42', { requireObjectOrArray: true }), false);
         assert.equal(NJson.isValid('{"a":1}', { requireObjectOrArray: true }), true);
-        assert.equal(NJson.isPlainObject({ a: 1 }), true);
-        assert.equal(NJson.isPlainObject([]), false);
+        assert.equal(NJson.isNJson({ a: 1 }), true);
+        assert.equal(NJson.isNJson([]), true);
+        assert.equal(NJson.isNJson(new Date()), false);
+        assert.equal(NJson.isNJson(null), false);
         assert.equal(NJson.isEmpty({}), true);
-        assert.equal(NJson.isEmpty('{}'), true);
+        assert.equal(NJson.isEmpty([]), true);
+        assert.equal(NJson.isEmpty('{}'), false);
 
         const parsed = NJson.parse(raw);
         assert.deepEqual(NJson.parse('invalide', { default: true }), { default: true });
@@ -20,15 +23,21 @@ describe('NJson (utils/NJson.js)', () => {
         const jsonStr = NJson.stringify(circular, { sortKeys: true });
         assert.ok(jsonStr.includes('"[Circular]"'));
         assert.ok(jsonStr.includes('"big":"42"'));
+        assert.ok(jsonStr.includes('"tags":["js","sql"]'));
+
+        const shared = { ok: true };
+        assert.equal(NJson.stringify({ b: shared, a: shared }, { sortKeys: true }), '{"a":{"ok":true},"b":{"ok":true}}');
         assert.ok(NJson.prettify({ a: 1 }, 4).includes('    "a": 1'));
-        assert.equal(NJson.minify('{\n  "a": 1,\n  "b": 2\n}'), '{"a":1,"b":2}');
+        assert.equal(NJson.minify({ a: 1, b: 2 }), '{"a":1,"b":2}');
+        assert.equal(NJson.minify('{"a":1}'), '');
 
         const cloned = NJson.clone(parsed);
         cloned.user.name = 'Autre';
         assert.equal(parsed.user.name, 'Alice');
 
         assert.equal(NJson.equals({ a: 1, b: { x: 2, y: 3 } }, { b: { y: 3, x: 2 }, a: 1 }), true);
-        assert.equal(NJson.equals('{"id":10}', { id: 10 }), true);
+        assert.equal(NJson.equals(NJson.parse('{"id":10}'), { id: 10 }), true);
+        assert.equal(NJson.equals('{"id":10}', { id: 10 }), false);
 
         const merged = NJson.merge({ a: 1, nested: { x: 1 } }, { b: 2, nested: { y: 2 } });
         assert.deepEqual(merged, { a: 1, b: 2, nested: { x: 1, y: 2 } });
@@ -38,7 +47,7 @@ describe('NJson (utils/NJson.js)', () => {
         const doc = {
             'cle.cle.cle': 'NLib',
             items: [10, 25, 40],
-            meta: { ok: true, enabled: 'oui', disabled: '0', price: '150.5', weight: '12,75', age: '28', code: 226, roles: '["admin","user"]' },
+            meta: { ok: true, enabled: 'oui', disabled: '0', price: '150.5', weight: '12,75', age: '28', code: 226, roles: ['admin', 'user'] },
             hooks: { load: () => 'loaded', invalid: 'nope' },
             users: [{ id: 1, name: 'Bob' }]
         };
@@ -61,6 +70,8 @@ describe('NJson (utils/NJson.js)', () => {
         assert.deepEqual(NJson.getObject(doc, ['users', 0]), { id: 1, name: 'Bob' });
         assert.equal(NJson.has(doc, ['meta', 'ok']), true);
         assert.equal(NJson.has(doc, ['meta', 'inexistant']), false);
+        assert.equal(NJson.has({}, 'toString'), false);
+        assert.equal(NJson.get({}, 'toString'), undefined);
     });
 
     it('modifie, supprime, filtre, aplatit et parcourt (set, remove, pick, omit, flatten, unflatten, forEach)', () => {
@@ -70,8 +81,14 @@ describe('NJson (utils/NJson.js)', () => {
         assert.equal(data['cle.cle.cle'], 1);
         assert.equal(NJson.get(data, ['users', 0, 'active']), true);
 
+        const arrEdit = ['a', 'b'];
+        NJson.set(arrEdit, -1, 'Z');
+        assert.deepEqual(arrEdit, ['a', 'Z']);
+
         assert.equal(NJson.remove(data, 'cle.cle.cle'), true);
         assert.equal(NJson.has(data, 'cle.cle.cle'), false);
+        assert.equal(NJson.remove({}, 'toString'), false);
+        assert.equal(NJson.remove({}, '__proto__'), false);
 
         assert.deepEqual(NJson.pick(data.users[0], ['id', 'name']), { id: 1, name: 'Bob' });
         assert.deepEqual(NJson.omit(data.users[0], ['secret']), { id: 1, name: 'Bob', active: true });
@@ -85,11 +102,12 @@ describe('NJson (utils/NJson.js)', () => {
         assert.deepEqual(arrOut, ['0:a', '1:b', '2:c']);
 
         const objOut = [];
-        NJson.forEach('{"x":1,"y":2,"z":3}', (val, key) => {
+        NJson.forEach({ x: 1, y: 2, z: 3 }, (val, key) => {
             objOut.push(`${key}=${val}`);
             if (key === 'y') return false;
         });
         assert.deepEqual(objOut, ['x=1', 'y=2']);
+        assert.equal(NJson.forEach('{"x":1}', () => {}), false);
         assert.equal(NJson.forEach(null, () => {}), false);
     });
 });

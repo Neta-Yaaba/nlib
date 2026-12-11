@@ -1,38 +1,39 @@
 /**
- * @file NPass.js
- * @module @nlib/js-backend/utils/NPass
+ * @file NPassword.js
+ * @module @nlib/js-backend/utils/NPassword
  * @description Classe utilitaire statique pour la validation, l'évaluation, la génération et le hachage de mots de passe.
  */
 
-import { NLog } from '../log/NLog.js';
-import { NJson } from './NJson.js';
 import { NCrypto } from './NCrypto.js';
 
 /**
- * @class NPass
+ * @class NPassword
  * @classdesc Utilitaire statique de validation, génération et hachage de mots de passe et codes PIN.
  *
  * @example <caption>Exemple 1 : Validation et évaluation</caption>
- * console.log(NPass.isValid('NLib#2026!Secure')); // true
- * console.log(NPass.evaluate('NLib#2026!Secure'));
+ * console.log(NPassword.isValid('NLib#2026!Secure')); // true
+ * console.log(NPassword.evaluate('NLib#2026!Secure'));
  *
  * @example <caption>Exemple 2 : Génération de mot de passe et code PIN</caption>
- * console.log(NPass.generate(16));
- * console.log(NPass.generatePin(6));
+ * console.log(NPassword.generate(16));
+ * console.log(NPassword.generatePin(6));
  *
  * @example <caption>Exemple 3 : Hachage et vérification</caption>
- * const hashStr = await NPass.hash('MonMotDePasseSecret!');
- * console.log(await NPass.verify('MonMotDePasseSecret!', hashStr)); // true
+ * const hashStr = await NPassword.hash('MonMotDePasseSecret!');
+ * console.log(await NPassword.verify('MonMotDePasseSecret!', hashStr)); // true
  */
-export class NPass {
+export class NPassword {
 
     // =========================================================================
-    // Méthodes privées internes (Aléatoire cryptographique)
+    // Méthodes privées internes (Aléatoire cryptographique & Options)
     // =========================================================================
 
     /**
-     * Retourne un entier aléatoire compris dans `[0, max - 1]`.
+     * Retourne un entier aléatoire non biaisé compris dans `[0, max - 1]`.
      *
+     * @static
+     * @private
+     * @method #randomIndex
      * @param {number} max - Borne supérieure exclusive.
      * @returns {number} Entier aléatoire.
      *
@@ -44,12 +45,52 @@ export class NPass {
      */
     static #randomIndex(max) {
         const limit = Math.max(1, Math.trunc(max));
-        if (typeof globalThis !== 'undefined' && globalThis.crypto && typeof globalThis.crypto.getRandomValues === 'function') {
-            const arr = new Uint32Array(1);
-            globalThis.crypto.getRandomValues(arr);
-            return arr[0] % limit;
+        if (NCrypto.isWebCryptoAvailable()) {
+            const maxValid = 0x100000000 - (0x100000000 % limit);
+            while (true) {
+                const bytes = NCrypto.randomBytes(4);
+                if (bytes.length !== 4) {
+                    break;
+                }
+                const val = (
+                    (bytes[0] << 24) |
+                    (bytes[1] << 16) |
+                    (bytes[2] << 8) |
+                    bytes[3]
+                ) >>> 0;
+                if (val < maxValid) {
+                    return val % limit;
+                }
+            }
         }
         return Math.floor(Math.random() * limit);
+    }
+
+    /**
+     * Normalise un objet ou une chaîne JSON d'options.
+     *
+     * @static
+     * @private
+     * @method #parseOptions
+     * @param {Object|string} [options={}] - Options à analyser.
+     * @returns {Object} Objet d'options.
+     *
+     * @example <caption>Exemple 1 : Objet d'options</caption>
+     * // Interne : #parseOptions({ minLength: 10 }) -> { minLength: 10 }
+     *
+     * @example <caption>Exemple 2 : Chaîne JSON</caption>
+     * // Interne : #parseOptions('{"requireSpecial":false}') -> { requireSpecial: false }
+     */
+    static #parseOptions(options = {}) {
+        if (typeof options === 'string') {
+            try {
+                const parsed = JSON.parse(options);
+                return parsed && typeof parsed === 'object' ? parsed : {};
+            } catch {
+                return {};
+            }
+        }
+        return options && typeof options === 'object' ? options : {};
     }
 
     // =========================================================================
@@ -73,17 +114,17 @@ export class NPass {
      * @returns {boolean} `true` si le mot de passe est valide, sinon `false`.
      *
      * @example <caption>Exemple 1 : Règles par défaut</caption>
-     * console.log(NPass.isValid('NLib#2026')); // true
-     * console.log(NPass.isValid('nlib2026'));  // false
+     * console.log(NPassword.isValid('NLib#2026')); // true
+     * console.log(NPassword.isValid('nlib2026'));  // false
      *
      * @example <caption>Exemple 2 : Règles personnalisées</caption>
-     * console.log(NPass.isValid('NLib2026', { requireSpecial: false })); // true
+     * console.log(NPassword.isValid('NLib2026', { requireSpecial: false })); // true
      */
     static isValid(password, options = {}) {
         if (typeof password !== 'string') {
             return false;
         }
-        return NPass.evaluate(password, options).isValid;
+        return NPassword.evaluate(password, options).isValid;
     }
 
     /**
@@ -102,11 +143,11 @@ export class NPass {
      * }} Rapport d'évaluation.
      *
      * @example <caption>Exemple 1 : Mot de passe fort</caption>
-     * const res = NPass.evaluate('NLib@2026#Framework!');
+     * const res = NPassword.evaluate('NLib@2026#Framework!');
      * console.log(res.level, res.isValid); // 'very-strong' true
      *
      * @example <caption>Exemple 2 : Mot de passe faible</caption>
-     * const res = NPass.evaluate('abc');
+     * const res = NPassword.evaluate('abc');
      * console.log(res.missingRules); // ['minLength', 'uppercase', 'number', 'special']
      */
     static evaluate(password, options = {}) {
@@ -120,14 +161,16 @@ export class NPass {
             };
         }
 
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
-        const minLength = NJson.getInt(opts, 'minLength', 8);
-        const maxLength = NJson.getInt(opts, 'maxLength', 128);
-        const requireUppercase = NJson.get(opts, 'requireUppercase', true) !== false;
-        const requireLowercase = NJson.get(opts, 'requireLowercase', true) !== false;
-        const requireNumber = NJson.get(opts, 'requireNumber', true) !== false;
-        const requireSpecial = NJson.get(opts, 'requireSpecial', true) !== false;
-        const disallowSpaces = NJson.get(opts, 'disallowSpaces', false) === true;
+        const opts = NPassword.#parseOptions(options);
+        const rawMin = Number(opts?.minLength);
+        const rawMax = Number(opts?.maxLength);
+        const minLength = Number.isFinite(rawMin) ? Math.trunc(rawMin) : 8;
+        const maxLength = Number.isFinite(rawMax) ? Math.trunc(rawMax) : 128;
+        const requireUppercase = opts?.requireUppercase !== false;
+        const requireLowercase = opts?.requireLowercase !== false;
+        const requireNumber = opts?.requireNumber !== false;
+        const requireSpecial = opts?.requireSpecial !== false;
+        const disallowSpaces = opts?.disallowSpaces === true;
 
         const hasLower = /[a-z]/.test(password);
         const hasUpper = /[A-Z]/.test(password);
@@ -144,7 +187,7 @@ export class NPass {
         if (requireSpecial && !hasSpecial) missingRules.push('special');
         if (disallowSpaces && hasSpace) missingRules.push('noSpaces');
 
-        const entropy = NPass.calculateEntropy(password);
+        const entropy = NPassword.calculateEntropy(password);
 
         // Calcul du score sur 100
         let score = Math.min(40, password.length * 3);
@@ -153,11 +196,11 @@ export class NPass {
         if (hasDigit) score += 15;
         if (hasSpecial) score += 20;
 
-        // Pénalités pour répétitions (ex: 'aaaa') ou mots de passe trop courts
+        // Pénalités pour répétitions (ex: 'aaaa') ou mots de passe courants
         if (/(.)\1{2,}/.test(password)) {
             score = Math.max(0, score - 15);
         }
-        if (NPass.isCommon(password)) {
+        if (NPassword.isCommon(password)) {
             score = Math.min(score, 15);
         }
         score = Math.max(0, Math.min(100, score));
@@ -186,11 +229,11 @@ export class NPass {
      * @returns {number} Entropie en bits arrondie à 1 décimale.
      *
      * @example <caption>Exemple 1 : Entropie simple vs complexe</caption>
-     * console.log(NPass.calculateEntropy('123456'));
-     * console.log(NPass.calculateEntropy('NLib#2026! Framework'));
+     * console.log(NPassword.calculateEntropy('123456'));
+     * console.log(NPassword.calculateEntropy('NLib#2026! Framework'));
      *
      * @example <caption>Exemple 2 : Chaîne vide</caption>
-     * console.log(NPass.calculateEntropy('')); // 0
+     * console.log(NPassword.calculateEntropy('')); // 0
      */
     static calculateEntropy(password) {
         if (typeof password !== 'string' || password.length === 0) {
@@ -218,11 +261,11 @@ export class NPass {
      * @returns {boolean} `true` si le mot de passe est courant, sinon `false`.
      *
      * @example <caption>Exemple 1 : Mot de passe courant</caption>
-     * console.log(NPass.isCommon('Azerty123')); // true
-     * console.log(NPass.isCommon('123456789')); // true
+     * console.log(NPassword.isCommon('Azerty123')); // true
+     * console.log(NPassword.isCommon('123456789')); // true
      *
      * @example <caption>Exemple 2 : Mot de passe robuste</caption>
-     * console.log(NPass.isCommon('k9#Lm2!pQ8@vX4')); // false
+     * console.log(NPassword.isCommon('k9#Lm2!pQ8@vX4')); // false
      */
     static isCommon(password) {
         if (typeof password !== 'string' || password.trim().length === 0) {
@@ -257,21 +300,22 @@ export class NPass {
      * @returns {string} Mot de passe généré.
      *
      * @example <caption>Exemple 1 : Mot de passe fort de 16 caractères</caption>
-     * const pwd = NPass.generate(16);
-     * console.log(pwd.length, NPass.isValid(pwd)); // 16 true
+     * const pwd = NPassword.generate(16);
+     * console.log(pwd.length, NPassword.isValid(pwd)); // 16 true
      *
      * @example <caption>Exemple 2 : Sans symboles ni caractères ambigus</caption>
-     * const code = NPass.generate(12, { symbols: false, excludeSimilar: true });
+     * const code = NPassword.generate(12, { symbols: false, excludeSimilar: true });
      * console.log(code.length); // 12
      */
     static generate(length = 16, options = {}) {
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
-        const size = Math.max(4, Math.trunc(length));
-        const useUpper = NJson.get(opts, 'uppercase', true) !== false;
-        const useLower = NJson.get(opts, 'lowercase', true) !== false;
-        const useNumbers = NJson.get(opts, 'numbers', true) !== false;
-        const useSymbols = NJson.get(opts, 'symbols', true) !== false;
-        const excludeSimilar = NJson.get(opts, 'excludeSimilar', false) === true;
+        const opts = NPassword.#parseOptions(options);
+        const rawLength = Number(length);
+        const size = Math.max(4, Number.isFinite(rawLength) ? Math.trunc(rawLength) : 16);
+        const useUpper = opts?.uppercase !== false;
+        const useLower = opts?.lowercase !== false;
+        const useNumbers = opts?.numbers !== false;
+        const useSymbols = opts?.symbols !== false;
+        const excludeSimilar = opts?.excludeSimilar === true;
 
         const upperChars = excludeSimilar ? 'ABCDEFGHJKLMNPQRSTUVWXYZ' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
         const lowerChars = excludeSimilar ? 'abcdefghijkmnopqrstuvwxyz' : 'abcdefghijklmnopqrstuvwxyz';
@@ -294,17 +338,17 @@ export class NPass {
         // Garantir au moins 1 caractère de chaque catégorie demandée
         for (let i = 0; i < pools.length && passwordChars.length < size; i++) {
             const pool = pools[i];
-            passwordChars.push(pool[NPass.#randomIndex(pool.length)]);
+            passwordChars.push(pool[NPassword.#randomIndex(pool.length)]);
         }
 
         // Compléter le reste de la longueur
         while (passwordChars.length < size) {
-            passwordChars.push(allChars[NPass.#randomIndex(allChars.length)]);
+            passwordChars.push(allChars[NPassword.#randomIndex(allChars.length)]);
         }
 
         // Mélange de Fisher-Yates cryptographique
         for (let i = passwordChars.length - 1; i > 0; i--) {
-            const j = NPass.#randomIndex(i + 1);
+            const j = NPassword.#randomIndex(i + 1);
             const tmp = passwordChars[i];
             passwordChars[i] = passwordChars[j];
             passwordChars[j] = tmp;
@@ -322,16 +366,17 @@ export class NPass {
      * @returns {string} Code numérique généré.
      *
      * @example <caption>Exemple 1 : Code OTP à 6 chiffres</caption>
-     * console.log(NPass.generatePin(6));
+     * console.log(NPassword.generatePin(6));
      *
      * @example <caption>Exemple 2 : Code PIN à 4 chiffres</caption>
-     * console.log(NPass.generatePin(4).length); // 4
+     * console.log(NPassword.generatePin(4).length); // 4
      */
     static generatePin(length = 6) {
-        const size = Math.max(1, Math.trunc(length));
+        const rawLength = Number(length);
+        const size = Math.max(1, Number.isFinite(rawLength) ? Math.trunc(rawLength) : 6);
         let pin = '';
         for (let i = 0; i < size; i++) {
-            pin += String(NPass.#randomIndex(10));
+            pin += String(NPassword.#randomIndex(10));
         }
         return pin;
     }
@@ -341,56 +386,31 @@ export class NPass {
     // =========================================================================
 
     /**
-     * Hache un mot de passe en PBKDF2-HMAC-SHA256 avec sel.
+     * Dérive une empreinte PBKDF2-HMAC-SHA256 à partir d'un mot de passe, d'un nombre d'itérations et d'un sel.
      *
      * @static
+     * @private
      * @async
-     * @method hash
+     * @method #deriveHash
      * @param {string} password - Mot de passe en clair.
-     * @param {Object|string} [options={}] - Options de hachage.
-     * @param {number} [options.iterations=100000] - Nombre d'itérations PBKDF2.
-     * @param {string} [options.saltHex] - Sel hexadécimal optionnel.
-     * @returns {Promise<string>} Empreinte formatée, ou `''` en cas d'erreur.
+     * @param {number} iterations - Nombre d'itérations PBKDF2.
+     * @param {Uint8Array} saltBytes - Sel binaire.
+     * @returns {Promise<string|null>} Empreinte formatée, ou `null` en cas d'échec.
      *
-     * @example <caption>Exemple 1 : Hachage avec sel automatique</caption>
-     * const hashed = await NPass.hash('MonSecret#2026');
-     * console.log(hashed.startsWith('$pbkdf2-sha256$')); // true
+     * @example <caption>Exemple 1 : Dérivation pour hash()</caption>
+     * // Interne : await NPassword.#deriveHash(password, 600000, saltBytes)
      *
-     * @example <caption>Exemple 2 : Hachage avec itérations personnalisées</caption>
-     * const hashed = await NPass.hash('MonSecret#2026', { iterations: 50000 });
-     * console.log(await NPass.verify('MonSecret#2026', hashed)); // true
+     * @example <caption>Exemple 2 : Dérivation pour verify()</caption>
+     * // Interne : await NPassword.#deriveHash(plainPassword, iterations, saltBytes)
      */
-    static async hash(password, options = {}) {
-        if (typeof password !== 'string' || password.length === 0) {
-            return '';
-        }
-
+    static async #deriveHash(password, iterations, saltBytes) {
         if (!NCrypto.isWebCryptoAvailable() || typeof globalThis.crypto.subtle.importKey !== 'function') {
-            NLog.warn('NPass.hash: Web Crypto indisponible.');
-            return '';
-        }
-
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
-        const iterations = Math.max(1000, NJson.getInt(opts, 'iterations', 100000));
-        const rawSaltHex = NJson.getString(opts, 'saltHex', '');
-
-        let saltBytes;
-        if (rawSaltHex && /^[0-9a-fA-F]+$/.test(rawSaltHex) && rawSaltHex.length % 2 === 0) {
-            saltBytes = new Uint8Array(rawSaltHex.length / 2);
-            for (let i = 0; i < saltBytes.length; i++) {
-                saltBytes[i] = parseInt(rawSaltHex.slice(i * 2, i * 2 + 2), 16);
-            }
-        } else {
-            saltBytes = NCrypto.randomBytes(16);
-            if (!saltBytes.length) {
-                return '';
-            }
+            return null;
         }
 
         const saltHex = Array.from(saltBytes)
             .map((b) => b.toString(16).padStart(2, '0'))
             .join('');
-
         const pwdBytes = new TextEncoder().encode(password);
 
         try {
@@ -417,13 +437,40 @@ export class NPass {
                 .join('');
 
             return `$pbkdf2-sha256$${iterations}$${saltHex}$${hashHex}`;
-        } catch (err) {
-            NLog.error('NPass.hash: Échec WebCrypto PBKDF2.', {
-                code: 'ERR_PBKDF2_FAILED',
-                cause: err
-            });
-            return '';
+        } catch {
+            return null;
         }
+    }
+
+    /**
+     * Hache un mot de passe en PBKDF2-HMAC-SHA256 (600 000 itérations, sel aléatoire de 16 octets).
+     *
+     * @static
+     * @async
+     * @method hash
+     * @param {string} password - Mot de passe en clair.
+     * @returns {Promise<string|null>} Empreinte formatée, `null` si `password` est invalide, ou `password` en cas d'échec.
+     *
+     * @example <caption>Exemple 1 : Hachage sécurisé</caption>
+     * const hashed = await NPassword.hash('MonSecret#2026');
+     * console.log(hashed.startsWith('$pbkdf2-sha256$600000$')); // true
+     *
+     * @example <caption>Exemple 2 : Hachage puis vérification</caption>
+     * const hashed = await NPassword.hash('MonSecret#2026');
+     * console.log(await NPassword.verify('MonSecret#2026', hashed)); // true
+     */
+    static async hash(password) {
+        if (typeof password !== 'string' || password.length === 0) {
+            return null;
+        }
+
+        const saltBytes = NCrypto.randomBytes(16);
+        if (!saltBytes.length) {
+            return password;
+        }
+
+        const derived = await NPassword.#deriveHash(password, 600000, saltBytes);
+        return derived ?? password;
     }
 
     /**
@@ -437,12 +484,12 @@ export class NPass {
      * @returns {Promise<boolean>} `true` si le mot de passe correspond, sinon `false`.
      *
      * @example <caption>Exemple 1 : Mot de passe valide</caption>
-     * const h = await NPass.hash('Secret#2026!');
-     * console.log(await NPass.verify('Secret#2026!', h)); // true
+     * const h = await NPassword.hash('Secret#2026!');
+     * console.log(await NPassword.verify('Secret#2026!', h)); // true
      *
      * @example <caption>Exemple 2 : Mot de passe erroné</caption>
-     * const h = await NPass.hash('Secret#2026!');
-     * console.log(await NPass.verify('AutreMotDePasse', h)); // false
+     * const h = await NPassword.hash('Secret#2026!');
+     * console.log(await NPassword.verify('AutreMotDePasse', h)); // false
      */
     static async verify(plainPassword, storedHash) {
         if (typeof plainPassword !== 'string' || typeof storedHash !== 'string') {
@@ -455,12 +502,20 @@ export class NPass {
         }
         const iterations = Number(parts[2]);
         const saltHex = parts[3];
-        if (!Number.isInteger(iterations) || iterations <= 0 || !saltHex) {
+        if (!Number.isInteger(iterations) || iterations < 1000 || !saltHex || saltHex.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(saltHex)) {
             return false;
         }
 
-        const recomputed = await NPass.hash(plainPassword, { iterations, saltHex });
-        return NPass.timingSafeEquals(recomputed, storedHash);
+        const saltBytes = new Uint8Array(saltHex.length / 2);
+        for (let i = 0; i < saltBytes.length; i++) {
+            saltBytes[i] = parseInt(saltHex.slice(i * 2, i * 2 + 2), 16);
+        }
+
+        const recomputed = await NPassword.#deriveHash(plainPassword, iterations, saltBytes);
+        if (!recomputed) {
+            return false;
+        }
+        return NPassword.timingSafeEquals(recomputed, storedHash);
     }
 
     /**
@@ -473,10 +528,10 @@ export class NPass {
      * @returns {boolean} `true` si les deux chaînes sont identiques, sinon `false`.
      *
      * @example <caption>Exemple 1 : Chaînes identiques</caption>
-     * console.log(NPass.timingSafeEquals('token_123', 'token_123')); // true
+     * console.log(NPassword.timingSafeEquals('token_123', 'token_123')); // true
      *
      * @example <caption>Exemple 2 : Chaînes différentes</caption>
-     * console.log(NPass.timingSafeEquals('token_123', 'token_124')); // false
+     * console.log(NPassword.timingSafeEquals('token_123', 'token_124')); // false
      */
     static timingSafeEquals(a, b) {
         if (typeof a !== 'string' || typeof b !== 'string' || a.length === 0) {
@@ -493,5 +548,4 @@ export class NPass {
     }
 }
 
-export default NPass;
-
+export default NPassword;

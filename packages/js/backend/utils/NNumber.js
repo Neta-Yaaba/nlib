@@ -4,8 +4,6 @@
  * @description Classe utilitaire statique pour la validation, la conversion, le calcul et le formatage des nombres.
  */
 
-import { NJson } from './NJson.js';
-
 /**
  * @class NNumber
  * @classdesc Utilitaire statique de validation, calcul et formatage des nombres.
@@ -353,9 +351,14 @@ export class NNumber {
      * console.log(NNumber.round(3.14159, 2)); // 3.14
      */
     static round(value, decimals = 0) {
+        const num = Number(value);
+        if (!Number.isFinite(num)) {
+            return 0;
+        }
         const dec = Math.max(0, Math.floor(Number(decimals) || 0));
         const factor = 10 ** dec;
-        return Math.round((Number(value) + Number.EPSILON) * factor) / factor;
+        const eps = num >= 0 ? Number.EPSILON : -Number.EPSILON;
+        return Math.round((num + eps) * factor) / factor;
     }
 
     /**
@@ -509,7 +512,14 @@ export class NNumber {
         if (!Array.isArray(numbers) || numbers.length === 0) {
             return null;
         }
-        return Math.min(...numbers.map(Number));
+        let result = null;
+        for (let i = 0; i < numbers.length; i++) {
+            const n = Number(numbers[i]);
+            if (Number.isFinite(n) && (result === null || n < result)) {
+                result = n;
+            }
+        }
+        return result;
     }
 
     /**
@@ -530,7 +540,14 @@ export class NNumber {
         if (!Array.isArray(numbers) || numbers.length === 0) {
             return null;
         }
-        return Math.max(...numbers.map(Number));
+        let result = null;
+        for (let i = 0; i < numbers.length; i++) {
+            const n = Number(numbers[i]);
+            if (Number.isFinite(n) && (result === null || n > result)) {
+                result = n;
+            }
+        }
+        return result;
     }
 
     /**
@@ -608,10 +625,21 @@ export class NNumber {
      * })); // '1,250,000.50'
      */
     static format(value, options = {}) {
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
-        const dec = Math.max(0, Math.floor(NJson.getNumber(opts, 'decimals', 0)));
-        const thousandsSep = NJson.getString(opts, 'thousandsSeparator', ' ');
-        const decimalSep = NJson.getString(opts, 'decimalSeparator', ',');
+        let opts = {};
+        if (typeof options === 'string') {
+            try {
+                const parsed = JSON.parse(options);
+                opts = parsed && typeof parsed === 'object' ? parsed : {};
+            } catch {
+                opts = {};
+            }
+        } else if (options && typeof options === 'object') {
+            opts = options;
+        }
+        const rawDec = Number(opts?.decimals);
+        const dec = Math.min(100, Math.max(0, Number.isFinite(rawDec) ? Math.floor(rawDec) : 0));
+        const thousandsSep = typeof opts?.thousandsSeparator === 'string' ? opts.thousandsSeparator : ' ';
+        const decimalSep = typeof opts?.decimalSeparator === 'string' ? opts.decimalSeparator : ',';
 
         const num = this.toFloat(value, 0);
         const isNeg = num < 0;

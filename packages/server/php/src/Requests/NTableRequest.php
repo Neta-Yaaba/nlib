@@ -23,23 +23,22 @@ use NLib\Utils\NStr;
  */
 class NTableRequest
 {
-    private ?NRequestManager $request = null;
+    private ?NRequest $request = null;
     private string $table = '';
     private string $primaryKey = 'id';
     private ?NDatabase $db = null;
-    private ?NSyncJournal $syncJournal = null;
     private bool $trackEvents = false;
 
     /**
      * Initialise une instance de `NTableRequest`.
      *
-     * @param array<string, mixed> $options Options (`table`, `primaryKey`, `db`, `request`, `syncJournal`, `trackEvents`).
+     * @param array<string, mixed> $options Options (`table`, `primaryKey`, `db`, `request`, `trackEvents`).
      *
      * @example
      * $tr = new NTableRequest(['table' => 'users', 'primaryKey' => 'id', 'db' => $db]);
      *
      * @example
-     * $tr = new NTableRequest(['table' => 'orders', 'trackEvents' => true, 'syncJournal' => $journal]);
+     * $tr = new NTableRequest(['table' => 'orders', 'trackEvents' => true]);
      */
     public function __construct(array $options = [])
     {
@@ -52,11 +51,8 @@ class NTableRequest
         if (isset($options['db']) && $options['db'] instanceof NDatabase) {
             $this->db = $options['db'];
         }
-        if (isset($options['request']) && $options['request'] instanceof NRequestManager) {
+        if (isset($options['request']) && $options['request'] instanceof NRequest) {
             $this->request = $options['request'];
-        }
-        if (isset($options['syncJournal']) && $options['syncJournal'] instanceof NSyncJournal) {
-            $this->syncJournal = $options['syncJournal'];
         }
         if (isset($options['trackEvents'])) {
             $this->trackEvents = (bool) $options['trackEvents'];
@@ -147,15 +143,15 @@ class NTableRequest
      * @example
      * if ($tr->getRequest() !== null) { $count = $tr->getRequest()->count(); }
      */
-    public function getRequest(): ?NRequestManager
+    public function getRequest(): ?NRequest
     {
         return $this->request;
     }
 
     /**
-     * Associe cette instance à un `NRequestManager` parent.
+     * Associe cette instance à un `NRequest` parent.
      *
-     * @param NRequestManager|null $request Gestionnaire parent.
+     * @param NRequest|null $request Gestionnaire parent.
      * @return self Instance courante.
      *
      * @example
@@ -164,7 +160,7 @@ class NTableRequest
      * @example
      * $tr->setRequest(null);
      */
-    public function setRequest(?NRequestManager $request): self
+    public function setRequest(?NRequest $request): self
     {
         $this->request = $request;
         return $this;
@@ -208,44 +204,7 @@ class NTableRequest
     }
 
     /**
-     * Retourne le journal de synchronisation externe associé à cette table ou hérité du `NRequestManager`.
-     *
-     * @return NSyncJournal|null Journal externe ou `null`.
-     *
-     * @example
-     * $journal = $tr->getSyncJournal();
-     *
-     * @example
-     * $events = $tr->getSyncJournal()?->getEventsAfter(0, 'users') ?? [];
-     */
-    public function getSyncJournal(): ?NSyncJournal
-    {
-        if ($this->syncJournal !== null) {
-            return $this->syncJournal;
-        }
-        return $this->request?->getSyncJournal();
-    }
-
-    /**
-     * Définit le journal de synchronisation externe utilisé par cette table.
-     *
-     * @param NSyncJournal|null $journal Instance `NSyncJournal`.
-     * @return self Instance courante.
-     *
-     * @example
-     * $tr->setSyncJournal($journal);
-     *
-     * @example
-     * $tr->setSyncJournal($journal)->setTrackEvents(true);
-     */
-    public function setSyncJournal(?NSyncJournal $journal): self
-    {
-        $this->syncJournal = $journal;
-        return $this;
-    }
-
-    /**
-     * Active ou désactive l'enregistrement des mutations (`insert`, `update`, `delete`) dans le journal externe `NSyncJournal`.
+     * Active ou désactive l'enregistrement des mutations (`insert`, `update`, `delete`) dans le journal JSONL de `NLog`.
      *
      * @param bool $enabled `true` pour activer le suivi, `false` pour le désactiver.
      * @return self Instance courante.
@@ -670,7 +629,6 @@ class NTableRequest
     {
         $this->request = null;
         $this->db = null;
-        $this->syncJournal = null;
     }
 
     /**
@@ -741,12 +699,7 @@ class NTableRequest
      */
     private function recordExternalEvent(string $recordId, string $action, ?array $data, ?array $oldData): void
     {
-        $journal = $this->getSyncJournal();
-        if ($journal === null) {
-            $journal = new NSyncJournal();
-            $this->syncJournal = $journal;
-        }
-        $journal->record($this->table, $recordId, $action, $data, $oldData);
+        NLog::recordJournal($this->table, $recordId, $action, $data, $oldData);
     }
 
     /**

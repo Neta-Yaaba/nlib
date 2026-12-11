@@ -1,5 +1,5 @@
 import { NWorker, NLang, NJson } from '@nlib/js-backend';
-import { NFrame, NTag, NButton, NDataList, NToast } from '@nlib/js-frontend';
+import { NFrame, NTag, NButton, NOption, NToast } from '@nlib/js-frontend';
 
 /**
  * Tableau de bord par défaut de `NAdminWindow` passant par `NWorker.request('request', ...)`.
@@ -71,13 +71,10 @@ export class NAdminDashboardFrame extends NFrame {
 
         const actions = new NTag('div', { style: { display: 'flex', gap: '8px' } });
         actions.append(
-            new NButton({ textId: 'common.refresh', onClick: () => this.refresh() }),
-            new NButton({
-                textId: 'dashboard.logout',
-                onClick: async () => {
-                    await NWorker.request('request', { type: 'LOGOUT' });
-                    this.getWindow().navigate('/login');
-                }
+            new NButton({ textId: 'common.refresh' }).on('click', () => this.refresh()),
+            new NButton({ textId: 'dashboard.logout' }).on('click', async () => {
+                await NWorker.request('request', { type: 'LOGOUT' });
+                this.getWindow().navigate('/login');
             })
         );
         header.append(actions);
@@ -123,18 +120,17 @@ export class NAdminDashboardFrame extends NFrame {
         if (this.#listContainer) {
             this.#listContainer.clear();
             const win = this.getWindow();
-            const list = new NDataList({
-                items: NJson.getArray(tablesRes, ['result', 'tables'], []).map((t) => ({
+            for (const t of NJson.getArray(tablesRes, ['result', 'tables'], [])) {
+                const item = new NOption({
                     title: t.label || t.name,
-                    subtitle: NLang.get('dashboard.table_subtitle', {
+                    text: NLang.get('dashboard.table_subtitle', {
                         name: t.name,
                         rowCount: t.rowCount,
                         columnCount: t.columnCount
-                    }),
-                    onClick: () => win.navigate({ link: '/table', table: t.name })
-                }))
-            });
-            this.#listContainer.append(list);
+                    })
+                }).on('click', () => win.navigate({ link: '/table', table: t.name }));
+                this.#listContainer.append(item);
+            }
         }
     }
 }

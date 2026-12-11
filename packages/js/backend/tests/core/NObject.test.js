@@ -1,53 +1,22 @@
 import { describe, it, assert } from '../index.js';
-import { NObject, NEvent } from '../../index.js';
+import { NObject } from '../../index.js';
 
 describe('NObject (core/NObject.js)', () => {
-    it('instancie NObject et expose className, isDestroyed et event', () => {
+    it('instancie NObject et supporte l\'héritage et create()', () => {
         class CustomEntity extends NObject {}
 
         const obj = new NObject();
-        const sub = new CustomEntity();
+        const sub = CustomEntity.create();
+        const base = NObject.create();
 
         assert.equal(obj instanceof NObject, true);
-        assert.equal(obj.className, 'NObject');
-        assert.equal(obj.isDestroyed, false);
-        assert.ok(obj.event instanceof NEvent);
-        assert.equal(obj.event, obj.event);
-
-        assert.equal(sub.className, 'CustomEntity');
-        assert.equal(sub.isDestroyed, false);
+        assert.equal(base instanceof NObject, true);
+        assert.equal(sub instanceof CustomEntity, true);
+        assert.equal(sub instanceof NObject, true);
 
         obj.destroy();
-        sub.destroy();
-    });
-
-    it('crée des instances via create() et retourne null si le constructeur échoue', () => {
-        class ValidService extends NObject {
-            constructor(options = {}) {
-                super(options);
-                this.name = options.name ?? 'default';
-            }
-        }
-
-        class FailingService extends NObject {
-            constructor() {
-                super();
-                throw new Error('Échec volontaire');
-            }
-        }
-
-        const base = NObject.create();
-        const service = ValidService.create({ name: 'auth' });
-        const failed = FailingService.create();
-
-        assert.equal(base instanceof NObject, true);
-        assert.equal(service instanceof ValidService, true);
-        assert.equal(service instanceof NObject, true);
-        assert.equal(service.name, 'auth');
-        assert.equal(failed, null);
-
         base.destroy();
-        service.destroy();
+        sub.destroy();
     });
 
     it('identifie les instances avec NObject.isNObject()', () => {
@@ -82,7 +51,7 @@ describe('NObject (core/NObject.js)', () => {
         assert.equal(obj.clearEvents(), obj);
 
         obj.destroy();
-        assert.equal(obj.isDestroyed, true);
+        assert.equal(obj.listenerCount(), 0);
     });
 
     it('délègue on(), emit(), off(), hasListener(), listenerCount(), eventNames() et clearEvents()', () => {
@@ -123,47 +92,40 @@ describe('NObject (core/NObject.js)', () => {
         obj.destroy();
     });
 
-    it('émet beforeDestroy, nettoie les écouteurs et reste idempotent lors de destroy()', () => {
+    it('émet beforeDestroy et nettoie les écouteurs lors de destroy()', () => {
         class ManagedItem extends NObject {}
         const item = ManagedItem.create();
         const events = [];
 
         item.on('beforeDestroy', ({ target }) => {
-            events.push(target === item ? target.className : 'invalid');
+            events.push(target === item);
         });
 
         item.destroy();
-        assert.deepEqual(events, ['ManagedItem']);
-        assert.equal(item.isDestroyed, true);
+        assert.deepEqual(events, [true]);
         assert.equal(item.listenerCount(), 0);
         assert.deepEqual(item.eventNames(), []);
 
         item.destroy();
-        assert.deepEqual(events, ['ManagedItem']);
-        assert.equal(item.isDestroyed, true);
+        assert.deepEqual(events, [true]);
     });
 
-    it('marque isDestroyed à true même si un écouteur beforeDestroy lève une erreur', () => {
+    it('gère setTimeout() avec annulation via cancel() et clear()', async () => {
         const obj = new NObject();
-        obj.on('beforeDestroy', () => {
-            throw new Error('Erreur dans beforeDestroy');
-        });
+        let executed = false;
 
+        const timer = obj.setTimeout(() => { executed = true; }, 50);
+        assert.equal(timer.active, true);
+        timer.cancel();
+        assert.equal(timer.active, false);
+
+        const invalidDelayTimer = obj.setTimeout(() => {}, -10);
+        assert.equal(invalidDelayTimer.delay, 0);
+        invalidDelayTimer.clear();
+        assert.equal(invalidDelayTimer.active, false);
+
+        await new Promise((resolve) => setTimeout(resolve, 70));
+        assert.equal(executed, false);
         obj.destroy();
-        assert.equal(obj.isDestroyed, true);
-    });
-
-    it('retourne la représentation textuelle avec toString()', () => {
-        class Gestionnaire extends NObject {}
-
-        const base = new NObject();
-        const custom = new Gestionnaire();
-
-        assert.equal(base.toString(), '[NObject]');
-        assert.equal(custom.toString(), '[Gestionnaire]');
-        assert.equal(`Actif : ${custom}`, 'Actif : [Gestionnaire]');
-
-        base.destroy();
-        custom.destroy();
     });
 });

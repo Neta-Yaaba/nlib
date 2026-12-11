@@ -1,20 +1,15 @@
 import { describe, it, assert } from '../index.js';
-import { NConfig, NStorage } from '../../index.js';
+import { NStorage } from '../../index.js';
 
 describe('NStorage (database/NStorage.js)', () => {
-    it('stocke, lit, gère les contextes et manipule les clés via NConfig', () => {
-        NConfig.configure({
-            name: 'teststore',
-            context: 'app'
-        });
+    it('stocke, lit, gère les contextes et manipule les clés via setContext', () => {
+        NStorage.setContext('teststore_app');
 
         assert.equal(typeof NStorage.isAvailable, 'boolean');
-        assert.equal(NStorage.prefix, 'teststore:');
-        assert.equal(NStorage.context, 'app');
+        assert.equal(NStorage.context, 'teststore_app');
 
         if (!NStorage.isAvailable) {
             NStorage.destroy();
-            NConfig.clear();
             return;
         }
 
@@ -33,6 +28,7 @@ describe('NStorage (database/NStorage.js)', () => {
         const adminStore = NStorage.withContext('admin');
         adminStore.set('theme', 'dark');
         assert.equal(adminStore.getString('theme'), 'dark');
+        assert.equal(adminStore.length, 1);
         assert.deepEqual(adminStore.toObject(), { theme: 'dark' });
         assert.equal(NStorage.has('theme'), false);
         adminStore.clear();
@@ -46,20 +42,23 @@ describe('NStorage (database/NStorage.js)', () => {
         assert.equal(NStorage.length, 0);
 
         NStorage.destroy();
-        NConfig.clear();
+        assert.equal(NStorage.context, '');
     });
 
     it('sélectionne automatiquement un pilote disponible', () => {
-        NConfig.configure({ name: 'memstore', context: 'ctx' });
+        NStorage.setContext('memstore_ctx');
         assert.equal(['localStorage', 'sessionStorage', 'memory'].includes(NStorage.driver), true);
         assert.equal(NStorage.isAvailable, true);
 
         NStorage.set('token', 'abc123');
+        NStorage.set('flag', 'oui');
+        NStorage.set('emptyStr', '');
         assert.equal(NStorage.getString('token'), 'abc123');
-        assert.deepEqual(NStorage.toObject(), { token: 'abc123' });
+        assert.equal(NStorage.getBoolean('flag'), true);
+        assert.equal(NStorage.getNumber('emptyStr', 7), 7);
+        assert.deepEqual(NStorage.toObject(), { token: 'abc123', flag: 'oui', emptyStr: '' });
 
         NStorage.clear();
         NStorage.destroy();
-        NConfig.clear();
     });
 });

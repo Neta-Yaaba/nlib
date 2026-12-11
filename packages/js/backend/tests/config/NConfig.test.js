@@ -34,10 +34,16 @@ describe('NConfig (config/NConfig.js)', () => {
 
         assert.equal(NConfig.require(['APP_NAME', 'PORT']), true);
         assert.equal(NConfig.require('["APP_NAME","PORT"]'), true);
+        assert.equal(NConfig.require('APP_NAME'), true);
+        assert.equal(NConfig.require('SECRET_KEY'), false);
         assert.equal(NConfig.require(['APP_NAME', 'SECRET_KEY']), false);
 
+        const nested = { port: 8080 };
+        NConfig.set('nested', nested);
         NConfig.freeze();
+        nested.port = 9999;
         assert.equal(NConfig.isFrozen, true);
+        assert.equal(NConfig.getInt(['nested', 'port']), 8080);
         NConfig.set('PORT', 4000);
         assert.equal(NConfig.getInt('PORT'), 3000);
         NConfig.clear();
@@ -50,6 +56,18 @@ describe('NConfig (config/NConfig.js)', () => {
         assert.equal(NConfig.getFloat('ratio'), 1.75);
         assert.deepEqual(NConfig.getObject('db'), { host: '127.0.0.1', port: 5432, name: 'nlib' });
         assert.deepEqual(NConfig.all('db'), { host: '127.0.0.1', port: 5432, name: 'nlib' });
+        assert.deepEqual(NConfig.all(['db']), { host: '127.0.0.1', port: 5432, name: 'nlib' });
+        NConfig.set(0, { env: 'prod' });
+        assert.deepEqual(NConfig.all(0), { env: 'prod' });
+        assert.equal(NConfig.remove(0), true);
+        assert.equal(NConfig.require([['db', 'host'], ['db', 'port']]), true);
+
+        NConfig.merge(['ignore', 'array']);
+        assert.deepEqual(NConfig.getObject('db'), { host: '127.0.0.1', port: 5432, name: 'nlib' });
+
+        const dbCopy = NConfig.getObject('db');
+        dbCopy.host = 'mutated';
+        assert.equal(NConfig.getString(['db', 'host']), '127.0.0.1');
 
         assert.equal(NConfig.remove(['db', 'name']), true);
         assert.equal(NConfig.has(['db', 'name']), false);

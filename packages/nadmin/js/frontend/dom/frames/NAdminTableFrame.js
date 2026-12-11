@@ -3,7 +3,7 @@ import {
     NFrame,
     NTag,
     NButton,
-    NDataList,
+    NOption,
     NDialog,
     NInputText,
     NInputNumber,
@@ -92,10 +92,10 @@ export class NAdminTableFrame extends NFrame {
 
         this.#searchInput = new NInputText({ placeholder: NLang.get('table.search_placeholder') });
         toolbar.append(
-            new NButton({ textId: 'common.back', onClick: () => this.getWindow().back('/dashboard') }),
+            new NButton({ textId: 'common.back' }).on('click', () => this.getWindow().back('/dashboard')),
             this.#searchInput,
-            new NButton({ textId: 'table.filter', onClick: () => this.loadRows() }),
-            new NButton({ textId: 'table.new', variant: 'primary', onClick: () => this.openFormDialog(null) })
+            new NButton({ textId: 'table.filter' }).on('click', () => this.loadRows()),
+            new NButton({ textId: 'table.new' }).on('click', () => this.openFormDialog(null))
         );
 
         this.#listHost = new NTag('div');
@@ -146,7 +146,7 @@ export class NAdminTableFrame extends NFrame {
             return;
         }
 
-        const search = this.#searchInput.value || '';
+        const search = this.#searchInput.getStringValue();
         const res = await NWorker.request('request', {
             table: this.#table,
             type: 'GETS',
@@ -163,14 +163,13 @@ export class NAdminTableFrame extends NFrame {
         this.#primaryKey = NJson.getString(res, ['result', 'primaryKey'], 'id');
         this.#listHost.clear();
 
-        const list = new NDataList({
-            items: NJson.getArray(res, ['result', 'rows'], []).map((row) => ({
+        for (const row of NJson.getArray(res, ['result', 'rows'], [])) {
+            const item = new NOption({
                 title: `${this.#primaryKey}: ${row[this.#primaryKey] ?? '-'}`,
-                subtitle: JSON.stringify(row),
-                onClick: () => this.openFormDialog(row)
-            }))
-        });
-        this.#listHost.append(list);
+                text: JSON.stringify(row)
+            }).on('click', () => this.openFormDialog(row));
+            this.#listHost.append(item);
+        }
     }
 
     /**
@@ -208,60 +207,59 @@ export class NAdminTableFrame extends NFrame {
         }
 
         const dlg = new NDialog({
-            title: isEdit
+            headerTitle: isEdit
                 ? NLang.get('table.edit_title', { pk: row[this.#primaryKey] })
                 : NLang.get('table.create_title', { table: this.#table }),
-            content: formWrap,
-            buttons: [
-                ...(isEdit && !(this.#resource && this.#resource.readOnly)
-                    ? [{
-                        text: NLang.get('common.delete'),
-                        onClick: async () => {
-                            const delRes = await NWorker.request('request', {
-                                table: this.#table,
-                                type: 'DELETE',
-                                id: row[this.#primaryKey]
-                            });
-                            const delOk = NJson.getBoolean(delRes, ['result', 'ok']);
-                            NToast.show(
-                                delOk ? NLang.get('table.deleted') : NJson.getString(delRes, ['result', 'error'], NLang.get('common.error')),
-                                { type: delOk ? 'success' : 'error' }
-                            );
-                            dlg.close();
-                            await this.loadRows();
-                        }
-                    }]
-                    : []),
-                {
-                    text: NLang.get('common.save'),
-                    variant: 'primary',
-                    onClick: async () => {
-                        const payload = {};
-                        for (const [colName, ctrl] of Object.entries(inputs)) {
-                            if (NJson.getBoolean(columns, [colName, 'primaryKey']) && isEdit) {
-                                continue;
-                            }
-                            payload[colName] = ctrl.value;
-                        }
-                        const saveRes = await NWorker.request('request', isEdit
-                            ? { table: this.#table, type: 'UPDATE', id: row[this.#primaryKey], data: payload }
-                            : { table: this.#table, type: 'INSERT', data: payload });
-
-                        const saveOk = NJson.getBoolean(saveRes, ['result', 'ok']);
-                        NToast.show(
-                            saveOk ? NLang.get('table.saved') : NJson.getString(saveRes, ['result', 'error'], NLang.get('common.error')),
-                            { type: saveOk ? 'success' : 'error' }
-                        );
-                        if (saveOk) {
-                            dlg.close();
-                            await this.loadRows();
-                        }
-                    }
-                }
-            ]
+            headerBackButton: true,
+            footer: true,
+            modal: true
         });
+        dlg.getBodyTag().append(formWrap);
 
-        dlg.open();
+        const win = this.getWindow();
+        if (isEdit && !NJson.getBoolean(this.#resource, 'readOnly')) {
+            const deleteBtn = new NButton({ textId: 'common.delete' }).on('click', async () => {
+                const delRes = await NWorker.request('request', {
+                    table: this.#table,
+                    type: 'DELETE',
+                    id: row[this.#primaryKey]
+                });
+                const delOk = NJson.getBoolean(delRes, ['result', 'ok']);
+                NToast.show(
+                    delOk ? NLang.get('table.deleted') : NJson.getString(delRes, ['result', 'error'], NLang.get('common.error')),
+                    { type: delOk ? 'success' : 'error' }
+                );
+                win.removeFrame(dlg, true);
+                await this.loadRows();
+            });
+            dlg.getFooterTag().append(deleteBtn);
+        }
+
+        const saveBtn = new NButton({ textId: 'common.save' }).on('click', async () => {
+            const payload = {};
+            for (const [colName, ctrl] of Object.entries(inputs)) {
+                if (NJson.getBoolean(columns, [colName, 'primaryKey']) && isEdit) {
+                    continue;
+                }
+                payload[colName] = typeof ctrl.getValue === 'function' ? ctrl.getValue() : ctrl.isChecked();
+            }
+            const saveRes = await NWorker.request('request', isEdit
+                ? { table: this.#table, type: 'UPDATE', id: row[this.#primaryKey], data: payload }
+                : { table: this.#table, type: 'INSERT', data: payload });
+
+            const saveOk = NJson.getBoolean(saveRes, ['result', 'ok']);
+            NToast.show(
+                saveOk ? NLang.get('table.saved') : NJson.getString(saveRes, ['result', 'error'], NLang.get('common.error')),
+                { type: saveOk ? 'success' : 'error' }
+            );
+            if (saveOk) {
+                win.removeFrame(dlg, true);
+                await this.loadRows();
+            }
+        });
+        dlg.getFooterTag().append(saveBtn);
+
+        win.bringToFront(dlg);
     }
 
     /**
@@ -287,20 +285,20 @@ export class NAdminTableFrame extends NFrame {
             return new NInputSelect({
                 label,
                 value,
-                disabled: readOnly,
-                options: colDef.options.map((opt) => (typeof opt === 'object' ? opt : { label: String(opt), value: opt }))
+                readonly: readOnly,
+                options: colDef.options.map((opt) => (typeof opt === 'object' ? opt : { value: String(opt), title: String(opt) }))
             });
         }
         if (colDef.type === 'BOOLEAN') {
-            return new NCheckBox({ label, checked: Boolean(value), disabled: readOnly });
+            return new NCheckBox({ text: label, checked: Boolean(value), disabled: readOnly });
         }
         if (colDef.type === 'INTEGER' || colDef.type === 'FLOAT') {
-            return new NInputNumber({ label, value: value ?? '', disabled: readOnly });
+            return new NInputNumber({ label, value: value ?? '', readonly: readOnly });
         }
         if (colDef.type === 'DATE') {
-            return new NInputDateTime({ label, value: value ?? '', disabled: readOnly });
+            return new NInputDateTime({ label, value: value ?? '', readonly: readOnly });
         }
-        return new NInputText({ label, value: value ?? '', disabled: readOnly });
+        return new NInputText({ label, value: value ?? '', readonly: readOnly });
     }
 }
 

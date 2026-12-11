@@ -9,7 +9,7 @@ use NLib\Environment\NEnv;
 use NLib\Filesystem\NFile;
 use NLib\Language\NLang;
 use NLib\Log\NLog;
-use NLib\Requests\NRequestManager;
+use NLib\Requests\NRequest;
 use NLib\System\NSys;
 use NLib\Utils\NJson;
 use NLib\Utils\NStr;
@@ -40,34 +40,6 @@ use NLib\Worker\NWorker;
 class NServer
 {
     /**
-     * Instance active unique de l'application (ou de la sous-classe).
-     *
-     * @var static|null
-     */
-    private static ?self $instance = null;
-
-    /**
-     * Options de configuration initiales passées au constructeur.
-     *
-     * @var array<string, mixed>
-     */
-    protected array $options = [];
-
-    /**
-     * Indique si `init()` a déjà été exécuté.
-     *
-     * @var bool
-     */
-    protected bool $initialized = false;
-
-    /**
-     * Indique si `destroy()` a été appelé.
-     *
-     * @var bool
-     */
-    protected bool $destroyed = false;
-
-    /**
      * Instance de base de données associée à l'application.
      *
      * @var NDatabase|null
@@ -77,21 +49,14 @@ class NServer
     /**
      * Gestionnaire de requêtes de tables associé à l'application.
      *
-     * @var NRequestManager|null
+     * @var NRequest|null
      */
-    protected ?NRequestManager $requestManager = null;
-
-    /**
-     * Routes HTTP enregistrées (`[['method' => ..., 'pattern' => ..., 'handler' => ...]]`).
-     *
-     * @var array<int, array{method: string, pattern: string, handler: callable}>
-     */
-    protected array $routes = [];
+    protected ?NRequest $requestManager = null;
 
     /**
      * Initialise le point d'entrée applicatif `NServer` et appelle `init()`.
      *
-     * @param array<string, mixed> $options Options (`env`, `config`, `log`, `cache`, `lang`, `database`, `worker`, `routes`).
+     * @param array<string, mixed> $options Options (`env`, `config`, `log`, `cache`, `lang`, `database`, `worker`).
      *
      * @example
      * $app = new NServer(['config' => ['app' => ['name' => 'MonSite']]]);
@@ -101,135 +66,89 @@ class NServer
      */
     public function __construct(array $options = [])
     {
-        $this->options = $options;
-        self::$instance = $this;
-
-        if (isset($options['routes']) && is_array($options['routes'])) {
-            foreach ($options['routes'] as $route) {
-                if (is_array($route) && isset($route['pattern'], $route['handler']) && is_callable($route['handler'])) {
-                    $method = is_string($route['method'] ?? null) ? $route['method'] : 'ANY';
-                    $this->route($method, (string) $route['pattern'], $route['handler']);
-                }
-            }
-        }
-
-        $this->init();
-    }
-
-    /**
-     * Retourne l'instance courante de `NServer` (ou crée une instance par défaut si absente).
-     *
-     * @return static Instance active.
-     *
-     * @example
-     * $app = NServer::instance();
-     *
-     * @example
-     * $db = MyApp::instance()->db();
-     */
-    public static function instance(): static
-    {
-        if (self::$instance instanceof static) {
-            return self::$instance;
-        }
-        $created = new static();
-        self::$instance = $created;
-        return $created;
+        $this->init($options);
     }
 
     /**
      * Initialise les modules configurés (`NEnv`, `NConfig`, `NLog`, `NCache`, `NLang`, `NWorker`, `NDatabase`).
-     * Peut être redéfinie dans une sous-classe en appelant `parent::init()`.
+     * Peut être redéfinie dans une sous-classe en appelant `parent::init($options)`.
      *
+     * @param array<string, mixed> $options Options passées au constructeur.
      * @return static Instance courante pour chaînage.
      *
      * @example
      * // Dans une sous-classe :
-     * // protected function init(): static { parent::init(); $this->get('/', ...); return $this; }
+     * // protected function init(array $options = []): static { parent::init($options); $this->get('/', ...); return $this; }
      *
      * @example
      * // Appelée automatiquement à la construction de NServer.
      */
-    protected function init(): static
+    protected function init(array $options = []): static
     {
-        if ($this->initialized || $this->destroyed) {
-            return $this;
+        $envPath = NJson::getString($options, 'env', '');
+        if ($envPath !== '') {
+            NEnv::load($envPath);
         }
 
-        if (isset($this->options['env']) && is_string($this->options['env'])) {
-            NEnv::load($this->options['env']);
-        }
-
-        if (isset($this->options['config'])) {
-            $cfg = $this->options['config'];
+        if (NJson::has($options, 'config')) {
+            $cfg = NJson::get($options, 'config');
             if (is_array($cfg) || is_string($cfg)) {
                 NConfig::configure($cfg);
             }
         }
 
-        if (isset($this->options['log']) && is_array($this->options['log'])) {
-            $logOpts = $this->options['log'];
-            if (array_key_exists('console', $logOpts)) {
-                NLog::setConsoleEnabled((bool) $logOpts['console']);
+        $logOpts = NJson::getArray($options, 'log', []);
+        if ($logOpts !== []) {
+            if (NJson::has($logOpts, 'console')) {
+                NLog::setConsoleEnabled(NJson::getBoolean($logOpts, 'console'));
             }
-            if (array_key_exists('file', $logOpts)) {
-                NLog::setFilePath(is_string($logOpts['file']) ? $logOpts['file'] : null);
+            if (NJson::has($logOpts, 'file')) {
+                $file = NJson::get($logOpts, 'file');
+                NLog::setFilePath(is_string($file) ? $file : null);
             }
-            if (array_key_exists('trace', $logOpts)) {
-                NLog::setTraceEnabled((bool) $logOpts['trace']);
+            if (NJson::has($logOpts, 'dir')) {
+                $dir = NJson::get($logOpts, 'dir');
+                NLog::setDirectory(is_string($dir) ? $dir : null, NJson::getArray($logOpts, 'rotation', []));
             }
-            if (($logOpts['captureGlobal'] ?? false) === true) {
-                $captureOpts = is_array($logOpts['captureOptions'] ?? null) ? $logOpts['captureOptions'] : [];
-                NLog::captureGlobal(true, $captureOpts);
+            if (NJson::has($logOpts, 'trace')) {
+                NLog::setTraceEnabled(NJson::getBoolean($logOpts, 'trace'));
+            }
+            if (NJson::getBoolean($logOpts, 'captureGlobal')) {
+                NLog::captureGlobal(true, NJson::getArray($logOpts, 'captureOptions', []));
             }
         }
 
-        if (isset($this->options['cache']) && is_array($this->options['cache'])) {
-            NCache::configure($this->options['cache']);
+        $cacheOpts = NJson::getArray($options, 'cache', []);
+        if ($cacheOpts !== []) {
+            NCache::configure($cacheOpts);
         }
 
-        if (isset($this->options['lang']) && is_array($this->options['lang'])) {
-            NLang::init($this->options['lang']);
+        $langOpts = NJson::getArray($options, 'lang', []);
+        if ($langOpts !== []) {
+            NLang::init($langOpts);
         }
 
-        if (isset($this->options['worker']) && is_array($this->options['worker'])) {
-            NWorker::configure($this->options['worker']);
+        $workerOpts = NJson::getArray($options, 'worker', []);
+        if ($workerOpts !== []) {
+            NWorker::configure($workerOpts);
         }
 
-        if (isset($this->options['database'])) {
-            $dbOpt = $this->options['database'];
+        if (NJson::has($options, 'database')) {
+            $dbOpt = NJson::get($options, 'database');
             if ($dbOpt instanceof NDatabase) {
                 $this->database = $dbOpt;
             } elseif (is_array($dbOpt)) {
                 $this->database = new NDatabase(
-                    $dbOpt['host'] ?? null,
-                    $dbOpt['dbname'] ?? null,
-                    $dbOpt['username'] ?? null,
-                    $dbOpt['password'] ?? null,
-                    $dbOpt['options'] ?? $dbOpt
+                    NJson::get($dbOpt, 'host'),
+                    NJson::get($dbOpt, 'dbname'),
+                    NJson::get($dbOpt, 'username'),
+                    NJson::get($dbOpt, 'password'),
+                    NJson::getArray($dbOpt, 'options', $dbOpt)
                 );
             }
         }
 
-        $this->initialized = true;
-
         return $this;
-    }
-
-    /**
-     * Indique si l'application a terminé son initialisation.
-     *
-     * @return bool `true` après `init()`, sinon `false`.
-     *
-     * @example
-     * $ready = $app->isInitialized();
-     *
-     * @example
-     * if (!$app->isInitialized()) { $app->init(); }
-     */
-    public function isInitialized(): bool
-    {
-        return $this->initialized;
     }
 
     /**
@@ -302,9 +221,9 @@ class NServer
     }
 
     /**
-     * Retourne l'instance `NRequestManager` associée (créée paresseusement avec `$this->database`).
+     * Retourne l'instance `NRequest` associée (créée paresseusement avec `$this->database`).
      *
-     * @return NRequestManager Gestionnaire de requêtes de tables.
+     * @return NRequest Gestionnaire de requêtes de tables.
      *
      * @example
      * $res = $app->requests()->execute(['table' => 'users', 'type' => 'GET', 'id' => 1]);
@@ -312,147 +231,28 @@ class NServer
      * @example
      * $app->requests()->addTableRequest('users', new \NLib\Requests\NTableRequest());
      */
-    public function requests(): NRequestManager
+    public function requests(): NRequest
     {
         if ($this->requestManager === null) {
-            $this->requestManager = new NRequestManager(['db' => $this->database]);
+            $this->requestManager = new NRequest(['db' => $this->database]);
         }
         return $this->requestManager;
     }
 
     /**
-     * Enregistre une route HTTP pour sites web ou APIs.
+     * Traite la requête HTTP courante ou simulée (`onRequest` puis rendu de page par défaut).
      *
-     * @param string $method Méthode HTTP (`'GET'`, `'POST'`, `'PUT'`, `'DELETE'`, `'ANY'`).
-     * @param string $pattern Chemin de route (supporte les paramètres `{id}`).
-     * @param callable $handler Fonction `fn(array $request): mixed`.
-     * @return static Instance courante.
-     *
-     * @example
-     * $app->route('GET', '/users/{id}', fn (array $req): array => ['id' => $req['params']['id']]);
-     *
-     * @example
-     * $app->route('ANY', '/health', fn (): array => ['ok' => true]);
-     */
-    public function route(string $method, string $pattern, callable $handler): static
-    {
-        $normPattern = '/' . trim(str_replace('\\', '/', NStr::trim($pattern)), '/');
-        $this->routes[] = [
-            'method' => strtoupper(NStr::trim($method) !== '' ? NStr::trim($method) : 'ANY'),
-            'pattern' => $normPattern,
-            'handler' => $handler,
-        ];
-        return $this;
-    }
-
-    /**
-     * Enregistre une route HTTP `GET`.
-     *
-     * @param string $pattern Chemin de route.
-     * @param callable $handler Gestionnaire de la route.
-     * @return static Instance courante.
-     *
-     * @example
-     * $app->get('/', fn (): string => '<h1>Accueil</h1>');
-     *
-     * @example
-     * $app->get('/users/{id}', fn (array $req): array => ['id' => $req['params']['id']]);
-     */
-    public function get(string $pattern, callable $handler): static
-    {
-        return $this->route('GET', $pattern, $handler);
-    }
-
-    /**
-     * Enregistre une route HTTP `POST`.
-     *
-     * @param string $pattern Chemin de route.
-     * @param callable $handler Gestionnaire de la route.
-     * @return static Instance courante.
-     *
-     * @example
-     * $app->post('/users', fn (array $req): array => ['created' => $req['body']]);
-     *
-     * @example
-     * $app->post('/login', fn (array $req): array => ['ok' => true]);
-     */
-    public function post(string $pattern, callable $handler): static
-    {
-        return $this->route('POST', $pattern, $handler);
-    }
-
-    /**
-     * Enregistre une route HTTP `PUT`.
-     *
-     * @param string $pattern Chemin de route.
-     * @param callable $handler Gestionnaire de la route.
-     * @return static Instance courante.
-     *
-     * @example
-     * $app->put('/users/{id}', fn (array $req): array => ['updated' => $req['params']['id']]);
-     *
-     * @example
-     * $app->put('/settings', fn (array $req): array => ['saved' => true]);
-     */
-    public function put(string $pattern, callable $handler): static
-    {
-        return $this->route('PUT', $pattern, $handler);
-    }
-
-    /**
-     * Enregistre une route HTTP `DELETE`.
-     *
-     * @param string $pattern Chemin de route.
-     * @param callable $handler Gestionnaire de la route.
-     * @return static Instance courante.
-     *
-     * @example
-     * $app->delete('/users/{id}', fn (array $req): array => ['deleted' => $req['params']['id']]);
-     *
-     * @example
-     * $app->delete('/sessions', fn (): array => ['cleared' => true]);
-     */
-    public function delete(string $pattern, callable $handler): static
-    {
-        return $this->route('DELETE', $pattern, $handler);
-    }
-
-    /**
-     * Enregistre une route acceptant toute méthode HTTP.
-     *
-     * @param string $pattern Chemin de route.
-     * @param callable $handler Gestionnaire de la route.
-     * @return static Instance courante.
-     *
-     * @example
-     * $app->any('/ping', fn (): array => ['pong' => true]);
-     *
-     * @example
-     * $app->any('/api', fn (array $req): mixed => $this->requests()->execute($req['body']));
-     */
-    public function any(string $pattern, callable $handler): static
-    {
-        return $this->route('ANY', $pattern, $handler);
-    }
-
-    /**
-     * Résout et exécute la route HTTP correspondante à la requête courante ou simulée.
-     *
-     * @param array<string, mixed> $context Contexte optionnel (`method`, `uri`, `query`, `body`, `headers`, `returnOnly`).
+     * @param array<string, mixed> $context Contexte optionnel (`method`, `uri`, `query`, `body`, `returnOnly`).
      * @return array<string, mixed> Réponse normalisée (`status`, `headers`, `body`).
      *
      * @example
-     * $response = $app->dispatch(['method' => 'GET', 'uri' => '/users/42', 'returnOnly' => true]);
+     * $response = $app->dispatch(['method' => 'GET', 'uri' => '/', 'returnOnly' => true]);
      *
      * @example
      * $app->dispatch();
      */
     public function dispatch(array $context = []): array
     {
-        if (!$this->initialized) {
-            $this->init();
-        }
-
         $method = strtoupper((string) ($context['method'] ?? ($_SERVER['REQUEST_METHOD'] ?? 'GET')));
         $rawUri = (string) ($context['uri'] ?? ($_SERVER['REQUEST_URI'] ?? '/'));
         $path = '/' . trim((string) parse_url($rawUri, PHP_URL_PATH), '/');
@@ -464,29 +264,17 @@ class NServer
             'path' => $path,
             'query' => $query,
             'body' => $body,
-            'params' => [],
         ];
 
         $hookResult = $this->onRequest($request);
-        if (is_array($hookResult) && isset($hookResult['status'], $hookResult['body'])) {
-            return $this->emitOrReturnResponse($hookResult, ($context['returnOnly'] ?? false) === true);
+        if ($hookResult !== null) {
+            return $this->emitOrReturnResponse(
+                $this->normalizeHandlerResult($hookResult),
+                ($context['returnOnly'] ?? false) === true
+            );
         }
 
-        foreach ($this->routes as $route) {
-            if ($route['method'] !== 'ANY' && $route['method'] !== $method) {
-                continue;
-            }
-            $params = $this->matchPattern($route['pattern'], $path);
-            if ($params !== null) {
-                $request['params'] = $params;
-                $result = ($route['handler'])($request);
-                $response = $this->normalizeHandlerResult($result);
-                return $this->emitOrReturnResponse($response, ($context['returnOnly'] ?? false) === true);
-            }
-        }
-
-        $notFound = $this->json(['ok' => false, 'error' => "Route introuvable : {$method} {$path}"], 404);
-        return $this->emitOrReturnResponse($notFound, ($context['returnOnly'] ?? false) === true);
+        return $this->emitOrReturnResponse($this->page(), ($context['returnOnly'] ?? false) === true);
     }
 
     /**
@@ -504,10 +292,6 @@ class NServer
      */
     public function run(?callable $cliHandler = null, array $context = []): mixed
     {
-        if (!$this->initialized) {
-            $this->init();
-        }
-
         if ($cliHandler !== null && ($context['forceWeb'] ?? false) !== true && $this->isCli()) {
             return $cliHandler($this);
         }
@@ -559,6 +343,186 @@ class NServer
             'headers' => array_merge(['Content-Type' => 'text/html; charset=UTF-8'], $headers),
             'body' => $content,
         ];
+    }
+
+    /**
+     * Construit une réponse HTML complète à partir de `renderPage()`.
+     *
+     * @param array<string, mixed> $options Options de la page (`title`, `lang`, `styles`, `meta`, `head`, `body`, `bodyClass`, `bodyAttrs`, `scripts`, `inlineScript`).
+     * @param int $status Code HTTP.
+     * @param array<string, string> $headers En-têtes additionnels.
+     * @return array{status: int, headers: array<string, string>, body: string} Réponse structurée.
+     *
+     * @example
+     * $app->get('/', fn (): array => $this->page(['title' => 'Accueil', 'body' => '<h1>Bienvenue</h1>']));
+     *
+     * @example
+     * return $app->page(['title' => 'Admin', 'styles' => ['/assets/app.css'], 'scripts' => [['src' => '/assets/app.js', 'type' => 'module']]]);
+     */
+    public function page(array $options = [], int $status = 200, array $headers = []): array
+    {
+        return $this->html($this->renderPage($options), $status, $headers);
+    }
+
+    /**
+     * Génère la structure HTML5 complète (`<!DOCTYPE html>`) d'une page, extensible via `getPageHead()` et `getPageBody()`.
+     *
+     * @param array<string, mixed> $options Options de construction (`title`, `lang`, `styles`, `meta`, `head`, `body`, `bodyClass`, `bodyAttrs`, `scripts`, `inlineScript`).
+     * @return string Document HTML complet.
+     *
+     * @example
+     * $html = $app->renderPage(['title' => 'Ma Page', 'body' => '<div id="app"></div>']);
+     *
+     * @example
+     * $html = $app->renderPage(['lang' => 'en', 'styles' => ['/app.css'], 'scripts' => ['/app.js']]);
+     */
+    public function renderPage(array $options = []): string
+    {
+        $lang = NStr::escapeHtml($this->getPageLang($options));
+        $head = $this->getPageHead($options);
+        $body = $this->getPageBody($options);
+
+        $bodyAttrs = '';
+        if (isset($options['bodyClass']) && is_string($options['bodyClass']) && NStr::trim($options['bodyClass']) !== '') {
+            $bodyAttrs .= ' class="' . NStr::escapeHtml(NStr::trim($options['bodyClass'])) . '"';
+        }
+        if (isset($options['bodyAttrs']) && is_array($options['bodyAttrs'])) {
+            foreach ($options['bodyAttrs'] as $attr => $val) {
+                $attrName = NStr::trim((string) $attr);
+                if ($attrName !== '') {
+                    $bodyAttrs .= ' ' . NStr::escapeHtml($attrName) . '="' . NStr::escapeHtml((string) $val) . '"';
+                }
+            }
+        }
+
+        return "<!DOCTYPE html>\n<html lang=\"{$lang}\">\n<head>\n{$head}\n</head>\n<body{$bodyAttrs}>\n{$body}\n</body>\n</html>";
+    }
+
+    /**
+     * Retourne l'attribut `lang` de la balise `<html>`.
+     *
+     * @param array<string, mixed> $options Options de la page.
+     * @return string Code de langue.
+     *
+     * @example
+     * $lang = $this->getPageLang(['lang' => 'en']);
+     *
+     * @example
+     * // Redéfinir dans une sous-classe pour fixer la langue par défaut de l'application.
+     */
+    protected function getPageLang(array $options = []): string
+    {
+        $lang = isset($options['lang']) ? NStr::trim((string) $options['lang']) : '';
+        return $lang !== '' ? $lang : NLang::getLanguage();
+    }
+
+    /**
+     * Retourne le titre utilisé dans la balise `<title>`.
+     *
+     * @param array<string, mixed> $options Options de la page.
+     * @return string Titre de la page.
+     *
+     * @example
+     * $title = $this->getPageTitle(['title' => 'Tableau de bord']);
+     *
+     * @example
+     * // Redéfinir dans une sous-classe pour définir un titre par défaut.
+     */
+    protected function getPageTitle(array $options = []): string
+    {
+        $title = NStr::trim(NJson::getString($options, 'title', ''));
+        return $title !== '' ? $title : 'NLib';
+    }
+
+    /**
+     * Construit le contenu de `<head>` (charset, viewport, title, meta, styles et fragments personnalisés).
+     *
+     * @param array<string, mixed> $options Options de la page.
+     * @return string Contenu HTML de `<head>`.
+     *
+     * @example
+     * $head = $this->getPageHead(['title' => 'Accueil', 'styles' => ['/css/app.css']]);
+     *
+     * @example
+     * // Redéfinir dans une sous-classe pour injecter des balises <head> globales.
+     */
+    protected function getPageHead(array $options = []): string
+    {
+        $lines = [
+            '<meta charset="UTF-8">',
+            '<meta name="viewport" content="width=device-width, initial-scale=1.0">',
+            '<title>' . NStr::escapeHtml($this->getPageTitle($options)) . '</title>',
+        ];
+
+        foreach (NJson::getArray($options, 'meta', []) as $name => $content) {
+            $lines[] = '<meta name="' . NStr::escapeHtml((string) $name) . '" content="' . NStr::escapeHtml((string) $content) . '">';
+        }
+
+        foreach (NJson::getArray($options, 'styles', []) as $href) {
+            $cleanHref = NStr::trim((string) $href);
+            if ($cleanHref !== '') {
+                $lines[] = '<link rel="stylesheet" href="' . NStr::escapeHtml($cleanHref) . '">';
+            }
+        }
+
+        $extraHead = NJson::getString($options, 'head', '');
+        if (NStr::trim($extraHead) !== '') {
+            $lines[] = $extraHead;
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * Construit le contenu de `<body>` (HTML principal, scripts externes et script inline).
+     *
+     * @param array<string, mixed> $options Options de la page.
+     * @return string Contenu HTML de `<body>`.
+     *
+     * @example
+     * $body = $this->getPageBody(['body' => '<main>Contenu</main>', 'scripts' => ['/app.js']]);
+     *
+     * @example
+     * // Redéfinir dans une sous-classe pour encadrer le contenu avec un layout commun.
+     */
+    protected function getPageBody(array $options = []): string
+    {
+        $parts = [];
+        $body = NJson::getString($options, 'body', '');
+        if ($body !== '') {
+            $parts[] = $body;
+        }
+
+        foreach (NJson::getArray($options, 'scripts', []) as $script) {
+            if (is_string($script) && NStr::trim($script) !== '') {
+                $parts[] = '<script src="' . NStr::escapeHtml(NStr::trim($script)) . '"></script>';
+            } elseif (is_array($script)) {
+                $src = NStr::trim(NJson::getString($script, 'src', ''));
+                if ($src !== '') {
+                    $attrs = 'src="' . NStr::escapeHtml($src) . '"';
+                    $type = NStr::trim(NJson::getString($script, 'type', ''));
+                    if ($type !== '') {
+                        $attrs .= ' type="' . NStr::escapeHtml($type) . '"';
+                    }
+                    if (NJson::getBoolean($script, 'defer')) {
+                        $attrs .= ' defer';
+                    }
+                    if (NJson::getBoolean($script, 'async')) {
+                        $attrs .= ' async';
+                    }
+                    $parts[] = "<script {$attrs}></script>";
+                }
+            }
+        }
+
+        $inlineScript = NJson::getString($options, 'inlineScript', '');
+        if (NStr::trim($inlineScript) !== '') {
+            $rawType = NStr::trim(NJson::getString($options, 'inlineScriptType', ''));
+            $scriptType = $rawType !== '' ? ' type="' . NStr::escapeHtml($rawType) . '"' : '';
+            $parts[] = "<script{$scriptType}>\n" . $inlineScript . "\n</script>";
+        }
+
+        return implode("\n", $parts);
     }
 
     /**
@@ -627,19 +591,10 @@ class NServer
      */
     public function destroy(): void
     {
-        if ($this->destroyed) {
-            return;
-        }
         $this->onDestroy();
         $this->requestManager?->destroy();
         $this->requestManager = null;
         $this->database = null;
-        $this->routes = [];
-        $this->initialized = false;
-        $this->destroyed = true;
-        if (self::$instance === $this) {
-            self::$instance = null;
-        }
     }
 
     /**
@@ -710,44 +665,7 @@ class NServer
     }
 
     /**
-     * Compare un motif de route (avec paramètres `{nom}`) à un chemin HTTP.
-     *
-     * @param string $pattern Motif enregistré.
-     * @param string $path Chemin HTTP courant.
-     * @return array<string, string>|null Paramètres extraits ou `null` si non correspondant.
-     *
-     * @example
-     * // matchPattern('/users/{id}', '/users/42') -> ['id' => '42']
-     *
-     * @example
-     * // matchPattern('/users/{id}', '/posts/1') -> null
-     */
-    private function matchPattern(string $pattern, string $path): ?array
-    {
-        if ($pattern === $path) {
-            return [];
-        }
-
-        $regex = preg_replace('/\{([a-zA-Z0-9_]+)\}/', '(?P<$1>[^/]+)', $pattern);
-        if (!is_string($regex)) {
-            return null;
-        }
-
-        if (preg_match('#^' . $regex . '$#', $path, $matches)) {
-            $params = [];
-            foreach ($matches as $key => $val) {
-                if (is_string($key)) {
-                    $params[$key] = $val;
-                }
-            }
-            return $params;
-        }
-
-        return null;
-    }
-
-    /**
-     * Normalise la valeur retournée par un handler de route en structure de réponse HTTP.
+     * Normalise la valeur retournée par `onRequest()` en structure de réponse HTTP.
      *
      * @param mixed $result Valeur retournée par le handler.
      * @return array{status: int, headers: array<string, string>, body: string} Réponse normalisée.

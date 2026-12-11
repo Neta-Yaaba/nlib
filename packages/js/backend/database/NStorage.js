@@ -3,13 +3,15 @@
  * @module @nlib/js-backend/database/NStorage
  * @description Gestionnaire de stockage clé-valeur pour `localStorage`, `sessionStorage` et repli mémoire.
  * @see NJson
- * @see NLog
+ * @see NStr
+ * @see NNumber
+ * @see NArray
  */
 
-import { NConfig } from '../config/NConfig.js';
 import NJson from '../utils/NJson.js';
 import NStr from '../utils/NStr.js';
-import { NLog } from '../log/NLog.js';
+import { NNumber } from '../utils/NNumber.js';
+import { NArray } from '../utils/NArray.js';
 
 /**
  * @class NStorage
@@ -28,11 +30,10 @@ import { NLog } from '../log/NLog.js';
  * console.log(adminStorage.getString('theme')); // 'dark'
  * console.log(siteStorage.getString('theme'));  // 'light'
  *
- * @example <caption>Exemple 3 : Dérivation fluide avec withContext et TTL</caption>
- * NConfig.configure({ name: 'my_pos', context: 'app' });
- * const appStore = NStorage.withContext('app');
- * appStore.set('jwt', 'token_sec_123', 3600);
- * console.log(appStore.getString('jwt')); // 'token_sec_123'
+ * @example <caption>Exemple 3 : Définir le contexte global et le TTL</caption>
+ * NStorage.setContext('app');
+ * NStorage.set('jwt', 'token_sec_123', 3600);
+ * console.log(NStorage.getString('jwt')); // 'token_sec_123'
  */
 export class NStorage {
 
@@ -96,6 +97,13 @@ export class NStorage {
      * @private
      */
     static #initialized = false;
+
+    /**
+     * Contexte applicatif actif utilisé comme préfixe de clé (`context:`).
+     * @type {string}
+     * @private
+     */
+    static #context = '';
 
     // =========================================================================
     // Getters statiques
@@ -162,25 +170,7 @@ export class NStorage {
     }
 
     /**
-     * Retourne le préfixe technique résolu depuis `NConfig` (`name`).
-     *
-     * @static
-     * @readonly
-     * @type {string}
-     *
-     * @example <caption>Exemple 1 : Lire le préfixe défini</caption>
-     * console.log(NStorage.prefix); // 'my_pos:' ou ''
-     *
-     * @example <caption>Exemple 2 : Vérifier si un préfixe est actif</caption>
-     * if (NStorage.prefix.length > 0) { console.log('Préfixe technique actif'); }
-     */
-    static get prefix() {
-        const name = NStr.slugify(NConfig.getString('name', ''));
-        return name ? `${name}:` : '';
-    }
-
-    /**
-     * Retourne le contexte applicatif résolu depuis `NConfig` (`context`).
+     * Retourne le contexte applicatif actif.
      *
      * @static
      * @readonly
@@ -193,11 +183,32 @@ export class NStorage {
      * if (NStorage.context.length > 0) { console.log(`Espace : ${NStorage.context}`); }
      */
     static get context() {
-        return NStr.slugify(NConfig.getString('context', ''));
+        return NStorage.#context;
     }
 
     /**
-     * Retourne le nombre d'éléments actuellement stockés (tenant compte du préfixe et du contexte).
+     * Définit le contexte applicatif actif utilisé comme préfixe des clés stockées.
+     *
+     * @static
+     * @method setContext
+     * @param {string} [context=''] - Nom du contexte (ou chaîne vide pour le désactiver).
+     * @returns {typeof NStorage} La classe `NStorage` pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Définir un contexte applicatif</caption>
+     * NStorage.setContext('my_pos');
+     * console.log(NStorage.context); // 'my_pos'
+     *
+     * @example <caption>Exemple 2 : Réinitialiser le contexte</caption>
+     * NStorage.setContext('');
+     * console.log(NStorage.context); // ''
+     */
+    static setContext(context = '') {
+        NStorage.#context = NStr.isString(context) ? NStr.trim(context) : '';
+        return NStorage;
+    }
+
+    /**
+     * Retourne le nombre d'éléments actuellement stockés (tenant compte du contexte actif).
      *
      * @static
      * @readonly
@@ -228,7 +239,6 @@ export class NStorage {
      * @returns {Object} Façade de stockage cloisonnée dans le contexte.
      *
      * @example <caption>Exemple 1 : Dériver un stockage dédié à l'espace administration</caption>
-     * NConfig.configure({ name: 'my_pos' });
      * const adminStore = NStorage.withContext('admin');
      * adminStore.set('session_id', 'adm_123');
      * console.log(adminStore.getString('session_id')); // 'adm_123'
@@ -242,9 +252,10 @@ export class NStorage {
      * console.log(siteStore.getString('lang')); // 'en'
      */
     static withContext(context) {
-        const ctx = typeof context === 'string' ? context.trim() : '';
+        const ctx = NStr.isString(context) ? NStr.trim(context) : '';
         return {
             get context() { return ctx; },
+            get length() { return NStorage.#keys(ctx).length; },
             set: (key, value, ttl = 0) => NStorage.#set(key, value, ttl, ctx),
             get: (key, defaultValue = null) => NStorage.#get(key, defaultValue, ctx),
             getString: (key, defaultValue = '') => NStorage.#getString(key, defaultValue, ctx),
@@ -498,12 +509,56 @@ export class NStorage {
         return NStorage.#toObject();
     }
 
+    /**
+     * Réinitialise les références internes de pilote et le stockage mémoire de `NStorage`.
+     *
+     * @static
+     * @method destroy
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Réinitialiser NStorage</caption>
+     * NStorage.destroy();
+     *
+     * @example <caption>Exemple 2 : Nettoyer entre deux tests</caption>
+     * NStorage.destroy();
+     * console.log(NStorage.length); // 0
+     */
+    static destroy() {
+        NStorage.#memory.clear();
+        NStorage.#adapter = null;
+        NStorage.#driver = null;
+        NStorage.#initialized = false;
+        NStorage.#context = '';
+    }
+
     // =========================================================================
     // Méthodes Internes Privées (Opérations, Lecture Adaptateur, Contextes et Pilotes)
     // =========================================================================
 
     /**
-     * Construit la clé complète avec préfixe technique et préfixe de contexte.
+     * Normalise une clé de stockage en chaîne non vide, ou retourne `''` si invalide.
+     *
+     * @private
+     * @static
+     * @method #normalizeKey
+     * @param {any} key - Clé brute à normaliser.
+     * @returns {string} Clé normalisée ou `''`.
+     *
+     * @example <caption>Exemple 1 : Clé valide</caption>
+     * // NStorage.#normalizeKey('  token ') -> 'token'
+     *
+     * @example <caption>Exemple 2 : Clé invalide</caption>
+     * // NStorage.#normalizeKey(null) -> ''
+     */
+    static #normalizeKey(key) {
+        if (key === null || key === undefined) {
+            return '';
+        }
+        return NStr.trim(String(key));
+    }
+
+    /**
+     * Construit la clé complète avec le préfixe de contexte.
      *
      * @private
      * @static
@@ -514,8 +569,7 @@ export class NStorage {
      */
     static #buildFullKey(keyStr, context) {
         const ctxPrefix = NStorage.#resolveContextPrefix(context);
-        const contextualKey = ctxPrefix ? `${ctxPrefix}${keyStr}` : keyStr;
-        return NStorage.prefix ? `${NStorage.prefix}${contextualKey}` : contextualKey;
+        return ctxPrefix ? `${ctxPrefix}${keyStr}` : keyStr;
     }
 
     /**
@@ -533,30 +587,15 @@ export class NStorage {
     static #set(key, value, ttl = 0, context = undefined) {
         NStorage.#ensureDriver();
         if (!NStorage.#adapter) {
-            NLog.warn('NStorage.set : Aucun adaptateur de stockage disponible.', {
-                code: 'WARN_STORAGE_NOT_AVAILABLE',
-                key
-            });
             return false;
         }
 
-        if (key === null || key === undefined) {
-            NLog.warn('NStorage.set : Clé de stockage absente ou nulle.', {
-                code: 'WARN_STORAGE_INVALID_KEY',
-                key
-            });
+        const keyStr = NStorage.#normalizeKey(key);
+        if (NStr.isEmpty(keyStr)) {
             return false;
         }
 
-        const keyStr = String(key).trim();
-        if (keyStr.length === 0) {
-            NLog.warn('NStorage.set : Clé de stockage vide.', {
-                code: 'WARN_STORAGE_EMPTY_KEY'
-            });
-            return false;
-        }
-
-        const effectiveTtl = typeof ttl === 'number' && Number.isFinite(ttl) && ttl > 0 ? Math.trunc(ttl) : 0;
+        const effectiveTtl = NNumber.isPositive(ttl) ? NNumber.floor(ttl, 0) : 0;
 
         const payload = {
             v: value,
@@ -566,13 +605,7 @@ export class NStorage {
         let serialized = '';
         try {
             serialized = JSON.stringify(payload, NStorage.#jsonReplacer);
-        } catch (err) {
-            NLog.error('NStorage.set : Échec de sérialisation JSON de la valeur.', {
-                code: 'ERR_STORAGE_SERIALIZATION_FAILED',
-                key: keyStr,
-                error: err,
-                stack: err?.stack
-            });
+        } catch {
             return false;
         }
 
@@ -581,14 +614,7 @@ export class NStorage {
         try {
             NStorage.#adapter.setItem(fullKey, serialized);
             return true;
-        } catch (err) {
-            NLog.error('NStorage.set : Échec d\'écriture dans le stockage (quota dépassé ou accès bloqué).', {
-                code: 'ERR_STORAGE_WRITE_FAILED',
-                driver: NStorage.#driver,
-                key: keyStr,
-                error: err,
-                stack: err?.stack
-            });
+        } catch {
             return false;
         }
     }
@@ -607,10 +633,9 @@ export class NStorage {
     static #get(key, defaultValue = null, context = undefined) {
         NStorage.#ensureDriver();
         if (!NStorage.#adapter) return defaultValue;
-        if (key === null || key === undefined) return defaultValue;
 
-        const keyStr = String(key).trim();
-        if (keyStr.length === 0) return defaultValue;
+        const keyStr = NStorage.#normalizeKey(key);
+        if (NStr.isEmpty(keyStr)) return defaultValue;
 
         const fullKey = NStorage.#buildFullKey(keyStr, context);
         const raw = NStorage.#readRawFromAdapter(fullKey);
@@ -620,8 +645,8 @@ export class NStorage {
         }
 
         const parsed = NJson.parse(raw, { fallback: raw });
-        if (NJson.isPlainObject(parsed) && 'v' in parsed && 'e' in parsed) {
-            if (typeof parsed.e === 'number' && parsed.e > 0 && Date.now() > parsed.e) {
+        if (NJson.isNJson(parsed) && !NArray.isArray(parsed) && 'v' in parsed && 'e' in parsed) {
+            if (NNumber.isPositive(parsed.e) && Date.now() > parsed.e) {
                 NStorage.#remove(keyStr, context);
                 return defaultValue;
             }
@@ -652,8 +677,7 @@ export class NStorage {
      */
     static #getNumber(key, defaultValue = 0, context = undefined) {
         const val = NStorage.#get(key, defaultValue, context);
-        const parsed = Number(val);
-        return typeof parsed === 'number' && Number.isFinite(parsed) ? parsed : defaultValue;
+        return NNumber.toFloat(val, defaultValue);
     }
 
     /**
@@ -665,14 +689,7 @@ export class NStorage {
      */
     static #getBoolean(key, defaultValue = false, context = undefined) {
         const val = NStorage.#get(key, defaultValue, context);
-        if (typeof val === 'boolean') return val;
-        if (typeof val === 'string') {
-            const lower = val.toLowerCase().trim();
-            if (lower === 'true' || lower === '1') return true;
-            if (lower === 'false' || lower === '0') return false;
-        }
-        if (typeof val === 'number') return val !== 0;
-        return Boolean(val);
+        return NJson.getBoolean({ v: val }, 'v', defaultValue);
     }
 
     /**
@@ -684,7 +701,7 @@ export class NStorage {
      */
     static #getJson(key, defaultValue = {}, context = undefined) {
         const val = NStorage.#get(key, defaultValue, context);
-        return NJson.isPlainObject(val) ? val : defaultValue;
+        return NJson.isNJson(val) && !NArray.isArray(val) ? val : defaultValue;
     }
 
     /**
@@ -696,7 +713,7 @@ export class NStorage {
      */
     static #getArray(key, defaultValue = [], context = undefined) {
         const val = NStorage.#get(key, defaultValue, context);
-        return Array.isArray(val) ? val : defaultValue;
+        return NArray.isArray(val) ? val : defaultValue;
     }
 
     /**
@@ -709,10 +726,9 @@ export class NStorage {
     static #has(key, context = undefined) {
         NStorage.#ensureDriver();
         if (!NStorage.#adapter) return false;
-        if (key === null || key === undefined) return false;
 
-        const keyStr = String(key).trim();
-        if (keyStr.length === 0) return false;
+        const keyStr = NStorage.#normalizeKey(key);
+        if (NStr.isEmpty(keyStr)) return false;
 
         const fullKey = NStorage.#buildFullKey(keyStr, context);
         const raw = NStorage.#readRawFromAdapter(fullKey);
@@ -722,8 +738,8 @@ export class NStorage {
         }
 
         const parsed = NJson.parse(raw, { fallback: null });
-        if (NJson.isPlainObject(parsed) && 'e' in parsed) {
-            if (typeof parsed.e === 'number' && parsed.e > 0 && Date.now() > parsed.e) {
+        if (NJson.isNJson(parsed) && !NArray.isArray(parsed) && 'e' in parsed) {
+            if (NNumber.isPositive(parsed.e) && Date.now() > parsed.e) {
                 NStorage.#remove(keyStr, context);
                 return false;
             }
@@ -741,23 +757,16 @@ export class NStorage {
     static #remove(key, context = undefined) {
         NStorage.#ensureDriver();
         if (!NStorage.#adapter) return false;
-        if (key === null || key === undefined) return false;
 
-        const keyStr = String(key).trim();
-        if (keyStr.length === 0) return false;
+        const keyStr = NStorage.#normalizeKey(key);
+        if (NStr.isEmpty(keyStr)) return false;
 
         const fullKey = NStorage.#buildFullKey(keyStr, context);
 
         try {
             NStorage.#adapter.removeItem(fullKey);
             return true;
-        } catch (err) {
-            NLog.error('NStorage.remove : Erreur lors de la suppression de la clé.', {
-                code: 'ERR_STORAGE_REMOVE_FAILED',
-                key: keyStr,
-                error: err,
-                stack: err?.stack
-            });
+        } catch {
             return false;
         }
     }
@@ -772,10 +781,10 @@ export class NStorage {
     static #clear(context = undefined) {
         NStorage.#ensureDriver();
         if (!NStorage.#adapter) return false;
-        const ctx = typeof context === 'string' ? context.trim() : NStorage.context;
+        const ctx = NStr.isString(context) ? NStr.trim(context) : NStorage.#context;
 
         try {
-            if (!NStorage.prefix && !ctx && typeof NStorage.#adapter.clear === 'function') {
+            if (!ctx && typeof NStorage.#adapter.clear === 'function') {
                 NStorage.#adapter.clear();
                 return true;
             }
@@ -789,15 +798,7 @@ export class NStorage {
                 }
             }
             return allSuccess;
-        } catch (err) {
-            NLog.error('NStorage.clear : Échec du vidage du stockage.', {
-                code: 'ERR_STORAGE_CLEAR_FAILED',
-                prefix: NStorage.prefix,
-                context: NStorage.context,
-                driver: NStorage.#driver,
-                error: err,
-                stack: err?.stack
-            });
+        } catch {
             return false;
         }
     }
@@ -813,12 +814,12 @@ export class NStorage {
         NStorage.#ensureDriver();
         if (!NStorage.#adapter) return [];
 
-        const result = [];
+        const result = new Set();
         const ctxPrefix = NStorage.#resolveContextPrefix(context);
 
         try {
             const rawKeysList = [];
-            const count = typeof NStorage.#adapter.length === 'number' ? NStorage.#adapter.length : 0;
+            const count = NNumber.isNumber(NStorage.#adapter.length) ? NStorage.#adapter.length : 0;
             for (let i = 0; i < count; i++) {
                 const fullKey = NStorage.#adapter.key(i);
                 if (fullKey) {
@@ -826,35 +827,22 @@ export class NStorage {
                 }
             }
 
-            const prefix = NStorage.prefix;
             for (const fullKey of rawKeysList) {
-                if (!prefix || fullKey.startsWith(prefix)) {
-                    const plainContextualKey = prefix ? fullKey.slice(prefix.length) : fullKey;
-
-                    if (ctxPrefix) {
-                        if (plainContextualKey.startsWith(ctxPrefix)) {
-                            const finalKey = plainContextualKey.slice(ctxPrefix.length);
-                            if (!result.includes(finalKey)) {
-                                result.push(finalKey);
-                            }
+                if (ctxPrefix) {
+                    if (fullKey.startsWith(ctxPrefix)) {
+                        const finalKey = fullKey.slice(ctxPrefix.length);
+                        if (NStorage.#has(finalKey, context)) {
+                            result.add(finalKey);
                         }
-                    } else if (!result.includes(plainContextualKey)) {
-                        result.push(plainContextualKey);
                     }
+                } else if (NStorage.#has(fullKey, context)) {
+                    result.add(fullKey);
                 }
             }
-        } catch (err) {
-            NLog.error('NStorage.keys : Erreur lors de l\'énumération des clés.', {
-                code: 'ERR_STORAGE_KEYS_FAILED',
-                driver: NStorage.#driver,
-                prefix: NStorage.prefix,
-                context: NStorage.context,
-                error: err,
-                stack: err?.stack
-            });
+        } catch {
             return [];
         }
-        return result;
+        return Array.from(result);
     }
 
     /**
@@ -923,7 +911,7 @@ export class NStorage {
     static #resolveContextPrefix(customContext) {
         let ctx = NStorage.context;
         if (customContext !== undefined && customContext !== null) {
-            ctx = typeof customContext === 'string' ? customContext.trim() : '';
+            ctx = NStr.isString(customContext) ? NStr.trim(customContext) : '';
         }
         if (!ctx) return '';
         return ctx.endsWith(':') ? ctx : `${ctx}:`;
@@ -1033,27 +1021,6 @@ export class NStorage {
             return Number(value);
         }
         return value;
-    }
-
-    /**
-     * Réinitialise les références internes de pilote et le stockage mémoire de `NStorage`.
-     *
-     * @static
-     * @method destroy
-     * @returns {void}
-     *
-     * @example <caption>Exemple 1 : Réinitialiser NStorage</caption>
-     * NStorage.destroy();
-     *
-     * @example <caption>Exemple 2 : Nettoyer entre deux tests</caption>
-     * NStorage.destroy();
-     * console.log(NStorage.length); // 0
-     */
-    static destroy() {
-        NStorage.#memory.clear();
-        NStorage.#adapter = null;
-        NStorage.#driver = null;
-        NStorage.#initialized = false;
     }
 }
 

@@ -4,8 +4,6 @@
  * @description Classe utilitaire statique pour la manipulation, la validation, le nettoyage et le formatage des chaînes de caractères.
  */
 
-import { NJson } from './NJson.js';
-
 /**
  * @class NStr
  * @classdesc Utilitaire statique de traitement, validation et formatage de chaînes de caractères.
@@ -205,25 +203,6 @@ export class NStr {
     }
 
     /**
-     * Vérifie si une chaîne correspond au format d'une adresse e-mail valide.
-     *
-     * @static
-     * @method isEmail
-     * @param {string} text - Chaîne à tester.
-     * @returns {boolean} `true` si le format e-mail est valide, sinon `false`.
-     *
-     * @example <caption>Exemple 1 : Adresse e-mail valide</caption>
-     * console.log(NStr.isEmail('contact@nlib.dev')); // true
-     *
-     * @example <caption>Exemple 2 : Adresse e-mail invalide</caption>
-     * console.log(NStr.isEmail('contact@nlib')); // false
-     */
-    static isEmail(text) {
-        const source = String(text ?? '').trim();
-        return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(source);
-    }
-
-    /**
      * Vérifie si une chaîne contient uniquement des caractères alphanumériques (lettres non accentuées et chiffres).
      *
      * @static
@@ -268,7 +247,7 @@ export class NStr {
         if (text === null || text === undefined || search === null || search === undefined) {
             return -1;
         }
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const opts = this.#parseOptions(options);
         let source = String(text);
         let target = String(search);
 
@@ -281,13 +260,15 @@ export class NStr {
             target = target.toLowerCase();
         }
 
+        const rawFromIndex = Number(opts.fromIndex);
+        const hasFromIndex = opts.fromIndex !== undefined && Number.isFinite(rawFromIndex);
         if (opts.last === true) {
-            return opts.fromIndex !== undefined
-                ? source.lastIndexOf(target, Number(opts.fromIndex))
+            return hasFromIndex
+                ? source.lastIndexOf(target, rawFromIndex)
                 : source.lastIndexOf(target);
         }
-        return opts.fromIndex !== undefined
-            ? source.indexOf(target, Number(opts.fromIndex))
+        return hasFromIndex
+            ? source.indexOf(target, rawFromIndex)
             : source.indexOf(target);
     }
 
@@ -718,10 +699,11 @@ export class NStr {
     static truncate(text, maxLength, suffix = '...') {
         const source = String(text ?? '');
         const end = String(suffix ?? '...');
-        if (source.length <= maxLength) {
+        const maxLen = Math.max(0, Math.floor(Number(maxLength) || 0));
+        if (source.length <= maxLen) {
             return source;
         }
-        const sliceLength = Math.max(0, maxLength - end.length);
+        const sliceLength = Math.max(0, maxLen - end.length);
         return source.slice(0, sliceLength) + end;
     }
 
@@ -818,6 +800,46 @@ export class NStr {
     }
 
     /**
+     * Remplace la première occurrence d'une sous-chaîne (ou correspondance `RegExp`) par une autre.
+     *
+     * @static
+     * @method replace
+     * @param {string} text - Texte source.
+     * @param {string|RegExp} search - Sous-chaîne ou expression régulière à remplacer.
+     * @param {string|Function} replacement - Chaîne ou fonction de remplacement.
+     * @returns {string} Texte modifié.
+     *
+     * @example <caption>Exemple 1 : Remplacer la première occurrence</caption>
+     * console.log(NStr.replace('a-b-c', '-', '_')); // 'a_b-c'
+     *
+     * @example <caption>Exemple 2 : Remplacer avec une expression régulière</caption>
+     * console.log(NStr.replace('Version 1.2', /\d+/, '2')); // 'Version 2.2'
+     */
+    static replace(text, search, replacement) {
+        const source = String(text ?? '');
+        if (search === null || search === undefined) {
+            return source;
+        }
+        if (search instanceof RegExp) {
+            return typeof replacement === 'function'
+                ? source.replace(search, replacement)
+                : source.replace(search, String(replacement ?? ''));
+        }
+        const target = String(search);
+        if (target === '') {
+            return source;
+        }
+        if (typeof replacement === 'function') {
+            return source.replace(target, replacement);
+        }
+        const idx = source.indexOf(target);
+        if (idx === -1) {
+            return source;
+        }
+        return source.slice(0, idx) + String(replacement ?? '') + source.slice(idx + target.length);
+    }
+
+    /**
      * Remplace toutes les occurrences d'une sous-chaîne par une autre.
      *
      * @static
@@ -860,8 +882,8 @@ export class NStr {
      */
     static template(text, data = {}) {
         const source = String(text ?? '');
-        const context = NJson.isPlainObject(data) ? data : NJson.parse(data, null);
-        if (!NJson.isPlainObject(context)) {
+        const context = this.#parseOptions(data);
+        if (Object.keys(context).length === 0) {
             return source;
         }
         return source.replace(/(?<!\{)\{\{\s*([a-zA-Z0-9_]+)\s*\}\}(?!\})|(?<!\{)\{\s*([a-zA-Z0-9_]+)\s*\}(?!\})/g, (match, doubleKey, singleKey) => {
@@ -896,7 +918,7 @@ export class NStr {
         if (chars.length === 0) {
             return '';
         }
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const opts = this.#parseOptions(options);
         const startCount = Math.max(0, Math.floor(Number(opts.visibleStart ?? 0)));
         const endCount = Math.max(0, Math.floor(Number(opts.visibleEnd ?? 4)));
         const maskSymbol = String(opts.maskChar || '*').charAt(0) || '*';
@@ -997,8 +1019,115 @@ export class NStr {
     }
 
     // =========================================================================
+    // Méthodes publiques — Identifiants (UUID / UID)
+    // =========================================================================
+
+    /**
+     * Génère un identifiant unique universel au format UUID v4.
+     *
+     * @static
+     * @method uuid
+     * @returns {string} Chaîne UUID v4 en minuscules.
+     *
+     * @example <caption>Exemple 1 : Générer un UUID v4</caption>
+     * const id = NStr.uuid();
+     * console.log(id.length); // 36
+     *
+     * @example <caption>Exemple 2 : Vérifier la validité de l'UUID généré</caption>
+     * console.log(NStr.isUuid(NStr.uuid())); // true
+     */
+    static uuid() {
+        if (typeof globalThis !== 'undefined' && globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
+            return globalThis.crypto.randomUUID();
+        }
+        const bytes = new Uint8Array(16);
+        if (typeof globalThis !== 'undefined' && globalThis.crypto && typeof globalThis.crypto.getRandomValues === 'function') {
+            globalThis.crypto.getRandomValues(bytes);
+        } else {
+            for (let i = 0; i < 16; i++) {
+                bytes[i] = Math.floor(Math.random() * 256);
+            }
+        }
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        const hex = Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+    }
+
+    /**
+     * Vérifie si une valeur est un UUID valide (versions 1 à 5).
+     *
+     * @static
+     * @method isUuid
+     * @param {any} value - Valeur à tester.
+     * @returns {boolean} `true` si la chaîne est un UUID valide, sinon `false`.
+     *
+     * @example <caption>Exemple 1 : UUID valide</caption>
+     * console.log(NStr.isUuid('f47ac10b-58cc-4372-a567-0e02b2c3d479')); // true
+     *
+     * @example <caption>Exemple 2 : Chaîne non UUID</caption>
+     * console.log(NStr.isUuid('12345')); // false
+     */
+    static isUuid(value) {
+        if (!this.isString(value)) {
+            return false;
+        }
+        return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(this.trim(value));
+    }
+
+    /**
+     * Génère un identifiant court unique horodaté avec préfixe optionnel.
+     *
+     * @static
+     * @method uid
+     * @param {string} [prefix=''] - Préfixe optionnel.
+     * @param {number} [randomLength=8] - Nombre de caractères aléatoires après l'horodatage.
+     * @returns {string} Identifiant court unique.
+     *
+     * @example <caption>Exemple 1 : Générer un ID court avec préfixe</caption>
+     * console.log(NStr.uid('tx_')); // ex: 'tx_m3k9z1_a8f4k2p9'
+     *
+     * @example <caption>Exemple 2 : Générer un ID court sans préfixe</caption>
+     * console.log(typeof NStr.uid()); // 'string'
+     */
+    static uid(prefix = '', randomLength = 8) {
+        const timePart = Date.now().toString(36);
+        const rawLen = Number(randomLength);
+        const randLen = Number.isFinite(rawLen) ? Math.max(4, Math.trunc(rawLen)) : 8;
+        const randPart = this.random(randLen);
+        return prefix ? `${prefix}${timePart}_${randPart}` : `${timePart}_${randPart}`;
+    }
+
+    // =========================================================================
     // Méthodes privées (Découpage et normalisation interne)
     // =========================================================================
+
+    /**
+     * Normalise un objet ou une chaîne JSON d'options.
+     *
+     * @static
+     * @private
+     * @method #parseOptions
+     * @param {Object|string} [options={}] - Options à analyser.
+     * @returns {Object} Objet d'options.
+     *
+     * @example <caption>Exemple 1 : Objet d'options</caption>
+     * // Interne : #parseOptions({ caseSensitive: false }) -> { caseSensitive: false }
+     *
+     * @example <caption>Exemple 2 : Chaîne JSON</caption>
+     * // Interne : #parseOptions('{"trim":true}') -> { trim: true }
+     */
+    static #parseOptions(options = {}) {
+        if (typeof options === 'string') {
+            try {
+                const parsed = JSON.parse(options);
+                return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+            } catch {
+                return {};
+            }
+        }
+        return options && typeof options === 'object' && !Array.isArray(options) ? options : {};
+    }
 
     /**
      * Normalise une chaîne selon les options de comparaison (`caseSensitive`, `ignoreSpecialChars`,
@@ -1020,7 +1149,7 @@ export class NStr {
     static #prepareComparison(text, options = {}) {
         const opts = typeof options === 'boolean'
             ? { caseSensitive: options }
-            : (NJson.isPlainObject(options) ? options : NJson.parse(options, {}));
+            : this.#parseOptions(options);
 
         let result = String(text ?? '');
 

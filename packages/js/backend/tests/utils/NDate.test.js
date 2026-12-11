@@ -5,6 +5,7 @@ describe('NDate (utils/NDate.js)', () => {
     it('génère la date courante et crée/convertit des dates (now, nowDate, nowTime, timestamp, create, toDate)', () => {
         assert.equal(typeof NDate.now(), 'string');
         assert.equal(NDate.now('YYYY-MM-DD').length, 10);
+        assert.equal(NDate.now('YYYY-MM-DD', false).length, 10);
         assert.equal(NDate.nowDate('YYYY-MM-DD').length, 10);
         assert.equal(NDate.nowTime('HH:mm').length, 5);
         assert.equal(typeof NDate.timestamp(), 'number');
@@ -16,6 +17,8 @@ describe('NDate (utils/NDate.js)', () => {
         const fromFr = NDate.toDate('10/11/2026');
         assert.equal(NDate.format(fromFr, 'YYYY-MM-DD'), '2026-11-10');
         assert.equal(NDate.toDate('2026-02-31'), null);
+        assert.equal(NDate.toDate('2026-11-10 25:99:00'), null);
+        assert.equal(NDate.toDate('10/11/2026 24:00:00'), null);
         assert.equal(NDate.toDate(null), null);
     });
 
@@ -66,7 +69,9 @@ describe('NDate (utils/NDate.js)', () => {
         assert.equal(NDate.format(NDate.addMonths('2026-01-31', 1), 'YYYY-MM-DD'), '2026-02-28');
         assert.equal(NDate.format(NDate.addDays('2026-11-10', 10), 'DD/MM/YYYY'), '20/11/2026');
         assert.equal(NDate.toSql(NDate.addHours('2026-11-10 10:00:00', 5)), '2026-11-10 15:00:00');
+        assert.equal(NDate.addHours('2026-11-10 10:00:00', '2'), null);
         assert.equal(NDate.toSql(NDate.addMinutes('2026-11-10 14:30:00', 45)), '2026-11-10 15:15:00');
+        assert.equal(NDate.addMinutes('2026-11-10 14:30:00', '30'), null);
         assert.equal(NDate.toSql(NDate.addSeconds('2026-11-10 14:00:00', 90)), '2026-11-10 14:01:30');
 
         assert.equal(NDate.toSql(NDate.startOfDay('2026-11-10 18:45:12')), '2026-11-10 00:00:00');

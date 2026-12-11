@@ -1,21 +1,31 @@
 /**
  * @file NService.js
  * @module @nlib/js-backend/requests/NService
- * @description Service statique de communication temps réel et périodique permettant de synchroniser
- * un identifiant d'événement entier (`lastId`, `int`) entre le serveur et le client.
+ * @description Service statique de synchronisation d'identifiant d'événement entier (`lastId`).
+ * @see NEvent
+ * @see NIDB
+ * @see NEnv
+ * @see NNetwork
+ * @see NJson
+ * @see NStr
+ * @see NArray
+ * @see NNumber
+ * @see NDate
  */
 
 import { NEvent } from '../core/NEvent.js';
 import { NIDB } from '../database/NIDB.js';
 import { NEnv } from '../environment/NEnv.js';
 import { NNetwork } from './NNetwork.js';
-import { NSys } from '../system/NSys.js';
 import { NJson } from '../utils/NJson.js';
+import { NStr } from '../utils/NStr.js';
+import { NArray } from '../utils/NArray.js';
+import { NNumber } from '../utils/NNumber.js';
+import { NDate } from '../utils/NDate.js';
 
 /**
  * @class NService
- * @classdesc Gestionnaire statique de synchronisation d'identifiants d'événements entiers (`int`)
- * via un moteur unique (`native`, `websocket`, `sse` ou `polling`) avec persistance locale dans `NIndexedDB`.
+ * @classdesc Gestionnaire statique de synchronisation d'identifiants d'événements.
  *
  * @example <caption>Exemple 1 : Démarrage en mode automatique et écoute des changements</caption>
  * NService.on('change', (newId) => {
@@ -58,10 +68,10 @@ export class NService {
     /** @type {string} */
     static #url = '';
 
-    /** @type {'auto'|'native'|'websocket'|'sse'|'polling'} */
+    /** @type {'auto'|'websocket'|'sse'|'polling'} */
     static #preferredDriver = 'auto';
 
-    /** @type {'native'|'websocket'|'sse'|'polling'|null} */
+    /** @type {'websocket'|'sse'|'polling'|null} */
     static #activeDriver = null;
 
     /** @type {number} */
@@ -69,9 +79,6 @@ export class NService {
 
     /** @type {boolean} */
     static #persistLastId = true;
-
-    /** @type {string} */
-    static #idbStoreName = 'ntable';
 
     /** @type {number} */
     static #pollingInterval = 5000;
@@ -94,15 +101,12 @@ export class NService {
     /** @type {any} */
     static #reconnectTimer = null;
 
-    /** @type {Function|null} */
-    static #nativeListener = null;
-
     // =========================================================================
     // Getters statiques
     // =========================================================================
 
     /**
-     * Retourne le bus d'événements `NEvent` associé à `NService`.
+     * Retourne le bus d'événements interne.
      *
      * @static
      * @readonly
@@ -159,7 +163,7 @@ export class NService {
     }
 
     /**
-     * Retourne le dernier identifiant d'événement entier (`int`) reçu ou transmis.
+     * Retourne le dernier identifiant d'événement enregistré.
      *
      * @static
      * @readonly
@@ -178,7 +182,7 @@ export class NService {
     }
 
     /**
-     * Indique si le service maintient actuellement un canal d'écoute actif.
+     * Indique si le service maintient un canal d'écoute actif.
      *
      * @static
      * @readonly
@@ -197,11 +201,11 @@ export class NService {
     }
 
     /**
-     * Retourne le moteur de transport actuellement en cours d'exécution, ou `null` à l'arrêt.
+     * Retourne le moteur de transport actif.
      *
      * @static
      * @readonly
-     * @type {'native'|'websocket'|'sse'|'polling'|null}
+     * @type {'websocket'|'sse'|'polling'|null}
      *
      * @example <caption>Exemple 1 : Valeur nulle à l'arrêt</caption>
      * console.log(NService.activeDriver); // null
@@ -215,15 +219,14 @@ export class NService {
     }
 
     /**
-     * Retourne le moteur de transport actif ou celui retenu selon l'ordre de priorité
-     * (`'native'` -> `'websocket'` -> `'sse'` -> `'polling'`).
+     * Retourne le moteur de transport retenu pour le service.
      *
      * @static
      * @readonly
-     * @type {'native'|'websocket'|'sse'|'polling'}
+     * @type {'websocket'|'sse'|'polling'}
      *
      * @example <caption>Exemple 1 : Obtenir le moteur résolu automatiquement</caption>
-     * console.log(['native', 'websocket', 'sse', 'polling'].includes(NService.driver)); // true
+     * console.log(['websocket', 'sse', 'polling'].includes(NService.driver)); // true
      *
      * @example <caption>Exemple 2 : Obtenir le moteur configuré</caption>
      * NService.configure({ driver: 'polling' });
@@ -237,24 +240,7 @@ export class NService {
     }
 
     /**
-     * Indique si l'environnement courant expose le conteneur natif (`NEnv.isWebView`).
-     *
-     * @static
-     * @readonly
-     * @type {boolean}
-     *
-     * @example <caption>Exemple 1 : Vérifier la disponibilité du pont natif</caption>
-     * console.log(typeof NService.isNativeAvailable); // 'boolean'
-     *
-     * @example <caption>Exemple 2 : Diagnostic applicatif</caption>
-     * if (NService.isNativeAvailable) { console.log('Conteneur natif actif'); }
-     */
-    static get isNativeAvailable() {
-        return Boolean(NEnv.isWebView);
-    }
-
-    /**
-     * Indique si l'API standard `WebSocket` est disponible dans l'environnement global.
+     * Indique si l'API `WebSocket` est disponible.
      *
      * @static
      * @readonly
@@ -271,7 +257,7 @@ export class NService {
     }
 
     /**
-     * Indique si l'API standard `EventSource` (SSE) est disponible dans l'environnement global.
+     * Indique si l'API `EventSource` est disponible.
      *
      * @static
      * @readonly
@@ -288,7 +274,7 @@ export class NService {
     }
 
     /**
-     * Indique si le transport HTTP via `NNetwork` est disponible pour exécuter des requêtes de synchronisation.
+     * Indique si le transport HTTP est disponible.
      *
      * @static
      * @readonly
@@ -309,7 +295,7 @@ export class NService {
     }
 
     /**
-     * Retourne l'intervalle en millisecondes entre deux appels HTTP du moteur `'polling'`.
+     * Retourne l'intervalle entre deux requêtes de polling.
      *
      * @static
      * @readonly
@@ -331,7 +317,7 @@ export class NService {
     // =========================================================================
 
     /**
-     * Met à jour les paramètres de `NService` (`id`, `url`, `driver`, `lastId`, `persistLastId`, `pollingInterval`, `reconnectDelay`).
+     * Met à jour les paramètres de configuration du service.
      *
      * @static
      * @method configure
@@ -347,24 +333,24 @@ export class NService {
      * console.log(NService.pollingInterval); // 10000
      */
     static configure(options = {}) {
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, null);
-        if (!NJson.isPlainObject(opts)) {
+        const opts = NService.#toOptions(options);
+        if (!opts) {
             return NService;
         }
 
-        if (typeof opts.id === 'string' && opts.id.trim()) {
-            NService.#serviceId = opts.id.trim();
-        } else if (typeof opts.serviceId === 'string' && opts.serviceId.trim()) {
-            NService.#serviceId = opts.serviceId.trim();
+        if (NStr.isString(opts.id) && !NStr.isEmpty(NStr.trim(opts.id))) {
+            NService.#serviceId = NStr.trim(opts.id);
+        } else if (NStr.isString(opts.serviceId) && !NStr.isEmpty(NStr.trim(opts.serviceId))) {
+            NService.#serviceId = NStr.trim(opts.serviceId);
         }
 
-        if (typeof opts.url === 'string') {
-            NService.#url = opts.url.trim();
+        if (NStr.isString(opts.url)) {
+            NService.#url = NStr.trim(opts.url);
         }
 
-        if (typeof opts.driver === 'string') {
-            const drv = opts.driver.trim().toLowerCase();
-            if (['auto', 'native', 'websocket', 'sse', 'polling'].includes(drv)) {
+        if (NStr.isString(opts.driver)) {
+            const drv = NStr.toLower(NStr.trim(opts.driver));
+            if (NArray.contains(['auto', 'websocket', 'sse', 'polling'], drv)) {
                 NService.#preferredDriver = drv;
             }
         }
@@ -380,19 +366,19 @@ export class NService {
             NService.#persistLastId = opts.persistLastId;
         }
 
-        if (typeof opts.pollingInterval === 'number' && opts.pollingInterval >= 500) {
-            NService.#pollingInterval = Math.trunc(opts.pollingInterval);
+        if (NNumber.isNumber(opts.pollingInterval) && opts.pollingInterval >= 500) {
+            NService.#pollingInterval = NNumber.floor(opts.pollingInterval, 0);
         }
 
-        if (typeof opts.reconnectDelay === 'number' && opts.reconnectDelay >= 100) {
-            NService.#reconnectDelay = Math.trunc(opts.reconnectDelay);
+        if (NNumber.isNumber(opts.reconnectDelay) && opts.reconnectDelay >= 100) {
+            NService.#reconnectDelay = NNumber.floor(opts.reconnectDelay, 0);
         }
 
         return NService;
     }
 
     /**
-     * Enregistre une fonction d'écoute sur un événement de `NService` (`'id'`, `'change'`, `'connected'`, `'disconnected'`, `'error'`).
+     * Enregistre un écouteur sur un événement du service.
      *
      * @static
      * @method on
@@ -437,7 +423,7 @@ export class NService {
     // =========================================================================
 
     /**
-     * Lit l'identifiant entier `lastId` enregistré dans `NIndexedDB.instance` pour ce service.
+     * Charge le dernier identifiant persisté pour ce service.
      *
      * @static
      * @async
@@ -459,13 +445,9 @@ export class NService {
         }
 
         try {
-            const res = await NIDB.get(
-                NService.#getStorageKey(),
-                { encryptData: false, encryptKey: false }
-            );
-
-            if (res?.ok && res.data !== null && res.data !== undefined) {
-                const candidate = typeof res.data === 'object' ? (res.data.lastId ?? res.data.id) : res.data;
+            const stored = await NIDB.get(NService.#getStorageKey());
+            if (stored !== null && stored !== undefined) {
+                const candidate = NJson.isNJson(stored) ? (stored.lastId ?? stored.id ?? stored.data) : stored;
                 const parsed = NService.#parseIntId(candidate);
                 if (parsed !== null) {
                     NService.#lastId = parsed;
@@ -479,13 +461,13 @@ export class NService {
     }
 
     /**
-     * Met à jour `lastId` en mémoire et l'enregistre dans `NIndexedDB.instance`.
+     * Enregistre le dernier identifiant en mémoire et en stockage local.
      *
      * @static
      * @async
      * @method saveLastId
      * @param {number} [id=NService.#lastId] - Nouvel identifiant entier à persister.
-     * @returns {Promise<boolean>} `true` si l'écriture dans `NIndexedDB` a abouti.
+     * @returns {Promise<boolean>} `true` si l'écriture dans `NIDB` a abouti.
      *
      * @example <caption>Exemple 1 : Sauvegarder un identifiant entier</caption>
      * await NService.saveLastId(50);
@@ -507,19 +489,18 @@ export class NService {
 
         try {
             const key = NService.#getStorageKey();
-            const res = await NIDB.put(
-                key,
-                { lastId: NService.#lastId, updatedAt: Date.now() },
-                { encryptData: false, encryptKey: false }
-            );
-            return Boolean(res?.ok);
+            const savedKey = await NIDB.put(key, {
+                lastId: NService.#lastId,
+                updatedAt: NDate.timestamp()
+            });
+            return savedKey !== null;
         } catch {
             return false;
         }
     }
 
     /**
-     * Réinitialise `lastId` à la valeur entière spécifiée (`0` par défaut) et met à jour `NIndexedDB`.
+     * Réinitialise le dernier identifiant du service.
      *
      * @static
      * @async
@@ -547,14 +528,13 @@ export class NService {
     // =========================================================================
 
     /**
-     * Charge le dernier identifiant depuis `NIndexedDB` et démarre le moteur d'écoute
-     * retenu selon la priorité `'native'` -> `'websocket'` -> `'sse'` -> `'polling'`.
+     * Démarre la synchronisation avec le moteur de transport retenu.
      *
      * @static
      * @async
      * @method start
      * @param {Object|string} [options={}] - Options de configuration (objet ou JSON).
-     * @returns {Promise<{ ok: boolean, driver: 'native'|'websocket'|'sse'|'polling'|null, lastId: number }>} Résultat de connexion.
+     * @returns {Promise<{ ok: boolean, driver: 'websocket'|'sse'|'polling'|null, lastId: number }>} Résultat de connexion.
      *
      * @example <caption>Exemple 1 : Démarrer avec les options courantes</caption>
      * const res = await NService.start({ url: 'https://api.monapp.com/events' });
@@ -597,7 +577,7 @@ export class NService {
     }
 
     /**
-     * Arrête le moteur d'écoute actif, ferme la connexion et émet `'disconnected'`.
+     * Arrête le moteur d'écoute actif et ferme la connexion.
      *
      * @static
      * @async
@@ -627,8 +607,7 @@ export class NService {
     }
 
     /**
-     * Envoie un identifiant entier (`int`) au serveur via le moteur actif, met à jour `lastId`
-     * et traite tout nouvel identifiant retourné.
+     * Transmet un identifiant au serveur via le moteur actif.
      *
      * @static
      * @async
@@ -657,21 +636,6 @@ export class NService {
 
         const driver = NService.#activeDriver || NService.#resolveBestDriver(NService.#preferredDriver);
 
-        if (driver === 'native' && NService.isNativeAvailable) {
-            const res = await NService.#invokeNativeService('send', {
-                serviceId: NService.#serviceId,
-                id: intId
-            });
-            if (res && res.ok !== false && res.success !== false) {
-                const returnedId = NService.#extractIntFromPayload(res.id ?? res.lastId ?? res.data);
-                if (returnedId !== null) {
-                    await NService.#handleIncomingId(returnedId);
-                }
-                return true;
-            }
-            return false;
-        }
-
         if (driver === 'websocket' && NService.#ws && NService.#ws.readyState === 1) {
             try {
                 NService.#ws.send(String(intId));
@@ -684,7 +648,9 @@ export class NService {
         if (NService.#url && NService.isPollingAvailable) {
             try {
                 const targetUrl = NService.#buildUrlWithId(NService.#url, intId);
-                const response = await NNetwork.post(targetUrl, String(intId), {
+                const response = await NNetwork.post({
+                    url: targetUrl,
+                    body: String(intId),
                     headers: {
                         'Content-Type': 'text/plain;charset=UTF-8',
                         'Cache-Control': 'no-store, no-cache'
@@ -692,7 +658,7 @@ export class NService {
                     responseType: 'text'
                 });
 
-                if (!response || !response.ok) {
+                if (!response || !response.status) {
                     return false;
                 }
 
@@ -710,7 +676,7 @@ export class NService {
     }
 
     /**
-     * Exécute une requête HTTP `GET` avec `?id=<lastId>` et met à jour `lastId` si un nouvel entier est reçu.
+     * Actualise l'identifiant du service par requête HTTP.
      *
      * @static
      * @async
@@ -727,14 +693,15 @@ export class NService {
      * console.log('ID reçu :', customId);
      */
     static async refreshId(customUrl = '') {
-        const baseUrl = (typeof customUrl === 'string' && customUrl.trim()) ? customUrl.trim() : NService.#url;
+        const baseUrl = (NStr.isString(customUrl) && !NStr.isEmpty(NStr.trim(customUrl))) ? NStr.trim(customUrl) : NService.#url;
         if (!baseUrl || !NService.isPollingAvailable) {
             return null;
         }
 
         try {
             const pollUrl = NService.#buildUrlWithId(baseUrl, NService.#lastId);
-            const response = await NNetwork.get(pollUrl, {
+            const response = await NNetwork.get({
+                url: pollUrl,
                 headers: {
                     'Cache-Control': 'no-store, no-cache',
                     'Pragma': 'no-cache'
@@ -742,7 +709,7 @@ export class NService {
                 responseType: 'text'
             });
 
-            if (!response || !response.ok) {
+            if (!response || !response.status) {
                 return null;
             }
 
@@ -759,7 +726,7 @@ export class NService {
     }
 
     /**
-     * Alias de `refreshId()` permettant de récupérer et d'actualiser l'identifiant entier par requête HTTP `GET`.
+     * Alias de `refreshId()` pour actualiser l'identifiant du service.
      *
      * @static
      * @async
@@ -778,7 +745,7 @@ export class NService {
     }
 
     /**
-     * Arrête le moteur actif, annule les minuteurs, réinitialise l'état et libère les écouteurs.
+     * Arrête le service et réinitialise sa configuration.
      *
      * @static
      * @method destroy
@@ -810,13 +777,13 @@ export class NService {
     // =========================================================================
 
     /**
-     * Retourne la liste ordonnée des moteurs candidats (`native` -> `websocket` -> `sse` -> `polling`).
+     * Retourne la liste ordonnée des moteurs candidats.
      *
      * @static
      * @private
      * @method #getCandidateDrivers
      * @param {string} [preferred='auto'] - Moteur préféré.
-     * @returns {Array<'native'|'websocket'|'sse'|'polling'>} Liste des moteurs candidats.
+     * @returns {Array<'websocket'|'sse'|'polling'>} Liste des moteurs candidats.
      *
      * @example <caption>Exemple 1 : Résolution automatique</caption>
      * // NService.#getCandidateDrivers('auto');
@@ -830,7 +797,6 @@ export class NService {
         }
 
         const list = [];
-        if (NService.isNativeAvailable) list.push('native');
         if (NService.isWebSocketAvailable) list.push('websocket');
         if (NService.isSseAvailable) list.push('sse');
         if (NService.isPollingAvailable) list.push('polling');
@@ -844,7 +810,7 @@ export class NService {
      * @private
      * @method #resolveBestDriver
      * @param {string} [preferred='auto'] - Moteur préféré.
-     * @returns {'native'|'websocket'|'sse'|'polling'} Moteur retenu.
+     * @returns {'websocket'|'sse'|'polling'} Moteur retenu.
      *
      * @example <caption>Exemple 1 : Résolution par défaut</caption>
      * // NService.#resolveBestDriver('auto');
@@ -864,7 +830,7 @@ export class NService {
      * @private
      * @async
      * @method #startSingleDriver
-     * @param {'native'|'websocket'|'sse'|'polling'} driver - Moteur à initialiser.
+     * @param {'websocket'|'sse'|'polling'} driver - Moteur à initialiser.
      * @returns {Promise<boolean>} `true` si le moteur a démarré.
      *
      * @example <caption>Exemple 1 : Démarrer le polling</caption>
@@ -876,9 +842,6 @@ export class NService {
     static async #startSingleDriver(driver) {
         await NService.#cleanupCurrentDriver();
 
-        if (driver === 'native') {
-            return await NService.#startNativeDriver();
-        }
         if (driver === 'websocket') {
             return await NService.#startWebSocketDriver();
         }
@@ -889,69 +852,6 @@ export class NService {
             return await NService.#startPollingDriver();
         }
         return false;
-    }
-
-    /**
-     * Démarre l'écoute auprès du conteneur natif (`type: ['app', 'service', 'start']`).
-     *
-     * @static
-     * @private
-     * @async
-     * @method #startNativeDriver
-     * @returns {Promise<boolean>} `true` si le démarrage natif a réussi.
-     *
-     * @example <caption>Exemple 1 : Démarrage natif</caption>
-     * // await NService.#startNativeDriver();
-     *
-     * @example <caption>Exemple 2 : Hors WebView</caption>
-     * // await NService.#startNativeDriver(); // false
-     */
-    static async #startNativeDriver() {
-        if (!NService.isNativeAvailable) {
-            return false;
-        }
-
-        if (typeof window !== 'undefined') {
-            if (!window.NLibNativeBridgeEvent) {
-                window.NLibNativeBridgeEvent = new NEvent();
-            }
-
-            NService.#nativeListener = (payload) => {
-                if (!NService.#isRunning || NService.#activeDriver !== 'native') {
-                    return;
-                }
-                if (payload && typeof payload === 'object' && payload.serviceId && payload.serviceId !== NService.#serviceId) {
-                    return;
-                }
-                const incomingId = NService.#extractIntFromPayload(payload);
-                if (incomingId !== null) {
-                    NService.#handleIncomingId(incomingId);
-                }
-            };
-
-            window.NLibNativeBridgeEvent.on('service', NService.#nativeListener);
-        }
-
-        const res = await NService.#invokeNativeService('start', {
-            serviceId: NService.#serviceId,
-            url: NService.#url,
-            id: NService.#lastId
-        });
-
-        if (!res || res.ok === false || res.success === false) {
-            if (typeof window !== 'undefined' && window.NLibNativeBridgeEvent && NService.#nativeListener) {
-                window.NLibNativeBridgeEvent.off('service', NService.#nativeListener);
-            }
-            NService.#nativeListener = null;
-            return false;
-        }
-
-        const initialId = NService.#extractIntFromPayload(res.id ?? res.lastId ?? res.data);
-        if (initialId !== null) {
-            await NService.#handleIncomingId(initialId);
-        }
-
-        return true;
     }
 
     /**
@@ -1126,7 +1026,7 @@ export class NService {
     }
 
     /**
-     * Démarre la synchronisation HTTP périodique selon `#pollingInterval` sans chevauchement.
+     * Démarre la synchronisation HTTP périodique.
      *
      * @static
      * @private
@@ -1217,7 +1117,6 @@ export class NService {
      * // await NService.#cleanupCurrentDriver();
      */
     static async #cleanupCurrentDriver() {
-        const current = NService.#activeDriver;
         NService.#activeDriver = null;
 
         if (NService.#pollingTimer) {
@@ -1249,18 +1148,6 @@ export class NService {
             }
             NService.#sse = null;
         }
-
-        if (NService.#nativeListener && typeof window !== 'undefined' && window.NLibNativeBridgeEvent) {
-            window.NLibNativeBridgeEvent.off('service', NService.#nativeListener);
-            NService.#nativeListener = null;
-        }
-
-        if (current === 'native' && NService.isNativeAvailable) {
-            await NService.#invokeNativeService('stop', {
-                serviceId: NService.#serviceId,
-                id: NService.#lastId
-            });
-        }
     }
 
     /**
@@ -1269,7 +1156,7 @@ export class NService {
      * @static
      * @private
      * @method #scheduleReconnectOrFallback
-     * @param {'native'|'websocket'|'sse'|'polling'} failedDriver - Moteur interrompu.
+     * @param {'websocket'|'sse'|'polling'} failedDriver - Moteur interrompu.
      * @returns {void}
      *
      * @example <caption>Exemple 1 : Reconnexion après coupure WebSocket</caption>
@@ -1341,8 +1228,7 @@ export class NService {
     }
 
     /**
-     * Valide un identifiant entier reçu, met à jour `#lastId`, le persiste dans `NIndexedDB`
-     * et émet les événements `'id'` et `'change'`.
+     * Valide un identifiant reçu, le persiste et émet les événements associés.
      *
      * @static
      * @private
@@ -1379,7 +1265,7 @@ export class NService {
     }
 
     /**
-     * Convertit une valeur en entier positif ou nul (`int >= 0`), ou retourne `null`.
+     * Convertit une valeur en entier positif ou nul.
      *
      * @static
      * @private
@@ -1394,14 +1280,14 @@ export class NService {
      * // NService.#parseIntId(-1) -> null
      */
     static #parseIntId(value) {
-        if (typeof value === 'number' && Number.isFinite(value)) {
-            const intVal = Math.trunc(value);
+        if (NNumber.isNumber(value)) {
+            const intVal = NNumber.floor(value, 0);
             return intVal >= 0 ? intVal : null;
         }
-        if (typeof value === 'string') {
-            const trimmed = value.trim();
+        if (NStr.isString(value)) {
+            const trimmed = NStr.trim(value);
             if (/^\d+$/.test(trimmed)) {
-                const intVal = Number.parseInt(trimmed, 10);
+                const intVal = NNumber.toInt(trimmed, -1, 10);
                 return Number.isSafeInteger(intVal) && intVal >= 0 ? intVal : null;
             }
         }
@@ -1409,7 +1295,7 @@ export class NService {
     }
 
     /**
-     * Extrait un entier (`int`) depuis une réponse brute (nombre, chaîne numérique ou JSON `{ id, lastId, data }`).
+     * Extrait un identifiant entier depuis une réponse brute.
      *
      * @static
      * @private
@@ -1429,9 +1315,9 @@ export class NService {
             return direct;
         }
 
-        if (typeof payload === 'string') {
-            const trimmed = payload.trim();
-            if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        if (NStr.isString(payload)) {
+            const trimmed = NStr.trim(payload);
+            if (NStr.startsWith(trimmed, '{') || NStr.startsWith(trimmed, '[')) {
                 const parsedJson = NJson.parse(trimmed, null);
                 return parsedJson !== null ? NService.#extractIntFromPayload(parsedJson) : null;
             }
@@ -1464,7 +1350,7 @@ export class NService {
     }
 
     /**
-     * Ajoute le paramètre de requête `?id=<int>` à l'URL cible.
+     * Ajoute le paramètre de requête d'identifiant à l'URL cible.
      *
      * @static
      * @private
@@ -1480,13 +1366,13 @@ export class NService {
      * // NService.#buildUrlWithId('https://api.nlib.dev/events?v=1', 5) -> 'https://api.nlib.dev/events?v=1&id=5'
      */
     static #buildUrlWithId(baseUrl, id) {
-        if (!baseUrl) return '';
-        const sep = baseUrl.includes('?') ? '&' : '?';
+        if (NStr.isEmpty(baseUrl)) return '';
+        const sep = NStr.contains(baseUrl, '?') ? '&' : '?';
         return `${baseUrl}${sep}id=${encodeURIComponent(String(id))}`;
     }
 
     /**
-     * Convertit un schéma `http://` ou `https://` en schéma WebSocket `ws://` ou `wss://`.
+     * Convertit une URL HTTP en URL WebSocket.
      *
      * @static
      * @private
@@ -1501,47 +1387,45 @@ export class NService {
      * // NService.#toWebSocketUrl('wss://api.nlib.dev/ws') -> 'wss://api.nlib.dev/ws'
      */
     static #toWebSocketUrl(url) {
-        if (!url) return '';
-        if (url.startsWith('ws://') || url.startsWith('wss://')) {
+        if (NStr.isEmpty(url)) return '';
+        if (NStr.startsWith(url, 'ws://') || NStr.startsWith(url, 'wss://')) {
             return url;
         }
-        if (url.startsWith('https://')) {
+        if (NStr.startsWith(url, 'https://')) {
             return `wss://${url.slice(8)}`;
         }
-        if (url.startsWith('http://')) {
+        if (NStr.startsWith(url, 'http://')) {
             return `ws://${url.slice(7)}`;
         }
         if (typeof location !== 'undefined' && location.origin) {
             const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
             const host = location.host;
-            const path = url.startsWith('/') ? url : `/${url}`;
+            const path = NStr.startsWith(url, '/') ? url : `/${url}`;
             return `${proto}//${host}${path}`;
         }
         return url;
     }
 
     /**
-     * Exécute un appel vers le conteneur natif avec `type: ['app', 'service', action]`.
+     * Normalise un paramètre d'options en objet clé-valeur.
      *
      * @static
      * @private
-     * @async
-     * @method #invokeNativeService
-     * @param {'start'|'stop'|'send'} action - Action cible du service natif.
-     * @param {Object} [params={}] - Paramètres contenant `serviceId` et `id`.
-     * @returns {Promise<any>} Réponse du pont natif.
+     * @method #toOptions
+     * @param {any} value - Objet ou chaîne JSON candidate.
+     * @returns {Object|null} Objet d'options normalisé ou `null`.
      *
-     * @example <caption>Exemple 1 : Démarrage natif</caption>
-     * // await NService.#invokeNativeService('start', { serviceId: 'default', id: 0 });
+     * @example <caption>Exemple 1 : Normaliser un objet</caption>
+     * // NService.#toOptions({ pollingInterval: 2000 });
      *
-     * @example <caption>Exemple 2 : Envoi natif</caption>
-     * // await NService.#invokeNativeService('send', { serviceId: 'default', id: 42 });
+     * @example <caption>Exemple 2 : Normaliser une chaîne JSON</caption>
+     * // NService.#toOptions('{"pollingInterval":2000}');
      */
-    static async #invokeNativeService(action, params = {}) {
-        return await NSys.invokeNative({
-            type: ['app', 'service', action],
-            params
-        });
+    static #toOptions(value) {
+        const parsed = NJson.isNJson(value) && !NArray.isArray(value)
+            ? value
+            : (NStr.isString(value) ? NJson.parse(value, null) : null);
+        return NJson.isNJson(parsed) && !NArray.isArray(parsed) ? parsed : null;
     }
 }
 

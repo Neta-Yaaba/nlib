@@ -13,8 +13,8 @@ import {
     NStr,
     NJson,
     NUtil,
-    NIDB,
-    NSW,
+    NIndexedDB,
+    NServiceWorker,
     NLang,
     NStorage,
     NWorker,
@@ -294,14 +294,15 @@ export class NWindow extends NObject {
         try {
             let opt = NJson.getObject(options, 'serviceWorker', null);
             if (opt) {
-                NSW.configure(opt);
+                NServiceWorker.configure(opt);
             }
 
             // Lancer NWorker.init() immédiatement pour que NWorker.request() mette en attente dès le démarrage
             const workerOpt = NJson.getObject(options, 'worker', null);
             const workerPromise = workerOpt ? NWorker.init(workerOpt) : null;
 
-            await NIDB.open();
+            const idb = new NIndexedDB();
+            await idb.open();
 
             opt = NConfig.getObject('language', null);
             if (opt) {

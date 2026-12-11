@@ -61,6 +61,7 @@ describe('NEmail (utils/NEmail.js)', () => {
 
         assert.equal(NEmail.formatDisplay('support@nlib.dev', 'Support NLib'), 'Support NLib <support@nlib.dev>');
         assert.equal(NEmail.formatDisplay('support@nlib.dev', 'NLib, Support'), '"NLib, Support" <support@nlib.dev>');
+        assert.equal(NEmail.formatDisplay('support@nlib.dev', 'NLib\\Support'), '"NLib\\\\Support" <support@nlib.dev>');
         assert.equal(NEmail.formatDisplay('  Support@NLib.dev '), 'support@nlib.dev');
 
         assert.deepEqual(

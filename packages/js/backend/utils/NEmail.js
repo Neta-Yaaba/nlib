@@ -4,8 +4,6 @@
  * @description Classe utilitaire statique pour la validation, la normalisation, l'analyse et le masquage d'adresses e-mail.
  */
 
-import { NJson } from './NJson.js';
-
 /**
  * @class NEmail
  * @classdesc Utilitaire statique de validation, normalisation et traitement des adresses e-mail.
@@ -22,6 +20,96 @@ import { NJson } from './NJson.js';
  * console.log(NEmail.extractFromText('Écrivez à support@nlib.dev ou info@nlib.dev'));
  */
 export class NEmail {
+
+    /**
+     * Ensemble des domaines de messagerie gratuits connus.
+     * @type {Set<string>}
+     * @private
+     */
+    static #FREE_DOMAINS = new Set([
+        'gmail.com', 'googlemail.com',
+        'yahoo.com', 'yahoo.fr', 'yahoo.co.uk', 'ymail.com',
+        'outlook.com', 'outlook.fr', 'hotmail.com', 'hotmail.fr', 'live.com', 'live.fr', 'msn.com',
+        'icloud.com', 'me.com', 'mac.com',
+        'proton.me', 'protonmail.com', 'pm.me',
+        'aol.com', 'zoho.com', 'gmx.com', 'gmx.fr', 'mail.com', 'yandex.com',
+        'orange.fr', 'wanadoo.fr', 'free.fr', 'sfr.fr', 'laposte.net', 'bbox.fr'
+    ]);
+
+    /**
+     * Ensemble des domaines de messagerie jetables connus.
+     * @type {Set<string>}
+     * @private
+     */
+    static #DISPOSABLE_DOMAINS = new Set([
+        'yopmail.com', 'yopmail.fr', 'yopmail.net',
+        'mailinator.com', 'guerrillamail.com', 'guerrillamail.net',
+        '10minutemail.com', 'temp-mail.org', 'tempmail.com', 'tempmail.net',
+        'trashmail.com', 'sharklasers.com', 'getnada.com', 'maildrop.cc',
+        'dispostable.com', 'fakeinbox.com', 'throwawaymail.com', 'mohmal.com'
+    ]);
+
+    // =========================================================================
+    // Méthodes privées internes
+    // =========================================================================
+
+    /**
+     * Normalise un objet ou une chaîne JSON d'options.
+     *
+     * @static
+     * @private
+     * @method #parseOptions
+     * @param {Object|string} [options={}] - Options à analyser.
+     * @returns {Object} Objet d'options.
+     *
+     * @example <caption>Exemple 1 : Objet d'options</caption>
+     * // Interne : #parseOptions({ stripPlusTag: true }) -> { stripPlusTag: true }
+     *
+     * @example <caption>Exemple 2 : Chaîne JSON</caption>
+     * // Interne : #parseOptions('{"maskDomain":true}') -> { maskDomain: true }
+     */
+    static #parseOptions(options = {}) {
+        if (typeof options === 'string') {
+            try {
+                const parsed = JSON.parse(options);
+                return parsed && typeof parsed === 'object' ? parsed : {};
+            } catch {
+                return {};
+            }
+        }
+        return options && typeof options === 'object' ? options : {};
+    }
+
+    /**
+     * Vérifie si le domaine d'un e-mail appartient à un ensemble de référence ou à une liste personnalisée.
+     *
+     * @static
+     * @private
+     * @method #matchesDomainList
+     * @param {string} email - Adresse e-mail.
+     * @param {Set<string>} baseSet - Ensemble de domaines de référence.
+     * @param {string[]} [customList=[]] - Domaines supplémentaires.
+     * @returns {boolean} `true` si le domaine correspond.
+     *
+     * @example <caption>Exemple 1 : Domaine de référence</caption>
+     * // Interne : #matchesDomainList('a@gmail.com', #FREE_DOMAINS, []) -> true
+     *
+     * @example <caption>Exemple 2 : Domaine personnalisé</caption>
+     * // Interne : #matchesDomainList('a@custom.org', #FREE_DOMAINS, ['custom.org']) -> true
+     */
+    static #matchesDomainList(email, baseSet, customList = []) {
+        const domain = NEmail.getDomain(email);
+        if (!domain) {
+            return false;
+        }
+        if (baseSet.has(domain)) {
+            return true;
+        }
+        if (Array.isArray(customList) && customList.length > 0) {
+            return customList.some((d) => typeof d === 'string' && d.trim().toLowerCase() === domain);
+        }
+        return false;
+    }
 
     // =========================================================================
     // Méthodes publiques — Validation & Vérifications
@@ -110,26 +198,7 @@ export class NEmail {
      * console.log(NEmail.isFreeProvider('contact@nlib.dev')); // false
      */
     static isFreeProvider(email, customProviders = []) {
-        const domain = NEmail.getDomain(email);
-        if (!domain) {
-            return false;
-        }
-        const freeDomains = [
-            'gmail.com', 'googlemail.com',
-            'yahoo.com', 'yahoo.fr', 'yahoo.co.uk', 'ymail.com',
-            'outlook.com', 'outlook.fr', 'hotmail.com', 'hotmail.fr', 'live.com', 'live.fr', 'msn.com',
-            'icloud.com', 'me.com', 'mac.com',
-            'proton.me', 'protonmail.com', 'pm.me',
-            'aol.com', 'zoho.com', 'gmx.com', 'gmx.fr', 'mail.com', 'yandex.com',
-            'orange.fr', 'wanadoo.fr', 'free.fr', 'sfr.fr', 'laposte.net', 'bbox.fr'
-        ];
-        if (freeDomains.includes(domain)) {
-            return true;
-        }
-        if (Array.isArray(customProviders) && customProviders.length > 0) {
-            return customProviders.some((d) => typeof d === 'string' && d.trim().toLowerCase() === domain);
-        }
-        return false;
+        return NEmail.#matchesDomainList(email, NEmail.#FREE_DOMAINS, customProviders);
     }
 
     /**
@@ -170,24 +239,7 @@ export class NEmail {
      * console.log(NEmail.isDisposable('contact@nlib.dev')); // false
      */
     static isDisposable(email, customBlacklist = []) {
-        const domain = NEmail.getDomain(email);
-        if (!domain) {
-            return false;
-        }
-        const disposableDomains = [
-            'yopmail.com', 'yopmail.fr', 'yopmail.net',
-            'mailinator.com', 'guerrillamail.com', 'guerrillamail.net',
-            '10minutemail.com', 'temp-mail.org', 'tempmail.com', 'tempmail.net',
-            'trashmail.com', 'sharklasers.com', 'getnada.com', 'maildrop.cc',
-            'dispostable.com', 'fakeinbox.com', 'throwawaymail.com', 'mohmal.com'
-        ];
-        if (disposableDomains.includes(domain)) {
-            return true;
-        }
-        if (Array.isArray(customBlacklist) && customBlacklist.length > 0) {
-            return customBlacklist.some((d) => typeof d === 'string' && d.trim().toLowerCase() === domain);
-        }
-        return false;
+        return NEmail.#matchesDomainList(email, NEmail.#DISPOSABLE_DOMAINS, customBlacklist);
     }
 
     /**
@@ -261,16 +313,16 @@ export class NEmail {
         let local = trimmed.slice(0, atIndex);
         let domain = trimmed.slice(atIndex + 1);
 
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const opts = NEmail.#parseOptions(options);
 
-        if (NJson.get(opts, 'stripPlusTag', false) === true) {
+        if (opts?.stripPlusTag === true) {
             const plusIndex = local.indexOf('+');
             if (plusIndex > 0) {
                 local = local.slice(0, plusIndex);
             }
         }
 
-        if (NJson.get(opts, 'stripGmailDots', false) === true && (domain === 'gmail.com' || domain === 'googlemail.com')) {
+        if (opts?.stripGmailDots === true && (domain === 'gmail.com' || domain === 'googlemail.com')) {
             local = local.replace(/\./g, '');
             domain = 'gmail.com';
         }
@@ -325,7 +377,7 @@ export class NEmail {
         if (!NEmail.isValid(email)) {
             return null;
         }
-        const normalized = NEmail.normalize(email);
+        const normalized = email.trim().toLowerCase();
         const [local, domain] = normalized.split('@');
         const plusIndex = local.indexOf('+');
         const baseLocal = plusIndex !== -1 ? local.slice(0, plusIndex) : local;
@@ -432,12 +484,14 @@ export class NEmail {
         if (!parsed) {
             return '';
         }
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
-        const rawMaskChar = NJson.getString(opts, 'maskChar', '*');
+        const opts = NEmail.#parseOptions(options);
+        const rawMaskChar = typeof opts?.maskChar === 'string' ? opts.maskChar : '*';
         const maskChar = rawMaskChar.length > 0 ? rawMaskChar[0] : '*';
-        const visibleStart = Math.max(1, NJson.getInt(opts, 'visibleStart', 2));
-        const visibleEnd = Math.max(0, NJson.getInt(opts, 'visibleEnd', 1));
-        const maskDomain = NJson.get(opts, 'maskDomain', false) === true;
+        const rawStart = Number(opts?.visibleStart);
+        const rawEnd = Number(opts?.visibleEnd);
+        const visibleStart = Math.max(1, Number.isFinite(rawStart) ? Math.trunc(rawStart) : 2);
+        const visibleEnd = Math.max(0, Number.isFinite(rawEnd) ? Math.trunc(rawEnd) : 1);
+        const maskDomain = opts?.maskDomain === true;
 
         const local = parsed.local;
         let maskedLocal;
@@ -483,14 +537,14 @@ export class NEmail {
      * console.log(NEmail.formatDisplay('  Support@NLib.dev ')); // 'support@nlib.dev'
      */
     static formatDisplay(email, displayName = '') {
-        const normalized = NEmail.normalize(email);
+        const normalized = email.trim().toLowerCase();
         if (!normalized) {
             return '';
         }
         if (typeof displayName !== 'string' || displayName.trim().length === 0) {
             return normalized;
         }
-        const cleanName = displayName.trim().replace(/"/g, '\\"');
+        const cleanName = displayName.trim().replace(/\\/g, '\\\\').replace(/"/g, '\\"');
         return /[,<>@;:\\"]/.test(cleanName)
             ? `"${cleanName}" <${normalized}>`
             : `${cleanName} <${normalized}>`;

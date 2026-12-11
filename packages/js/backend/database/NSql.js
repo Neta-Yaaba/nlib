@@ -1,230 +1,217 @@
 /**
  * @file NSql.js
  * @module @nlib/js-backend/database/NSql
- * @description Gestionnaire de base de données SQLite (`sql.js` WebAssembly et pont applicatif natif) avec persistance IndexedDB et événements réactifs.
+ * @description Gestionnaire de base de données relationnelle SQLite.
  */
 
-import { NEvent } from '../core/NEvent.js';
-import { NConfig } from '../config/NConfig.js';
-import { NIDB } from './NIDB.js';
+import { NObject } from '../core/NObject.js';
 import { NLog } from '../log/NLog.js';
 import { NSys } from '../system/NSys.js';
+import { NIDB } from './NIDB.js';
 import { NJson } from '../utils/NJson.js';
 import { NStr } from '../utils/NStr.js';
+import { NNumber } from '../utils/NNumber.js';
+import { NArray } from '../utils/NArray.js';
+import { NDate } from '../utils/NDate.js';
+import { NCrypto } from '../utils/NCrypto.js';
 import { NNetwork } from '../requests/NNetwork.js';
-import NEnv from '../environment/NEnv.js';
-
-/**
- * Structure de réponse standardisée pour les opérations NSql.
- * @typedef {Object} NSqlResponse
- * @property {boolean} ok - Indique si l'opération a réussi.
- * @property {any} [data=null] - Les données retournées par l'opération.
- * @property {string|null} [error=null] - Message d'erreur explicite en cas d'échec.
- * @property {string|null} [code=null] - Code d'erreur machine.
- */
+import { NEnv } from '../environment/NEnv.js';
 
 /**
  * @class NSql
- * @classdesc Gestionnaire statique de base de données relationnelle SQLite (`sql.js` WebAssembly ou pont applicatif natif).
+ * @extends NObject
+ * @fires NSql#save
+ * @classdesc Gère les opérations sur une base de données relationnelle SQLite.
  *
- * @example <caption>Exemple 1 : Initialiser une base SQLite avec une structure déclarative</caption>
- * NConfig.configure({
- *     sql: {
- *         wasmPath: '/assets/sql-wasm.wasm',
- *         dbStructure: {
- *             users: 'CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT);'
- *         }
+ * @example <caption>Exemple 1 : Initialiser une base et insérer un enregistrement</caption>
+ * const db = new NSql();
+ * await db.init({
+ *     wasmPath: '/assets/sql-wasm.wasm',
+ *     dbStructure: {
+ *         users: 'CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT);'
  *     }
  * });
- * await NSql.init();
- * const insertRes = await NSql.insert('users', { name: 'Alice', email: 'alice@test.com' });
+ * const insertRes = await db.insert('users', { name: 'Alice', email: 'alice@test.com' });
  * console.log('Nouvel ID inséré :', insertRes);
  *
- * @example <caption>Exemple 2 : Requêtes paramétrées (nommées ou positionnelles)</caption>
- * const user = await NSql.selectOne('SELECT * FROM users WHERE id = :id', { id: 1 });
+ * @example <caption>Exemple 2 : Exécuter une requête paramétrée</caption>
+ * const user = await db.selectOne('SELECT * FROM users WHERE id = :id', { id: 1 });
  * console.log('Utilisateur trouvé :', user?.name);
  *
- * @example <caption>Exemple 3 : Transaction atomique</caption>
- * const txRes = await NSql.transaction(async (tx) => {
- *     await tx.insert('users', { name: 'Bob', email: 'bob@test.com' });
- *     await tx.insert('users', { name: 'Charlie', email: 'charlie@test.com' });
- *     return true;
- * });
- * console.log('Transaction réussie :', txRes.ok);
+ * @example <caption>Exemple 3 : Mettre à jour et supprimer des enregistrements</caption>
+ * await db.update('users', { name: 'Alice Martin' }, 'id = ?', [1]);
+ * await db.delete('users', 'id = ?', [2]);
  */
-export class NSql {
+export class NSql extends NObject {
 
     // =========================================================================
-    // Propriétés statiques privées
+    // Propriétés statiques privées (cache WASM partagé)
     // =========================================================================
 
     /**
-     * Instance mise en cache du module WASM sql.js.
+     * Instance mise en cache du module `sql.js`.
      * @type {any}
      * @private
      */
     static #sqlJsModule = null;
 
     /**
-     * Promesse de chargement de sql.js en cours pour éviter les chargements simultanés redondants.
+     * Promesse de chargement en cours du module `sql.js`.
      * @type {Promise<any>|null}
      * @private
      */
     static #moduleLoadingPromise = null;
 
-    /**
-     * Bus d'événements statique de `NSql`.
-     * @type {NEvent}
-     * @private
-     */
-    static #event = new NEvent();
+    // =========================================================================
+    // Propriétés privées d'instance
+    // =========================================================================
 
     /**
-     * Instance de la base SQLite ouverte (SQL.Database de sql.js).
+     * Instance active de la base SQLite.
      * @type {any}
      * @private
      */
-    static #db = null;
+    #db = null;
 
     /**
-     * Nom logique de la base ou identifiant de session.
+     * Nom logique de la base de données.
      * @type {string}
      * @private
      */
-    static #name = 'sqldb';
+    #name = 'sqldb';
 
     /**
-     * Indique si la base a été initialisée et est prête pour les requêtes.
+     * État d'initialisation de la base de données.
      * @type {boolean}
      * @private
      */
-    static #isInitialized = false;
+    #isInitialized = false;
 
     /**
-     * Verrou de promesse d'initialisation pour empêcher les initialisations concurrentes.
+     * Promesse d'initialisation en cours.
      * @type {Promise<boolean>|null}
      * @private
      */
-    static #initPromise = null;
+    #initPromise = null;
 
     /**
-     * Profondeur d'imbrication des transactions courantes pour la gestion des SAVEPOINTs.
-     * @type {number}
+     * Descripteur du timer de sauvegarde automatique.
+     * @type {Object|null}
      * @private
      */
-    static #transactionDepth = 0;
+    #autoSaveTimer = null;
 
     /**
-     * Identifiant de timer actif pour la sauvegarde automatique (`setTimeout`).
-     * @type {any}
+     * Active la persistance automatique de la base dans le stockage local.
+     * @type {boolean}
      * @private
      */
-    static #autoSaveTimer = null;
+    #persist = true;
 
     // =========================================================================
-    // Getters statiques
+    // Constructeur
     // =========================================================================
 
     /**
-     * Retourne le bus d'événements statique de `NSql`.
+     * Crée une nouvelle instance de `NSql`.
      *
-     * @static
-     * @readonly
-     * @type {NEvent}
+     * @constructor
      *
-     * @example <caption>Exemple 1 : Écouter une insertion sur une table</caption>
-     * NSql.event.on('insert:users', ({ data }) => console.log('Nouvel utilisateur :', data));
+     * @example <caption>Exemple 1 : Instancier NSql</caption>
+     * const db = new NSql();
+     * console.log(db.name); // 'sqldb'
      *
-     * @example <caption>Exemple 2 : Écouter tout changement sur la base</caption>
-     * NSql.event.on('change', (evt) => console.log(evt.type, evt.table));
+     * @example <caption>Exemple 2 : Instancier puis initialiser avec des options</caption>
+     * const db = new NSql();
+     * await db.init({ name: 'pos_db', wasmPath: '/assets/sql-wasm.wasm' });
      */
-    static get event() {
-        return NSql.#event;
+    constructor() {
+        super();
     }
+
+    // =========================================================================
+    // Getters d'instance
+    // =========================================================================
 
     /**
      * Retourne le nom logique de la base de données.
      *
-     * @static
      * @readonly
      * @type {string}
      *
      * @example <caption>Exemple 1 : Lire le nom de la base</caption>
-     * console.log(NSql.name); // 'sqldb'
+     * const db = new NSql();
+     * console.log(db.name); // 'sqldb'
      *
      * @example <caption>Exemple 2 : Utilisation dans un message de journalisation</caption>
-     * console.log(`Base active : ${NSql.name}`);
+     * console.log(`Base active : ${db.name}`);
      */
-    static get name() {
-        return NSql.#name;
+    get name() {
+        return this.#name;
     }
 
     /**
      * Indique si la base est initialisée et prête à recevoir des requêtes.
      *
-     * @static
      * @readonly
      * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier l'initialisation</caption>
-     * if (!NSql.isInitialized) { await NSql.init(); }
+     * if (!db.isInitialized) { await db.init(); }
      *
      * @example <caption>Exemple 2 : Condition avant fermeture</caption>
-     * console.log('Prêt :', NSql.isInitialized);
+     * console.log('Prêt :', db.isInitialized);
      */
-    static get isInitialized() {
-        return NSql.#isInitialized;
+    get isInitialized() {
+        return this.#isInitialized;
     }
 
     /**
      * Indique si la base est actuellement ouverte et opérationnelle.
      *
-     * @static
      * @readonly
      * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier si la base est ouverte</caption>
-     * if (NSql.isOpen) { console.log('Base active'); }
+     * if (db.isOpen) { console.log('Base active'); }
      *
      * @example <caption>Exemple 2 : Condition d'export</caption>
-     * if (NSql.isOpen) { await NSql.export(); }
+     * if (db.isOpen) { await db.export(); }
      */
-    static get isOpen() {
-        return NSql.#isInitialized && Boolean(NSql.#db || NSql.#isNativeApp());
+    get isOpen() {
+        return this.#isInitialized && Boolean(this.#db || this.isNative);
     }
 
     /**
      * Indique si le moteur SQL s'exécute via le pont applicatif natif.
      *
-     * @static
      * @readonly
      * @type {boolean}
      *
      * @example <caption>Exemple 1 : Détecter le mode natif</caption>
-     * console.log('SQLite natif :', NSql.isNative);
+     * console.log('SQLite natif :', db.isNative);
      *
      * @example <caption>Exemple 2 : Différencier WebAssembly et natif</caption>
-     * if (!NSql.isNative) { console.log('Moteur WebAssembly sql.js'); }
+     * if (!db.isNative) { console.log('Moteur WebAssembly sql.js'); }
      */
-    static get isNative() {
-        return NSql.#isNativeApp();
+    get isNative() {
+        return NEnv.isWebView;
     }
 
     /**
      * Retourne l'instance sous-jacente `SQL.Database` en mode WebAssembly `sql.js`.
      *
-     * @static
      * @readonly
      * @type {any}
      *
      * @example <caption>Exemple 1 : Accéder à l'objet SQL.Database</caption>
-     * const rawDb = NSql.rawDatabase;
+     * const rawDb = db.rawDatabase;
      *
      * @example <caption>Exemple 2 : Vérification de présence</caption>
-     * if (NSql.rawDatabase) { console.log('Moteur sql.js actif'); }
+     * if (db.rawDatabase) { console.log('Moteur sql.js actif'); }
      */
-    static get rawDatabase() {
-        return NSql.#db;
+    get rawDatabase() {
+        return this.#db;
     }
 
     // =========================================================================
@@ -232,130 +219,165 @@ export class NSql {
     // =========================================================================
 
     /**
-     * Initialise la base de données SQL à partir de la configuration `sql` dans `NConfig` et des options fournies.
-     * Tente de restaurer les données persistées dans `NIDB` via `loadFromIndexedDB()`
-     * avant d'utiliser `dbBase64Data`, `dbBaseData`/`dbBaseDataUrl` ou de créer les tables de `dbStructure`/`dbStructureUrl`.
+     * Initialise la base de données SQLite selon les options fournies.
      *
-     * @static
      * @async
      * @method init
-     * @param {Object} [options={}] - Options complémentaires fusionnées avec `NConfig.getObject('sql', {})`.
-     * @param {string} [options.dbStructureUrl] - URL d'un fichier JSON décrivant `dbStructure` chargé via `NNetwork`.
-     * @param {string} [options.dbBaseDataUrl] - URL d'un script SQL initial (`dbBaseData`) chargé via `NNetwork`.
-     * @returns {Promise<boolean>} `true` si l'initialisation a réussi, `false` sinon.
+     * @param {Object} [options={}] - Options d'initialisation.
+     * @param {string} [options.name='sqldb'] - Nom logique de la base.
+     * @param {string|Function} [options.wasmPath] - Chemin du binaire WebAssembly ou fonction de résolution.
+     * @param {Uint8Array} [options.dbBinaryData] - Données binaires initiales de la base.
+     * @param {string} [options.dbBase64Data] - Données initiales encodées en Base64.
+     * @param {string} [options.dbBaseData] - Script SQL d'initialisation.
+     * @param {string} [options.dbBaseDataUrl] - URL d'un script SQL d'initialisation.
+     * @param {Object<string, string>} [options.dbStructure] - Dictionnaire des tables à créer.
+     * @param {string} [options.dbStructureUrl] - URL d'un fichier JSON de structure de tables.
+     * @param {boolean} [options.persist=true] - Conserve la base dans le stockage local du navigateur entre deux sessions.
+     * @param {boolean} [options.ignorePersisted=false] - Ignore la base persistée lors du chargement.
+     * @returns {Promise<boolean>} Statut de réussite de l'initialisation.
      *
-     * @example <caption>Exemple 1 : Initialisation depuis NConfig</caption>
-     * NConfig.configure({ sql: { name: 'app_db', wasmPath: '/assets/sql-wasm.wasm' } });
-     * const ok = await NSql.init();
+     * @example <caption>Exemple 1 : Initialisation avec nom et chemin WASM</caption>
+     * const db = new NSql();
+     * const ok = await db.init({ name: 'app_db', wasmPath: '/assets/sql-wasm.wasm' });
      * console.log('Base prête :', ok);
      *
      * @example <caption>Exemple 2 : Initialisation avec structure distante</caption>
-     * await NSql.init({
+     * const db = new NSql();
+     * await db.init({
      *     wasmPath: '/assets/sql-wasm.wasm',
      *     dbStructureUrl: '/db/structure.json'
      * });
      */
-    static async init(options = {}) {
-        if (NSql.#initPromise) {
-            return NSql.#initPromise;
+    async init(options = {}) {
+        if (this.#initPromise) {
+            return this.#initPromise;
         }
-        if (NSql.#isInitialized) {
+        if (this.#isInitialized) {
             return true;
         }
 
-        const configOpts = NConfig.getObject('sql', {});
-        const opts = NJson.isPlainObject(options) ? { ...configOpts, ...options } : configOpts;
-        NSql.#name = NJson.getString(opts, 'name', 'sqldb');
+        const rawName = NStr.trim(NJson.getString(options, 'name', ''));
+        this.#name = NStr.isEmpty(rawName) ? 'sqldb' : rawName;
+        this.#persist = NJson.getBoolean(options, 'persist', true);
+        const ignorePersisted = NJson.getBoolean(options, 'ignorePersisted', false);
 
-        NSql.#initPromise = (async () => {
+        this.#initPromise = (async () => {
             let hasExistingData = false;
 
             // 1. Détection environnement Application / WebView native
-            if (NEnv.isWebView) {
+            if (this.isNative) {
                 try {
-                    const res = await NSql.#requestNative('init', opts);
-                    NSql.#isInitialized = res?.ok ?? Boolean(res);
-                    if (!NSql.#isInitialized) {
+                    const res = await this.#requestNative('init', options);
+                    this.#isInitialized = NJson.getBoolean(res, 'status', false);
+                    if (!this.#isInitialized) {
                         return false;
                     }
-                    hasExistingData = Boolean(res?.exists ?? res?.data?.exists ?? res?.hasDatabase ?? false);
+                    hasExistingData = NJson.getBoolean(res, ['data', 'exists'], false)
+                        || NJson.getBoolean(res, ['data', 'hasData'], false)
+                        || NJson.getBoolean(res, ['data', 'hasDatabase'], false);
+
+                    if (!hasExistingData) {
+                        const dbBaseData = NJson.getString(options, 'dbBaseData', '');
+                        const dbBaseDataUrl = NJson.getString(options, 'dbBaseDataUrl', '');
+                        if (!NStr.isEmpty(dbBaseData)) {
+                            const seedRes = await this.#requestNative('query', { query: dbBaseData, params: [] });
+                            if (!NJson.getBoolean(seedRes, 'data', false)) {
+                                this.close();
+                                return false;
+                            }
+                            hasExistingData = true;
+                        } else if (!NStr.isEmpty(dbBaseDataUrl)) {
+                            const remoteBaseData = await this.#loadRemoteOption(dbBaseDataUrl, 'text', 'ERR_SQL_BASEDATA_URL');
+                            if (!NStr.isString(remoteBaseData) || NStr.isEmpty(remoteBaseData)) {
+                                this.close();
+                                return false;
+                            }
+                            const seedRes = await this.#requestNative('query', { query: remoteBaseData, params: [] });
+                            if (!NJson.getBoolean(seedRes, 'data', false)) {
+                                this.close();
+                                return false;
+                            }
+                            hasExistingData = true;
+                        }
+                    }
                 } catch (err) {
                     NLog.error('NSql.init : Échec de l\'initialisation SQLite native.', {
                         code: 'ERR_SQL_NATIVE_INIT',
                         error: err,
-                        stack: err?.stack,
-                        database: NSql.#name
+                        stack: err ? err.stack : null,
+                        database: this.#name
                     });
-                    NSql.#isInitialized = false;
+                    this.#isInitialized = false;
                     return false;
                 }
             } else {
+                const hasWasmOption = NJson.has(options, 'wasmPath') && NJson.get(options, 'wasmPath', null) !== null;
+                const wasmPath = NJson.get(options, 'wasmPath', null);
                 const hasValidWasmPath =
-                    typeof opts.wasmPath === 'function' ||
-                    (typeof opts.wasmPath === 'string' && opts.wasmPath.trim().length > 0);
-                if (!hasValidWasmPath) {
+                    typeof wasmPath === 'function' ||
+                    (NStr.isString(wasmPath) && !NStr.isEmpty(wasmPath));
+                const canReuseCachedModule = !hasWasmOption && Boolean(NSql.#sqlJsModule);
+                if (!hasValidWasmPath && !canReuseCachedModule) {
                     return false;
                 }
 
                 // 2. Initialisation WebAssembly sql.js
                 try {
-                    const SQL = await NSql.#ensureSqlJsModule(opts.wasmPath);
+                    const SQL = await NSql.#ensureSqlJsModule(wasmPath);
                     if (!SQL) {
                         NLog.error('NSql.init : Module sql.js non disponible pour l\'initialisation.', {
                             code: 'ERR_SQL_JS_UNAVAILABLE',
-                            database: NSql.#name
+                            database: this.#name
                         });
-                        NSql.#isInitialized = false;
+                        this.#isInitialized = false;
                         return false;
                     }
 
-                    if (NSql.#db) {
-                        NSql.close();
+                    if (this.#db) {
+                        this.close();
                     }
 
-                    let initialBinaryData = await NSql.loadFromIndexedDB();
-                    if (!initialBinaryData && typeof opts.dbBase64Data === 'string' && opts.dbBase64Data.trim()) {
-                        initialBinaryData = NSql.#base64ToUint8(opts.dbBase64Data);
+                    const storedBinary = ignorePersisted ? null : await this.#loadPersisted();
+                    const rawBinary = NJson.get(options, 'dbBinaryData', null);
+                    let initialBinaryData = storedBinary || (rawBinary instanceof Uint8Array ? rawBinary : null);
+                    const dbBase64Data = NJson.getString(options, 'dbBase64Data', '');
+                    if (!initialBinaryData && !NStr.isEmpty(dbBase64Data)) {
+                        initialBinaryData = NCrypto.base64ToBytes(dbBase64Data);
                     }
 
                     if (initialBinaryData && initialBinaryData.length > 0) {
-                        NSql.#db = new SQL.Database(initialBinaryData);
+                        this.#db = new SQL.Database(initialBinaryData);
                     } else {
-                        NSql.#db = new SQL.Database();
+                        this.#db = new SQL.Database();
                     }
 
-                    if (typeof opts.dbBaseData === 'string' && opts.dbBaseData.trim()) {
-                        NSql.#db.run(opts.dbBaseData);
+                    const dbBaseData = NJson.getString(options, 'dbBaseData', '');
+                    const dbBaseDataUrl = NJson.getString(options, 'dbBaseDataUrl', '');
+                    const hasBinaryData = Boolean(initialBinaryData && initialBinaryData.length > 0);
+                    if (!hasBinaryData && !NStr.isEmpty(dbBaseData)) {
+                        this.#db.run(dbBaseData);
                         hasExistingData = true;
-                    } else if ((!initialBinaryData || initialBinaryData.length === 0) && NStr.isString(opts.dbBaseDataUrl) && !NStr.isEmpty(NStr.trim(opts.dbBaseDataUrl))) {
-                        const remoteBaseData = await NSql.#loadRemoteOption(opts.dbBaseDataUrl, 'text', 'ERR_SQL_BASEDATA_URL');
-                        if (NStr.isString(remoteBaseData) && !NStr.isEmpty(NStr.trim(remoteBaseData))) {
-                            NSql.#db.run(remoteBaseData);
-                            hasExistingData = true;
-                        } else {
-                            hasExistingData = false;
+                    } else if (!hasBinaryData && !NStr.isEmpty(dbBaseDataUrl)) {
+                        const remoteBaseData = await this.#loadRemoteOption(dbBaseDataUrl, 'text', 'ERR_SQL_BASEDATA_URL');
+                        if (!NStr.isString(remoteBaseData) || NStr.isEmpty(remoteBaseData)) {
+                            this.close();
+                            return false;
                         }
+                        this.#db.run(remoteBaseData);
+                        hasExistingData = true;
                     } else {
-                        hasExistingData = Boolean(initialBinaryData && initialBinaryData.length > 0);
+                        hasExistingData = hasBinaryData;
                     }
 
-                    NSql.#isInitialized = true;
+                    this.#isInitialized = true;
                 } catch (err) {
                     NLog.error('NSql.init : Échec de l\'initialisation du moteur sql.js.', {
                         code: 'ERR_SQL_INIT_FAILED',
                         error: err,
-                        stack: err?.stack,
-                        database: NSql.#name
+                        stack: err ? err.stack : null,
+                        database: this.#name
                     });
-                    if (NSql.#db) {
-                        try {
-                            NSql.#db.close();
-                        } catch {
-                            // ignore
-                        }
-                        NSql.#db = null;
-                    }
-                    NSql.#isInitialized = false;
+                    this.close();
                     return false;
                 }
             }
@@ -363,21 +385,31 @@ export class NSql {
             // 3. Création des tables (natif ou WebAssembly) si aucune base existante n'a été chargée
             if (!hasExistingData) {
                 try {
-                    if (NJson.isPlainObject(opts.dbStructure)) {
-                        await NSql.createTables(opts.dbStructure);
-                    } else if (NStr.isString(opts.dbStructureUrl) && !NStr.isEmpty(NStr.trim(opts.dbStructureUrl))) {
-                        const remoteStructure = await NSql.#loadRemoteOption(opts.dbStructureUrl, 'json', 'ERR_SQL_STRUCTURE_URL');
-                        if (NJson.isPlainObject(remoteStructure)) {
-                            await NSql.createTables(remoteStructure);
+                    const dbStructure = NJson.getObject(options, 'dbStructure', null);
+                    const dbStructureUrl = NJson.getString(options, 'dbStructureUrl', '');
+                    let structureOk = true;
+                    if (dbStructure && !NJson.isEmpty(dbStructure)) {
+                        structureOk = await this.createTables(dbStructure);
+                    } else if (!NStr.isEmpty(dbStructureUrl)) {
+                        const remoteStructure = await this.#loadRemoteOption(dbStructureUrl, 'json', 'ERR_SQL_STRUCTURE_URL');
+                        if (NJson.isNJson(remoteStructure) && !NArray.isArray(remoteStructure) && !NJson.isEmpty(remoteStructure)) {
+                            structureOk = await this.createTables(remoteStructure);
+                        } else {
+                            structureOk = false;
                         }
+                    }
+                    if (!structureOk) {
+                        this.close();
+                        return false;
                     }
                 } catch (err) {
                     NLog.error('NSql.init : Échec du chargement ou de la création de la structure.', {
                         code: 'ERR_SQL_STRUCTURE_INIT',
                         error: err,
-                        stack: err?.stack,
-                        database: NSql.#name
+                        stack: err ? err.stack : null,
+                        database: this.#name
                     });
+                    this.close();
                     return false;
                 }
             }
@@ -386,243 +418,128 @@ export class NSql {
         })();
 
         try {
-            return await NSql.#initPromise;
+            return await this.#initPromise;
         } finally {
-            NSql.#initPromise = null;
+            this.#initPromise = null;
         }
     }
 
     /**
-     * Charge une ressource distante (`dbStructureUrl` ou `dbBaseDataUrl`) via `NNetwork`.
+     * Ferme la connexion à la base de données et libère ses ressources internes.
      *
-     * @private
-     * @static
-     * @async
-     * @method #loadRemoteOption
-     * @param {string} url - URL de la ressource à charger.
-     * @param {'json'|'text'} responseType - Type de réponse attendu.
-     * @param {string} logCode - Code d'erreur utilisé pour la journalisation `NLog`.
-     * @returns {Promise<any>} Données chargées ou `null` en cas d'échec.
-     */
-    static async #loadRemoteOption(url, responseType, logCode) {
-        const targetUrl = NStr.trim(url);
-        if (NStr.isEmpty(targetUrl)) {
-            return null;
-        }
-        try {
-            const res = await NNetwork.get(targetUrl, { responseType });
-            if (!res || !res.ok) {
-                NLog.error(`NSql.init : Échec HTTP ${res?.status ?? 0} lors du chargement de "${targetUrl}".`, {
-                    code: logCode,
-                    url: targetUrl,
-                    status: res?.status ?? 0,
-                    database: NSql.#name
-                });
-                return null;
-            }
-            return res.data ?? null;
-        } catch (err) {
-            NLog.error(`NSql.init : Erreur lors du chargement de "${targetUrl}".`, {
-                code: logCode,
-                url: targetUrl,
-                error: err,
-                database: NSql.#name
-            });
-            return null;
-        }
-    }
-
-    /**
-     * Ferme la connexion à la base de données et libère toutes les ressources WebAssembly allouées.
-     *
-     * @static
      * @method close
-     * @returns {boolean} `true` si la base est fermée.
+     * @returns {boolean} Statut de fermeture de la base.
      *
      * @example <caption>Exemple 1 : Fermer la base SQLite</caption>
-     * NSql.close();
+     * db.close();
      *
      * @example <caption>Exemple 2 : Vérifier la fermeture</caption>
-     * const closed = NSql.close();
+     * const closed = db.close();
      * console.log('Fermé :', closed);
      */
-    static close() {
-        NSql.cancelAutoSave();
-        if (NSql.#db) {
+    close() {
+        const hadPendingSave = this.cancelAutoSave();
+        if (this.#db) {
+            if (hadPendingSave && this.#persist && !this.isNative) {
+                try {
+                    this.#persistToStore(this.#db.export());
+                } catch {
+                    // Conserver la fermeture même si l'export échoue
+                }
+            }
             try {
-                NSql.#db.close();
+                this.#db.close();
             } catch (err) {
                 NLog.warn('NSql.close : Avertissement lors de la fermeture de la base.', {
                     code: 'WARN_SQL_CLOSE',
                     error: err,
-                    database: NSql.#name
+                    database: this.#name
                 });
             }
-            NSql.#db = null;
+            this.#db = null;
         }
-        NSql.#isInitialized = false;
-        NSql.#transactionDepth = 0;
+        this.#isInitialized = false;
         return true;
     }
 
     // =========================================================================
-    // Persistance IndexedDB (Sauvegarde & Restauration WebAssembly)
+    // Persistance (Sauvegarde & Auto-Save)
     // =========================================================================
 
     /**
-     * Sauvegarde l'état binaire courant de la base SQLite (`export()`) dans le magasin `'ntable'` de `NIDB`.
+     * Planifie une sauvegarde automatique différée de la base de données.
      *
-     * @static
-     * @async
-     * @method saveToIndexedDB
-     * @returns {Promise<{ ok: boolean, error?: string }>} Statut de la sauvegarde.
-     *
-     * @example <caption>Exemple 1 : Sauvegarder la base SQL dans IndexedDB</caption>
-     * await NSql.insert('orders', { client: 'Bob', total: 4200 });
-     * const res = await NSql.saveToIndexedDB();
-     * if (res.ok) console.log('Base SQL sauvegardée');
-     *
-     * @example <caption>Exemple 2 : Vérifier le résultat de la sauvegarde</caption>
-     * const res = await NSql.saveToIndexedDB();
-     * console.log(res.ok, res.error);
-     */
-    static async saveToIndexedDB() {
-        try {
-            if (!NSql.isOpen) {
-                return { ok: false, error: 'Base SQL fermée ou non initialisée.' };
-            }
-            const binary = await NSql.export();
-            if (!binary) {
-                return { ok: false, error: 'Échec de l\'export binaire SQLite.' };
-            }
-
-            const key = `__sql_db_${NSql.#name}__`;
-            const putRes = await NIDB.put(key, binary);
-
-            return {
-                ok: Boolean(putRes?.ok),
-                ...(putRes?.error ? { error: putRes.error } : {})
-            };
-        } catch (err) {
-            NLog.error('NSql.saveToIndexedDB : Exception lors de la sauvegarde SQL dans IndexedDB.', {
-                code: 'ERR_SQL_SAVE_IDB',
-                error: err,
-                database: NSql.#name
-            });
-            return { ok: false, error: err?.message || String(err) };
-        }
-    }
-
-    /**
-     * Charge les données binaires SQLite précédemment persistées dans `NIDB`.
-     *
-     * @static
-     * @async
-     * @method loadFromIndexedDB
-     * @returns {Promise<Uint8Array|null>} Données binaires SQLite exportées ou `null`.
-     *
-     * @example <caption>Exemple 1 : Charger les données binaires sauvegardées</caption>
-     * const bytes = await NSql.loadFromIndexedDB();
-     * if (bytes) console.log('Taille sauvegardée :', bytes.length);
-     *
-     * @example <caption>Exemple 2 : Vérifier l'existence d'une sauvegarde</caption>
-     * const hasBackup = (await NSql.loadFromIndexedDB()) !== null;
-     */
-    static async loadFromIndexedDB() {
-        try {
-            const key = `__sql_db_${NSql.#name}__`;
-            const getRes = await NIDB.get(key);
-            if (getRes?.ok && getRes.data) {
-                return getRes.data;
-            }
-            return null;
-        } catch (err) {
-            NLog.warn('NSql.loadFromIndexedDB : Aucune sauvegarde SQL trouvée dans IndexedDB.', {
-                code: 'WARN_SQL_LOAD_IDB',
-                error: err,
-                database: NSql.#name
-            });
-            return null;
-        }
-    }
-
-    /**
-     * Planifie une sauvegarde automatique différée de la base SQL dans IndexedDB (`saveToIndexedDB()`).
-     *
-     * @static
      * @method scheduleAutoSave
-     * @param {number} [delayMs] - Délai d'attente en millisecondes.
+     * @param {number} [delayMs=500] - Délai d'attente en millisecondes.
      * @returns {void}
      *
      * @example <caption>Exemple 1 : Planifier une sauvegarde avec le délai par défaut</caption>
-     * NSql.scheduleAutoSave();
+     * db.scheduleAutoSave();
      *
      * @example <caption>Exemple 2 : Planifier avec un délai de 1 seconde</caption>
-     * NSql.scheduleAutoSave(1000);
+     * db.scheduleAutoSave(1000);
      */
-    static scheduleAutoSave(delayMs) {
-        if (NSql.isNative) {
+    scheduleAutoSave(delayMs) {
+        if (this.isNative) {
             return;
         }
 
-        const wait = typeof delayMs === 'number' && Number.isFinite(delayMs) && delayMs >= 0
-            ? Math.floor(delayMs)
+        const wait = NNumber.isPositive(delayMs, true)
+            ? NNumber.floor(delayMs, 0)
             : 500;
 
-        if (NSql.#autoSaveTimer) {
-            clearTimeout(NSql.#autoSaveTimer);
-            NSql.#autoSaveTimer = null;
+        if (this.#autoSaveTimer) {
+            this.#autoSaveTimer.cancel();
+            this.#autoSaveTimer = null;
         }
 
-        NSql.#autoSaveTimer = setTimeout(async () => {
-            NSql.#autoSaveTimer = null;
-            await NSql.saveToIndexedDB();
+        this.#autoSaveTimer = this.setTimeout(async () => {
+            this.#autoSaveTimer = null;
+            await this.#save(true);
         }, wait);
     }
 
     /**
-     * Annule toute sauvegarde automatique planifiée en attente d'exécution.
+     * Annule la sauvegarde automatique planifiée en attente.
      *
-     * @static
      * @method cancelAutoSave
-     * @returns {boolean} `true` si un timer était planifié et a été annulé, sinon `false`.
+     * @returns {boolean} Statut d'annulation du timer actif.
      *
      * @example <caption>Exemple 1 : Annuler une sauvegarde en attente</caption>
-     * const cancelled = NSql.cancelAutoSave();
+     * const cancelled = db.cancelAutoSave();
      * console.log('Annulée :', cancelled);
      *
      * @example <caption>Exemple 2 : Nettoyer avant fermeture</caption>
-     * NSql.cancelAutoSave();
+     * db.cancelAutoSave();
      */
-    static cancelAutoSave() {
-        if (NSql.#autoSaveTimer) {
-            clearTimeout(NSql.#autoSaveTimer);
-            NSql.#autoSaveTimer = null;
+    cancelAutoSave() {
+        if (this.#autoSaveTimer) {
+            this.#autoSaveTimer.cancel();
+            this.#autoSaveTimer = null;
             return true;
         }
         return false;
     }
 
     /**
-     * Force l'exécution immédiate de la sauvegarde automatique en attente.
+     * Exécute immédiatement la sauvegarde automatique planifiée.
      *
-     * @static
      * @async
      * @method flushAutoSave
-     * @returns {Promise<{ ok: boolean, error?: string }|null>} Résultat de `saveToIndexedDB()` ou `null` si aucune sauvegarde n'était planifiée.
+     * @returns {Promise<Uint8Array|null>} Données binaires sauvegardées ou `null`.
      *
      * @example <caption>Exemple 1 : Purger une sauvegarde planifiée avant navigation</caption>
-     * await NSql.flushAutoSave();
+     * await db.flushAutoSave();
      *
-     * @example <caption>Exemple 2 : Vérifier le statut retourné</caption>
-     * const res = await NSql.flushAutoSave();
-     * if (res?.ok) console.log('Sauvegarde exécutée');
+     * @example <caption>Exemple 2 : Vérifier les données retournées</caption>
+     * const data = await db.flushAutoSave();
+     * if (data) console.log('Sauvegarde exécutée :', data.length);
      */
-    static async flushAutoSave() {
-        if (NSql.#autoSaveTimer) {
-            clearTimeout(NSql.#autoSaveTimer);
-            NSql.#autoSaveTimer = null;
-            return await NSql.saveToIndexedDB();
+    async flushAutoSave() {
+        if (this.#autoSaveTimer) {
+            this.#autoSaveTimer.cancel();
+            this.#autoSaveTimer = null;
+            return await this.#save(true);
         }
         return null;
     }
@@ -632,38 +549,34 @@ export class NSql {
     // =========================================================================
 
     /**
-     * Crée une table dans la base à partir de son nom et de son instruction SQL de création.
+     * Crée une table dans la base de données.
      *
      * @async
      * @method createTable
      * @param {string} tableName - Nom de la table.
-     * @param {string} sqlCreateTable - Requête SQL `CREATE TABLE`.
-     * @returns {Promise<boolean>}
+     * @param {string} sqlCreateTable - Requête SQL de création de table.
+     * @returns {Promise<boolean>} Statut de création de la table.
      *
      * @example <caption>Exemple 1 : Créer une table utilisateurs</caption>
-     * const ok = await sql.createTable('users', 'CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT);');
+     * const ok = await db.createTable('users', 'CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT);');
      * console.log('Table créée :', ok);
      *
      * @example <caption>Exemple 2 : Créer une table de configuration</caption>
-     * await sql.createTable('settings', 'CREATE TABLE settings (key TEXT PRIMARY KEY, val TEXT);');
+     * await db.createTable('settings', 'CREATE TABLE settings (key TEXT PRIMARY KEY, val TEXT);');
      */
-    static async createTable(tableName, sqlCreateTable) {
-        if (!tableName || !sqlCreateTable) return false;
+    async createTable(tableName, sqlCreateTable) {
+        if (NStr.isEmpty(tableName) || NStr.isEmpty(sqlCreateTable)) return false;
 
-        if (NSql.#isNativeApp()) {
-            const res = await NSql.#requestNative('createTable', { tableName, sqlCreateTable });
-            const ok = Boolean(res?.ok ?? res);
-            if (ok) {
-                NSql.#emitChange('createTable', tableName, { sql: sqlCreateTable });
-            }
-            return ok;
+        if (this.isNative) {
+            const res = await this.#requestNative('createTable', { tableName, sqlCreateTable });
+            return NJson.getBoolean(res, 'data', false);
         }
 
-        if (!NSql.#ensureDbReady()) return false;
+        if (!this.#ensureDbReady()) return false;
 
         try {
-            NSql.#db.run(sqlCreateTable);
-            NSql.#emitChange('createTable', tableName, { sql: sqlCreateTable });
+            this.#db.run(sqlCreateTable);
+            this.scheduleAutoSave();
             return true;
         } catch (err) {
             NLog.error(`NSql.createTable : Échec de la création de la table "${tableName}".`, {
@@ -671,35 +584,34 @@ export class NSql {
                 tableName,
                 sql: sqlCreateTable,
                 error: err,
-                stack: err?.stack
+                stack: err ? err.stack : null
             });
             return false;
         }
     }
 
     /**
-     * Crée plusieurs tables à partir d'un dictionnaire `{ tableName: sqlCreateTable }`.
+     * Crée plusieurs tables à partir d'un dictionnaire de définitions SQL.
      *
-     * @static
      * @async
      * @method createTables
-     * @param {Object<string, string>} dbStructure - Structure des tables.
-     * @returns {Promise<boolean>}
+     * @param {Object<string, string>} dbStructure - Dictionnaire associant chaque nom de table à sa requête de création.
+     * @returns {Promise<boolean>} Statut de création groupée des tables.
      *
      * @example <caption>Exemple 1 : Créer un jeu complet de tables</caption>
-     * await NSql.createTables({
+     * await db.createTables({
      *     clients: 'CREATE TABLE clients (id INTEGER PRIMARY KEY, nom TEXT);',
      *     factures: 'CREATE TABLE factures (id INTEGER PRIMARY KEY, montant REAL, client_id INTEGER);'
      * });
      *
      * @example <caption>Exemple 2 : Vérification du succès groupé</caption>
-     * const success = await NSql.createTables(schema);
+     * const success = await db.createTables(schema);
      */
-    static async createTables(dbStructure) {
-        if (!dbStructure || typeof dbStructure !== 'object') return false;
+    async createTables(dbStructure) {
+        if (!NJson.isNJson(dbStructure) || NArray.isArray(dbStructure)) return false;
 
         for (const [tableName, sqlCreate] of Object.entries(dbStructure)) {
-            const ok = await NSql.createTable(tableName, sqlCreate);
+            const ok = await this.createTable(tableName, sqlCreate);
             if (!ok) return false;
         }
         return true;
@@ -710,46 +622,39 @@ export class NSql {
     // =========================================================================
 
     /**
-     * Exécute une requête SQL d'action (`INSERT`, `UPDATE`, `DELETE`, DDL) sans attendre de résultats.
+     * Exécute une requête SQL d'action et retourne son statut d'exécution.
      *
-     * @static
      * @async
      * @method query
      * @param {string} sql - Requête SQL à exécuter.
-     * @param {Array|Object} [params=[]] - Paramètres nommés (`{ key: val }`) ou positionnels (`[val1, val2]`).
-     * @returns {Promise<boolean>} `true` si la requête s'est exécutée avec succès, `false` sinon.
+     * @param {Array|Object} [params=[]] - Paramètres nommés ou positionnels.
+     * @returns {Promise<boolean>} Statut d'exécution de la requête.
      *
      * @example <caption>Exemple 1 : Créer un index via query()</caption>
-     * await NSql.query('CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);');
+     * await db.query('CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);');
      *
      * @example <caption>Exemple 2 : Suppression avec paramètres nommés</caption>
-     * await NSql.query('DELETE FROM users WHERE age < :minAge', { minAge: 18 });
+     * await db.query('DELETE FROM users WHERE age < :minAge', { minAge: 18 });
      */
-    static async query(sql, params = []) {
-        if (NSql.#isNativeApp()) {
-            const res = await NSql.#requestNative('query', { query: sql, params });
-            const ok = Boolean(res?.ok ?? res);
-            if (ok) {
-                const action = NSql.#inspectSqlAction(sql);
-                if (action) {
-                    NSql.#emitChange(action.type, action.table, { sql, params });
-                }
-            }
-            return ok;
+    async query(sql, params = []) {
+        if (!NStr.isString(sql) || NStr.isEmpty(sql)) return false;
+
+        if (this.isNative) {
+            const res = await this.#requestNative('query', { query: sql, params });
+            return NJson.getBoolean(res, 'data', false);
         }
 
-        if (!NSql.#ensureDbReady()) return false;
+        if (!this.#ensureDbReady()) return false;
 
         let stmt = null;
         try {
-            const { cleanSql, cleanParams } = NSql.#normalizeParams(sql, params);
-            stmt = NSql.#db.prepare(cleanSql);
+            const { cleanSql, cleanParams } = this.#normalizeParams(sql, params);
+            stmt = this.#db.prepare(cleanSql);
             stmt.bind(cleanParams);
             stmt.step();
 
-            const action = NSql.#inspectSqlAction(sql);
-            if (action) {
-                NSql.#emitChange(action.type, action.table, { sql, params });
+            if (this.#inspectSqlAction(sql)) {
+                this.scheduleAutoSave();
             }
 
             return true;
@@ -759,7 +664,7 @@ export class NSql {
                 sql,
                 params,
                 error: err,
-                stack: err?.stack
+                stack: err ? err.stack : null
             });
             return false;
         } finally {
@@ -774,67 +679,40 @@ export class NSql {
     }
 
     /**
-     * Exécute une requête SQL générale et retourne une réponse normalisée `{ ok, data, error, code }`.
-     * Fournit un accès universel avec gestion des lignes modifiées et des résultats.
+     * Exécute une requête SQL générale et retourne les lignes et métadonnées associées.
      *
-     * @static
      * @async
      * @method execute
      * @param {string} sql - Requête SQL à exécuter.
      * @param {Array|Object} [params=[]] - Paramètres de la requête.
-     * @returns {Promise<NSqlResponse>} Réponse standardisée contenant les résultats et métadonnées.
+     * @returns {Promise<{ rows: Array<Object>, rowsModified: number, lastInsertRowId: number|string|null }|null>} Lignes et métadonnées ou `null`.
      *
      * @example <caption>Exemple 1 : Exécuter un SELECT via execute()</caption>
-     * const res = await NSql.execute('SELECT * FROM users WHERE active = :act', { act: 1 });
-     * if (res.ok) { console.log('Lignes :', res.data.rows); }
+     * const data = await db.execute('SELECT * FROM users WHERE active = :act', { act: 1 });
+     * if (data) { console.log('Lignes :', data.rows); }
      *
      * @example <caption>Exemple 2 : Exécuter un UPDATE avec vérification des lignes modifiées</caption>
-     * const res = await NSql.execute('UPDATE users SET role = ? WHERE id = ?', ['admin', 1]);
-     * console.log('Modifiées :', res.data?.rowsModified);
+     * const data = await db.execute('UPDATE users SET role = ? WHERE id = ?', ['admin', 1]);
+     * console.log('Modifiées :', data?.rowsModified);
      */
-    static async execute(sql, params = []) {
-        if (!sql || typeof sql !== 'string') {
-            return {
-                ok: false,
-                data: null,
-                error: 'Requête SQL invalide ou manquante.',
-                code: 'ERR_SQL_INVALID_INPUT'
-            };
+    async execute(sql, params = []) {
+        if (!NStr.isString(sql) || NStr.isEmpty(sql)) {
+            return null;
         }
 
-        if (NSql.#isNativeApp()) {
-            const res = await NSql.#requestNative('execute', { query: sql, params });
-            const isOk = res && typeof res === 'object' && 'ok' in res ? Boolean(res.ok) : Boolean(res);
-            if (isOk) {
-                const action = NSql.#inspectSqlAction(sql);
-                if (action) {
-                    NSql.#emitChange(action.type, action.table, {
-                        sql,
-                        params,
-                        rowsModified: res?.data?.rowsModified ?? 0,
-                        id: res?.data?.lastInsertRowId ?? null
-                    });
-                }
-            }
-            if (res && typeof res === 'object' && 'ok' in res) {
-                return res;
-            }
-            return { ok: Boolean(res), data: res ?? null, error: null, code: null };
+        if (this.isNative) {
+            const res = await this.#requestNative('execute', { query: sql, params });
+            return NJson.get(res, 'data', null);
         }
 
-        if (!NSql.#ensureDbReady()) {
-            return {
-                ok: false,
-                data: null,
-                error: 'Base de données non initialisée.',
-                code: 'ERR_SQL_NOT_INITIALIZED'
-            };
+        if (!this.#ensureDbReady()) {
+            return null;
         }
 
         let stmt = null;
         try {
-            const { cleanSql, cleanParams } = NSql.#normalizeParams(sql, params);
-            stmt = NSql.#db.prepare(cleanSql);
+            const { cleanSql, cleanParams } = this.#normalizeParams(sql, params);
+            stmt = this.#db.prepare(cleanSql);
             stmt.bind(cleanParams);
 
             const rows = [];
@@ -842,39 +720,31 @@ export class NSql {
                 rows.push(stmt.getAsObject());
             }
 
-            const rowsModified = typeof NSql.#db.getRowsModified === 'function'
-                ? NSql.#db.getRowsModified()
+            const action = this.#inspectSqlAction(sql);
+            const isDml = Boolean(action && (action.type === 'insert' || action.type === 'update' || action.type === 'delete'));
+
+            const rowsModified = isDml && typeof this.#db.getRowsModified === 'function'
+                ? this.#db.getRowsModified()
                 : 0;
 
             let lastInsertRowId = null;
-            try {
-                const lastIdRes = NSql.#db.exec('SELECT last_insert_rowid() AS lastId');
-                if (lastIdRes && lastIdRes.length > 0 && lastIdRes[0].values?.length > 0) {
-                    lastInsertRowId = lastIdRes[0].values[0][0];
+            if (action && action.type === 'insert') {
+                try {
+                    const lastIdRes = this.#db.exec('SELECT last_insert_rowid() AS lastId');
+                    lastInsertRowId = NJson.get(lastIdRes, [0, 'values', 0, 0], null);
+                } catch {
+                    // Ignore
                 }
-            } catch {
-                // Ignore
             }
 
-            const action = NSql.#inspectSqlAction(sql);
             if (action) {
-                NSql.#emitChange(action.type, action.table, {
-                    sql,
-                    params,
-                    rowsModified,
-                    id: lastInsertRowId
-                });
+                this.scheduleAutoSave();
             }
 
             return {
-                ok: true,
-                data: {
-                    rows,
-                    rowsModified,
-                    lastInsertRowId
-                },
-                error: null,
-                code: null
+                rows,
+                rowsModified,
+                lastInsertRowId
             };
         } catch (err) {
             NLog.error('NSql.execute : Échec lors de l\'exécution de la requête SQL.', {
@@ -882,14 +752,9 @@ export class NSql {
                 sql,
                 params,
                 error: err,
-                stack: err?.stack
+                stack: err ? err.stack : null
             });
-            return {
-                ok: false,
-                data: null,
-                error: err?.message || String(err),
-                code: 'ERR_SQL_EXECUTE'
-            };
+            return null;
         } finally {
             if (stmt) {
                 try {
@@ -902,35 +767,36 @@ export class NSql {
     }
 
     /**
-     * Exécute une requête `SELECT` et retourne les lignes sous forme d'un tableau d'objets `[ { col: val }, ... ]`.
+     * Exécute une requête de sélection et retourne les lignes correspondantes.
      *
-     * @static
      * @async
      * @method select
      * @param {string} sql - Requête SQL de sélection.
      * @param {Array|Object} [params=[]] - Paramètres de la requête.
-     * @returns {Promise<Array<Object>>} Tableau d'objets (vide si aucun résultat ou échec).
+     * @returns {Promise<Array<Object>>} Tableau des lignes sélectionnées.
      *
      * @example <caption>Exemple 1 : Sélection avec paramètres positionnels (?)</caption>
-     * const rows = await NSql.select('SELECT * FROM users WHERE age >= ?', [21]);
+     * const rows = await db.select('SELECT * FROM users WHERE age >= ?', [21]);
      * console.log('Majeurs :', rows);
      *
      * @example <caption>Exemple 2 : Sélection avec paramètres nommés (:role)</caption>
-     * const admins = await NSql.select('SELECT id, name FROM users WHERE role = :role', { role: 'admin' });
+     * const admins = await db.select('SELECT id, name FROM users WHERE role = :role', { role: 'admin' });
      * admins.forEach(a => console.log(a.name));
      */
-    static async select(sql, params = []) {
-        if (NSql.#isNativeApp()) {
-            const res = await NSql.#requestNative('select', { query: sql, params });
-            return Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
+    async select(sql, params = []) {
+        if (!NStr.isString(sql) || NStr.isEmpty(sql)) return [];
+
+        if (this.isNative) {
+            const res = await this.#requestNative('select', { query: sql, params });
+            return NJson.getArray(res, 'data', []);
         }
 
-        if (!NSql.#ensureDbReady()) return [];
+        if (!this.#ensureDbReady()) return [];
 
         let stmt = null;
         try {
-            const { cleanSql, cleanParams } = NSql.#normalizeParams(sql, params);
-            stmt = NSql.#db.prepare(cleanSql);
+            const { cleanSql, cleanParams } = this.#normalizeParams(sql, params);
+            stmt = this.#db.prepare(cleanSql);
             stmt.bind(cleanParams);
 
             const results = [];
@@ -944,7 +810,7 @@ export class NSql {
                 sql,
                 params,
                 error: err,
-                stack: err?.stack
+                stack: err ? err.stack : null
             });
             return [];
         } finally {
@@ -959,83 +825,103 @@ export class NSql {
     }
 
     /**
-     * Sélectionne la première ligne correspondant à la requête et la retourne sous forme d'objet `{ ... }`.
-     * Retourne `null` si aucune ligne n'a été trouvée.
+     * Sélectionne la première ligne correspondant à la requête.
      *
-     * @static
      * @async
      * @method selectOne
      * @param {string} sql - Requête SQL de sélection.
      * @param {Array|Object} [params=[]] - Paramètres de la requête.
-     * @returns {Promise<Object|null>} Ligne sélectionnée ou `null`.
+     * @returns {Promise<Object|null>} Première ligne trouvée ou `null`.
      *
      * @example <caption>Exemple 1 : Trouver un utilisateur par ID</caption>
-     * const user = await NSql.selectOne('SELECT * FROM users WHERE id = ?', [1]);
+     * const user = await db.selectOne('SELECT * FROM users WHERE id = ?', [1]);
      * console.log('Nom :', user?.name);
      *
      * @example <caption>Exemple 2 : Recherche avec paramètres nommés</caption>
-     * const product = await NSql.selectOne('SELECT * FROM products WHERE code = :code', { code: 'P01' });
+     * const product = await db.selectOne('SELECT * FROM products WHERE code = :code', { code: 'P01' });
      */
-    static async selectOne(sql, params = []) {
-        if (NSql.#isNativeApp()) {
-            const res = await NSql.#requestNative('selectOne', { query: sql, params });
-            const data = res?.data ?? res;
-            return data && typeof data === 'object' && !Array.isArray(data) ? data : null;
+    async selectOne(sql, params = []) {
+        if (!NStr.isString(sql) || NStr.isEmpty(sql)) return null;
+
+        if (this.isNative) {
+            const res = await this.#requestNative('selectOne', { query: sql, params });
+            return NJson.getObject(res, 'data', null);
         }
 
-        const rows = await NSql.select(sql, params);
-        return rows.length > 0 ? rows[0] : null;
+        if (!this.#ensureDbReady()) return null;
+
+        let stmt = null;
+        try {
+            const { cleanSql, cleanParams } = this.#normalizeParams(sql, params);
+            stmt = this.#db.prepare(cleanSql);
+            stmt.bind(cleanParams);
+            return stmt.step() ? stmt.getAsObject() : null;
+        } catch (err) {
+            NLog.error('NSql.selectOne : Échec lors de la sélection SQL.', {
+                code: 'ERR_SQL_SELECT_ONE',
+                sql,
+                params,
+                error: err,
+                stack: err ? err.stack : null
+            });
+            return null;
+        } finally {
+            if (stmt) {
+                try {
+                    stmt.free();
+                } catch {
+                    // Ignore
+                }
+            }
+        }
     }
 
     /**
      * Sélectionne toutes les lignes d'une table donnée.
      *
-     * @static
      * @async
      * @method selectAll
      * @param {string} tableName - Nom de la table.
      * @returns {Promise<Array<Object>>} Ensemble des lignes de la table.
      *
      * @example <caption>Exemple 1 : Récupérer tout le catalogue produit</caption>
-     * const products = await NSql.selectAll('products');
+     * const products = await db.selectAll('products');
      * console.log(`Nombre de produits : ${products.length}`);
      *
      * @example <caption>Exemple 2 : Lister toutes les configurations</caption>
-     * const configs = await NSql.selectAll('settings');
+     * const configs = await db.selectAll('settings');
      */
-    static async selectAll(tableName) {
-        if (!tableName) return [];
-        return NSql.select(`SELECT * FROM \`${NSql.#escapeIdentifier(tableName)}\``);
+    async selectAll(tableName) {
+        if (NStr.isEmpty(tableName)) return [];
+        return this.select(`SELECT * FROM \`${this.#escapeIdentifier(tableName)}\``);
     }
 
     /**
-     * Exécute une requête `SELECT` et formate le résultat sous forme de liste :
-     * - Si une seule colonne est sélectionnée : retourne un tableau simple `[val1, val2, ...]`.
-     * - Si plusieurs colonnes sont sélectionnées : retourne un objet contenant un tableau pour chaque colonne `{ col1: [...], col2: [...] }`.
-     * - Si aucun résultat : retourne `null`.
+     * Exécute une requête de sélection et formate les colonnes sous forme de liste ou de vecteurs.
      *
-     * @static
      * @async
      * @method selectAsList
-     * @param {string} sql - Requête SQL à exécuter.
+     * @param {string} sql - Requête SQL de sélection.
      * @param {Array|Object} [params=[]] - Paramètres de la requête.
-     * @returns {Promise<Array<any>|Object<string, Array<any>>|null>}
+     * @returns {Promise<Array<any>|Object<string, Array<any>>|null>} Résultat formaté par colonne ou `null`.
      *
      * @example <caption>Exemple 1 : Colonne unique (retourne un tableau direct)</caption>
-     * const ids = await NSql.selectAsList('SELECT id FROM users');
+     * const ids = await db.selectAsList('SELECT id FROM users');
      * console.log(ids); // [1, 2, 3]
      *
      * @example <caption>Exemple 2 : Plusieurs colonnes (colonnes transposées en vecteurs)</caption>
-     * const vectors = await NSql.selectAsList('SELECT id, name FROM users');
+     * const vectors = await db.selectAsList('SELECT id, name FROM users');
      * console.log(vectors); // { id: [1, 2, 3], name: ['Alice', 'Bob', 'Charlie'] }
      */
-    static async selectAsList(sql, params = []) {
-        if (NSql.#isNativeApp()) {
-            const res = await NSql.#requestNative('selectAsList', { query: sql, params });
-            return res?.data ?? res ?? null;
+    async selectAsList(sql, params = []) {
+        if (!NStr.isString(sql) || NStr.isEmpty(sql)) return null;
+
+        if (this.isNative) {
+            const res = await this.#requestNative('selectAsList', { query: sql, params });
+            return NJson.get(res, 'data', null);
         }
 
-        const rows = await NSql.select(sql, params);
+        const rows = await this.select(sql, params);
         if (rows.length === 0) return null;
 
         const keys = Object.keys(rows[0]);
@@ -1057,30 +943,29 @@ export class NSql {
     /**
      * Compte le nombre de lignes dans une table.
      *
-     * @static
      * @async
      * @method countRows
      * @param {string} tableName - Nom de la table.
      * @returns {Promise<number>} Nombre de lignes de la table.
      *
      * @example <caption>Exemple 1 : Compter le nombre de clients</caption>
-     * const total = await NSql.countRows('customers');
+     * const total = await db.countRows('customers');
      * console.log(`Clients enregistrés : ${total}`);
      *
      * @example <caption>Exemple 2 : Vérifier si une table est vide</caption>
-     * if (await NSql.countRows('logs') === 0) { console.log('Aucun log'); }
+     * if (await db.countRows('logs') === 0) { console.log('Aucun log'); }
      */
-    static async countRows(tableName) {
-        if (!tableName) return 0;
+    async countRows(tableName) {
+        if (NStr.isEmpty(tableName)) return 0;
 
-        if (NSql.#isNativeApp()) {
-            const res = await NSql.#requestNative('countRows', { tableName });
-            return typeof res?.data === 'number' ? res.data : (typeof res === 'number' ? res : 0);
+        if (this.isNative) {
+            const res = await this.#requestNative('countRows', { tableName });
+            return NJson.getInt(res, 'data', 0);
         }
 
-        const safeTable = NSql.#escapeIdentifier(tableName);
-        const row = await NSql.selectOne(`SELECT COUNT(*) AS total FROM \`${safeTable}\``);
-        return row ? Number(row.total) : 0;
+        const safeTable = this.#escapeIdentifier(tableName);
+        const row = await this.selectOne(`SELECT COUNT(*) AS total FROM \`${safeTable}\``);
+        return NJson.getInt(row, 'total', 0);
     }
 
     // =========================================================================
@@ -1088,57 +973,52 @@ export class NSql {
     // =========================================================================
 
     /**
-     * Insère un enregistrement dans une table à partir d'un objet clé/valeur.
-     * Retourne l'identifiant de la ligne insérée (`last_insert_rowid`) ou `false` en cas d'échec.
+     * Insère un enregistrement dans une table cible.
      *
-     * @static
      * @async
      * @method insert
      * @param {string} tableName - Nom de la table cible.
      * @param {Object<string, any>} data - Données à insérer.
-     * @returns {Promise<number|string|false>} ID de la nouvelle ligne ou `false`.
+     * @returns {Promise<number|string|boolean>} Identifiant de la ligne insérée ou statut booléen.
      *
      * @example <caption>Exemple 1 : Insérer un utilisateur</caption>
-     * const id = await NSql.insert('users', { name: 'David', age: 30, email: 'david@test.com' });
+     * const id = await db.insert('users', { name: 'David', age: 30, email: 'david@test.com' });
      * console.log('Nouvel ID :', id);
      *
      * @example <caption>Exemple 2 : Insérer un paramètre</caption>
-     * const ok = await NSql.insert('settings', { key: 'theme', val: 'dark' });
+     * const ok = await db.insert('settings', { key: 'theme', val: 'dark' });
      */
-    static async insert(tableName, data) {
-        if (!tableName || !data || typeof data !== 'object') return false;
+    async insert(tableName, data) {
+        if (NStr.isEmpty(tableName) || !NJson.isNJson(data) || NArray.isArray(data) || NJson.isEmpty(data)) return false;
 
-        if (NSql.#isNativeApp()) {
-            const res = await NSql.#requestNative('insert', { tableName, data });
-            const resultId = res?.data ?? res ?? false;
-            if (resultId !== false) {
-                NSql.#emitChange('insert', tableName, { data, id: resultId });
-            }
-            return resultId;
+        if (this.isNative) {
+            const res = await this.#requestNative('insert', { tableName, data });
+            return NJson.get(res, 'data', false);
         }
 
-        if (!NSql.#ensureDbReady()) return false;
+        if (!this.#ensureDbReady()) return false;
 
         let stmt = null;
         try {
-            const fields = Object.keys(data);
-            const values = Object.values(data).map((v) => NSql.#formatParamValue(v));
+            const fields = [];
+            const values = [];
+            NJson.forEach(data, (val, field) => {
+                fields.push(field);
+                values.push(this.#formatParamValue(val));
+            });
             const placeholders = fields.map(() => '?').join(', ');
-            const escapedFields = fields.map((f) => `\`${NSql.#escapeIdentifier(f)}\``).join(', ');
-            const safeTable = NSql.#escapeIdentifier(tableName);
+            const escapedFields = fields.map((f) => `\`${this.#escapeIdentifier(f)}\``).join(', ');
+            const safeTable = this.#escapeIdentifier(tableName);
 
             const sql = `INSERT INTO \`${safeTable}\` (${escapedFields}) VALUES (${placeholders})`;
-            stmt = NSql.#db.prepare(sql);
+            stmt = this.#db.prepare(sql);
             stmt.bind(values);
             stmt.step();
 
-            let generatedId = true;
-            const lastIdRes = NSql.#db.exec('SELECT last_insert_rowid() AS lastId');
-            if (lastIdRes && lastIdRes.length > 0 && lastIdRes[0].values?.length > 0) {
-                generatedId = lastIdRes[0].values[0][0];
-            }
+            const lastIdRes = this.#db.exec('SELECT last_insert_rowid() AS lastId');
+            const generatedId = NJson.get(lastIdRes, [0, 'values', 0, 0], true);
 
-            NSql.#emitChange('insert', tableName, { data, id: generatedId });
+            this.scheduleAutoSave();
             return generatedId;
         } catch (err) {
             NLog.error(`NSql.insert : Échec d'insertion dans "${tableName}".`, {
@@ -1146,7 +1026,7 @@ export class NSql {
                 tableName,
                 data,
                 error: err,
-                stack: err?.stack
+                stack: err ? err.stack : null
             });
             return false;
         } finally {
@@ -1161,52 +1041,55 @@ export class NSql {
     }
 
     /**
-     * Met à jour des enregistrements dans une table selon une condition et retourne le nombre de lignes modifiées.
+     * Met à jour les enregistrements d'une table répondant à une condition.
      *
-     * @static
      * @async
      * @method update
      * @param {string} tableName - Nom de la table.
      * @param {Object<string, any>} data - Données à mettre à jour.
-     * @param {string} condition - Clause SQL conditionnelle (ex: 'id = ?' ou 'status = :status').
+     * @param {string} condition - Clause SQL conditionnelle.
      * @param {Array|Object} [params=[]] - Paramètres de la condition.
-     * @returns {Promise<number>} Nombre de lignes mises à jour (0 si aucune ou échec).
+     * @returns {Promise<number>} Nombre de lignes modifiées.
      *
      * @example <caption>Exemple 1 : Mettre à jour un produit par son ID</caption>
-     * const updated = await NSql.update('products', { price: 250 }, 'id = ?', [10]);
+     * const updated = await db.update('products', { price: 250 }, 'id = ?', [10]);
      * console.log(`${updated} ligne(s) modifiée(s)`);
      *
      * @example <caption>Exemple 2 : Mettre à jour avec paramètres nommés dans la condition</caption>
-     * await NSql.update('users', { active: 1 }, 'role = :r', { r: 'member' });
+     * await db.update('users', { active: 1 }, 'role = :r', { r: 'member' });
      */
-    static async update(tableName, data, condition, params = []) {
-        if (!tableName || !data || !condition) return 0;
+    async update(tableName, data, condition, params = []) {
+        if (NStr.isEmpty(tableName) || !NJson.isNJson(data) || NArray.isArray(data) || NJson.isEmpty(data) || NStr.isEmpty(condition)) return 0;
 
-        if (NSql.#isNativeApp()) {
-            const res = await NSql.#requestNative('update', { tableName, data, condition, params });
-            const rowsCount = typeof res?.data === 'number' ? res.data : (typeof res === 'number' ? res : 0);
-            NSql.#emitChange('update', tableName, { data, condition, params, rowsModified: rowsCount });
-            return rowsCount;
+        if (this.isNative) {
+            const res = await this.#requestNative('update', { tableName, data, condition, params });
+            return NJson.getInt(res, 'data', 0);
         }
 
-        if (!NSql.#ensureDbReady()) return 0;
+        if (!this.#ensureDbReady()) return 0;
 
         let stmt = null;
         try {
-            const fields = Object.keys(data);
-            const values = Object.values(data).map((v) => NSql.#formatParamValue(v));
-            const setClause = fields.map((f) => `\`${NSql.#escapeIdentifier(f)}\` = ?`).join(', ');
-            const safeTable = NSql.#escapeIdentifier(tableName);
+            const fields = [];
+            const values = [];
+            NJson.forEach(data, (val, field) => {
+                fields.push(field);
+                values.push(this.#formatParamValue(val));
+            });
+            const setClause = fields.map((f) => `\`${this.#escapeIdentifier(f)}\` = ?`).join(', ');
+            const safeTable = this.#escapeIdentifier(tableName);
 
-            const { cleanSql: cleanCond, cleanParams: condParams } = NSql.#normalizeParams(condition, params);
+            const { cleanSql: cleanCond, cleanParams: condParams } = this.#normalizeParams(condition, params);
             const fullSql = `UPDATE \`${safeTable}\` SET ${setClause} WHERE ${cleanCond}`;
 
-            stmt = NSql.#db.prepare(fullSql);
+            stmt = this.#db.prepare(fullSql);
             stmt.bind([...values, ...condParams]);
             stmt.step();
 
-            const rowsModified = typeof NSql.#db.getRowsModified === 'function' ? NSql.#db.getRowsModified() : 0;
-            NSql.#emitChange('update', tableName, { data, condition, params, rowsModified });
+            const rowsModified = typeof this.#db.getRowsModified === 'function' ? this.#db.getRowsModified() : 0;
+            if (rowsModified > 0) {
+                this.scheduleAutoSave();
+            }
             return rowsModified;
         } catch (err) {
             NLog.error(`NSql.update : Échec de mise à jour de "${tableName}".`, {
@@ -1216,7 +1099,7 @@ export class NSql {
                 condition,
                 params,
                 error: err,
-                stack: err?.stack
+                stack: err ? err.stack : null
             });
             return 0;
         } finally {
@@ -1231,47 +1114,46 @@ export class NSql {
     }
 
     /**
-     * Supprime des enregistrements dans une table selon une condition et retourne le nombre de lignes supprimées.
+     * Supprime les enregistrements d'une table répondant à une condition.
      *
-     * @static
      * @async
      * @method delete
      * @param {string} tableName - Nom de la table.
-     * @param {string} condition - Condition SQL (ex: 'id = ?' ou 'created_at < :date').
+     * @param {string} condition - Clause SQL conditionnelle.
      * @param {Array|Object} [params=[]] - Paramètres de la condition.
      * @returns {Promise<number>} Nombre de lignes supprimées.
      *
      * @example <caption>Exemple 1 : Supprimer un élément par ID</caption>
-     * const deleted = await NSql.delete('users', 'id = ?', [5]);
+     * const deleted = await db.delete('users', 'id = ?', [5]);
      * console.log('Lignes supprimées :', deleted);
      *
      * @example <caption>Exemple 2 : Supprimer les sessions expirées</caption>
-     * await NSql.delete('sessions', 'expires_at < :now', { now: Date.now() });
+     * await db.delete('sessions', 'expires_at < :now', { now: NDate.timestamp() });
      */
-    static async delete(tableName, condition, params = []) {
-        if (!tableName || !condition) return 0;
+    async delete(tableName, condition, params = []) {
+        if (NStr.isEmpty(tableName) || NStr.isEmpty(condition)) return 0;
 
-        if (NSql.#isNativeApp()) {
-            const res = await NSql.#requestNative('delete', { tableName, condition, params });
-            const rowsCount = typeof res?.data === 'number' ? res.data : (typeof res === 'number' ? res : 0);
-            NSql.#emitChange('delete', tableName, { condition, params, rowsModified: rowsCount });
-            return rowsCount;
+        if (this.isNative) {
+            const res = await this.#requestNative('delete', { tableName, condition, params });
+            return NJson.getInt(res, 'data', 0);
         }
 
-        if (!NSql.#ensureDbReady()) return 0;
+        if (!this.#ensureDbReady()) return 0;
 
         let stmt = null;
         try {
-            const safeTable = NSql.#escapeIdentifier(tableName);
-            const { cleanSql: cleanCond, cleanParams: condParams } = NSql.#normalizeParams(condition, params);
+            const safeTable = this.#escapeIdentifier(tableName);
+            const { cleanSql: cleanCond, cleanParams: condParams } = this.#normalizeParams(condition, params);
             const fullSql = `DELETE FROM \`${safeTable}\` WHERE ${cleanCond}`;
 
-            stmt = NSql.#db.prepare(fullSql);
+            stmt = this.#db.prepare(fullSql);
             stmt.bind(condParams);
             stmt.step();
 
-            const rowsModified = typeof NSql.#db.getRowsModified === 'function' ? NSql.#db.getRowsModified() : 0;
-            NSql.#emitChange('delete', tableName, { condition, params, rowsModified });
+            const rowsModified = typeof this.#db.getRowsModified === 'function' ? this.#db.getRowsModified() : 0;
+            if (rowsModified > 0) {
+                this.scheduleAutoSave();
+            }
             return rowsModified;
         } catch (err) {
             NLog.error(`NSql.delete : Échec de suppression dans "${tableName}".`, {
@@ -1280,7 +1162,7 @@ export class NSql {
                 condition,
                 params,
                 error: err,
-                stack: err?.stack
+                stack: err ? err.stack : null
             });
             return 0;
         } finally {
@@ -1291,128 +1173,6 @@ export class NSql {
                     // Ignore
                 }
             }
-        }
-    }
-
-    // =========================================================================
-    // Transactions & Intégrité des Données
-    // =========================================================================
-
-    /**
-     * Exécute une série d'opérations dans une transaction atomique avec rollback automatique en cas d'erreur
-     * et support des transactions imbriquées.
-     *
-     * @static
-     * @async
-     * @method transaction
-     * @param {Function} callback - Fonction asynchrone recevant la classe `NSql` `(sql) => Promise<any>`.
-     * @returns {Promise<NSqlResponse>} Résultat standardisé de la transaction.
-     *
-     * @example <caption>Exemple 1 : Transaction simple avec validation</caption>
-     * const res = await NSql.transaction(async (tx) => {
-     *     await tx.insert('accounts', { id: 1, balance: 100 });
-     *     await tx.insert('accounts', { id: 2, balance: 50 });
-     *     return { completed: true };
-     * });
-     * console.log('Statut :', res.ok, 'Données :', res.data);
-     *
-     * @example <caption>Exemple 2 : Annulation automatique (rollback) lors d'un échec</caption>
-     * const res = await NSql.transaction(async (tx) => {
-     *     await tx.update('accounts', { balance: 0 }, 'id = ?', [1]);
-     *     throw new Error('Erreur réseau simulée');
-     * });
-     * console.log(res.ok); // false (les modifications sont annulées)
-     */
-    static async transaction(callback) {
-        if (typeof callback !== 'function') {
-            return {
-                ok: false,
-                data: null,
-                error: 'Callback de transaction manquant ou invalide.',
-                code: 'ERR_TX_CALLBACK_INVALID'
-            };
-        }
-
-        if (NSql.#isNativeApp()) {
-            try {
-                const res = await callback(NSql);
-                return { ok: true, data: res, error: null, code: null };
-            } catch (err) {
-                NLog.error('NSql.transaction : Erreur durant la transaction native.', {
-                    code: 'ERR_TX_NATIVE_FAILED',
-                    error: err,
-                    stack: err?.stack
-                });
-                return { ok: false, data: null, error: err?.message || String(err), code: 'ERR_TX_NATIVE_FAILED' };
-            }
-        }
-
-        if (!NSql.#ensureDbReady()) {
-            return {
-                ok: false,
-                data: null,
-                error: 'Base de données non initialisée.',
-                code: 'ERR_SQL_NOT_INITIALIZED'
-            };
-        }
-
-        const isNested = NSql.#transactionDepth > 0;
-        const savepointName = `sp_${NSql.#transactionDepth}`;
-        NSql.#transactionDepth++;
-
-        try {
-            if (isNested) {
-                NSql.#db.run(`SAVEPOINT ${savepointName}`);
-            } else {
-                NSql.#db.run('BEGIN TRANSACTION');
-            }
-
-            const result = await callback(NSql);
-
-            if (isNested) {
-                NSql.#db.run(`RELEASE SAVEPOINT ${savepointName}`);
-            } else {
-                NSql.#db.run('COMMIT');
-            }
-
-            return {
-                ok: true,
-                data: result,
-                error: null,
-                code: null
-            };
-        } catch (err) {
-            NLog.error('NSql.transaction : Erreur durant la transaction, exécution du ROLLBACK.', {
-                code: 'ERR_SQL_TRANSACTION_FAILED',
-                error: err,
-                stack: err?.stack,
-                nested: isNested,
-                savepoint: savepointName
-            });
-
-            try {
-                if (isNested) {
-                    NSql.#db.run(`ROLLBACK TO SAVEPOINT ${savepointName}`);
-                    NSql.#db.run(`RELEASE SAVEPOINT ${savepointName}`);
-                } else {
-                    NSql.#db.run('ROLLBACK');
-                }
-            } catch (rollbackErr) {
-                NLog.error('NSql.transaction : Échec critique du ROLLBACK.', {
-                    code: 'ERR_SQL_ROLLBACK_FAILED',
-                    error: rollbackErr,
-                    stack: rollbackErr?.stack
-                });
-            }
-
-            return {
-                ok: false,
-                data: null,
-                error: err?.message || String(err),
-                code: 'ERR_SQL_TRANSACTION_FAILED'
-            };
-        } finally {
-            NSql.#transactionDepth = Math.max(0, NSql.#transactionDepth - 1);
         }
     }
 
@@ -1429,52 +1189,54 @@ export class NSql {
      * @returns {Promise<string[]>} Liste des noms des colonnes.
      *
      * @example <caption>Exemple 1 : Obtenir les colonnes de la table users</caption>
-     * const fields = await sql.getTableFields('users');
+     * const fields = await db.getTableFields('users');
      * console.log('Colonnes :', fields); // ['id', 'name', 'email']
      *
      * @example <caption>Exemple 2 : Vérifier la présence d'une colonne</caption>
-     * if ((await sql.getTableFields('products')).includes('barcode')) { ... }
+     * if ((await db.getTableFields('products')).includes('barcode')) { ... }
      */
-    static async getTableFields(tableName) {
-        if (!tableName) return [];
+    async getTableFields(tableName) {
+        if (NStr.isEmpty(tableName)) return [];
 
-        if (NSql.#isNativeApp()) {
-            const res = await NSql.#requestNative('getTableFields', { tableName });
-            return Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
+        if (this.isNative) {
+            const res = await this.#requestNative('getTableFields', { tableName });
+            return NJson.getArray(res, 'data', []);
         }
 
-        const safeTable = NSql.#escapeIdentifier(tableName);
-        const rows = await NSql.select(`PRAGMA table_info(\`${safeTable}\`)`);
+        const safeTable = this.#escapeIdentifier(tableName);
+        const rows = await this.select(`PRAGMA table_info(\`${safeTable}\`)`);
         return rows.map((r) => r.name);
     }
 
     /**
-     * Récupère le nom de la clé primaire d'une table (ou un tableau de clés si composite).
+     * Récupère la clé primaire d'une table.
      *
-     * @static
      * @async
      * @method getPrimaryKey
      * @param {string} tableName - Nom de la table.
      * @returns {Promise<string|string[]|null>} Nom de la clé primaire ou `null`.
      *
      * @example <caption>Exemple 1 : Lire la clé primaire d'une table</caption>
-     * const pk = await NSql.getPrimaryKey('users');
+     * const pk = await db.getPrimaryKey('users');
      * console.log('Clé primaire :', pk); // 'id'
      *
-     * @example <caption>Exemple 2 : Gestion de clé composite éventuelle</caption>
-     * const pk = await NSql.getPrimaryKey('order_items');
+     * @example <caption>Exemple 2 : Lire une clé composite</caption>
+     * const pk = await db.getPrimaryKey('order_items');
      */
-    static async getPrimaryKey(tableName) {
-        if (!tableName) return null;
+    async getPrimaryKey(tableName) {
+        if (NStr.isEmpty(tableName)) return null;
 
-        if (NSql.#isNativeApp()) {
-            const res = await NSql.#requestNative('getPrimaryKey', { tableName });
-            return res?.data ?? res ?? null;
+        if (this.isNative) {
+            const res = await this.#requestNative('getPrimaryKey', { tableName });
+            return NJson.get(res, 'data', null);
         }
 
-        const safeTable = NSql.#escapeIdentifier(tableName);
-        const rows = await NSql.select(`PRAGMA table_info(\`${safeTable}\`)`);
-        const pkFields = rows.filter((r) => r.pk > 0).map((r) => r.name);
+        const safeTable = this.#escapeIdentifier(tableName);
+        const rows = await this.select(`PRAGMA table_info(\`${safeTable}\`)`);
+        const pkFields = rows
+            .filter((r) => r.pk > 0)
+            .sort((a, b) => a.pk - b.pk)
+            .map((r) => r.name);
 
         if (pkFields.length === 1) return pkFields[0];
         if (pkFields.length > 1) return pkFields;
@@ -1482,86 +1244,85 @@ export class NSql {
     }
 
     /**
-     * Calcule la valeur d'identifiant suivante pour une table (utilise `sqlite_sequence` ou `MAX(pk) + 1`).
+     * Calcule la prochaine valeur d'identifiant disponible pour une table.
      *
-     * @static
      * @async
      * @method getNextId
      * @param {string} tableName - Nom de la table.
-     * @returns {Promise<number>} Valeur d'identifiant suivante calculée.
+     * @returns {Promise<number>} Valeur d'identifiant suivante.
      *
      * @example <caption>Exemple 1 : Obtenir le prochain ID d'utilisateur</caption>
-     * const nextId = await NSql.getNextId('users');
+     * const nextId = await db.getNextId('users');
      * console.log('Prochain ID disponible :', nextId);
      *
      * @example <caption>Exemple 2 : Pré-remplir un formulaire avec le prochain ID</caption>
-     * form.orderId = await NSql.getNextId('orders');
+     * form.orderId = await db.getNextId('orders');
      */
-    static async getNextId(tableName) {
-        if (!tableName) return 1;
+    async getNextId(tableName) {
+        if (NStr.isEmpty(tableName)) return 1;
 
-        if (NSql.#isNativeApp()) {
-            const res = await NSql.#requestNative('getNextId', { tableName });
-            return typeof res?.data === 'number' ? res.data : (typeof res === 'number' ? res : 1);
+        if (this.isNative) {
+            const res = await this.#requestNative('getNextId', { tableName });
+            return NJson.getInt(res, 'data', 1);
         }
 
-        const seqRow = await NSql.selectOne('SELECT seq FROM sqlite_sequence WHERE name = ?', [tableName]);
-        if (seqRow && typeof seqRow.seq === 'number') {
-            return seqRow.seq + 1;
+        const seqRow = await this.selectOne('SELECT seq FROM sqlite_sequence WHERE name = ?', [tableName]);
+        const seq = NJson.getInt(seqRow, 'seq', null);
+        if (seq !== null) {
+            return seq + 1;
         }
 
-        return NSql.generatePrimaryKeyValue(tableName);
+        return this.generatePrimaryKeyValue(tableName);
     }
 
     /**
-     * Génère une valeur d'identifiant primaire en calculant `MAX(primaryKey) + 1`.
+     * Génère la prochaine valeur numérique de clé primaire d'une table.
      *
-     * @static
      * @async
      * @method generatePrimaryKeyValue
      * @param {string} tableName - Nom de la table.
-     * @returns {Promise<number>} Identifiant calculé (1 si table vide).
+     * @returns {Promise<number>} Valeur de clé primaire calculée.
      *
      * @example <caption>Exemple 1 : Générer un identifiant</caption>
-     * const newKey = await NSql.generatePrimaryKeyValue('products');
+     * const newKey = await db.generatePrimaryKeyValue('products');
      *
      * @example <caption>Exemple 2 : Valeur de départ</caption>
-     * console.log(await NSql.generatePrimaryKeyValue('empty_table')); // 1
+     * console.log(await db.generatePrimaryKeyValue('empty_table')); // 1
      */
-    static async generatePrimaryKeyValue(tableName) {
-        const pk = await NSql.getPrimaryKey(tableName);
-        const pkName = Array.isArray(pk) ? pk[0] : pk;
+    async generatePrimaryKeyValue(tableName) {
+        const pk = await this.getPrimaryKey(tableName);
+        const pkName = NArray.isArray(pk) ? pk[0] : pk;
 
         if (pkName) {
-            const safeTable = NSql.#escapeIdentifier(tableName);
-            const safePk = NSql.#escapeIdentifier(pkName);
-            const row = await NSql.selectOne(`SELECT MAX(\`${safePk}\`) AS max_val FROM \`${safeTable}\``);
-            if (row && typeof row.max_val === 'number') {
-                return row.max_val + 1;
+            const safeTable = this.#escapeIdentifier(tableName);
+            const safePk = this.#escapeIdentifier(pkName);
+            const row = await this.selectOne(`SELECT MAX(\`${safePk}\`) AS max_val FROM \`${safeTable}\``);
+            const maxVal = NJson.getInt(row, 'max_val', null);
+            if (maxVal !== null) {
+                return maxVal + 1;
             }
         }
         return 1;
     }
 
     /**
-     * Récupère la structure complète de la base de données (liste des tables et leurs colonnes).
+     * Récupère la structure complète des tables et colonnes de la base.
      *
-     * @static
      * @async
      * @method getDbStruct
-     * @returns {Promise<Array<{ name: string, columns: Array<Object> }>>}
+     * @returns {Promise<Array<{ name: string, columns: Array<Object> }>>} Liste des tables et de leurs colonnes.
      *
      * @example <caption>Exemple 1 : Inspecter le schéma complet de la base</caption>
-     * const struct = await NSql.getDbStruct();
+     * const struct = await db.getDbStruct();
      * console.log(struct);
      *
      * @example <caption>Exemple 2 : Lister toutes les tables existantes</caption>
-     * const tableNames = (await NSql.getDbStruct()).map(t => t.name);
+     * const tableNames = (await db.getDbStruct()).map(t => t.name);
      */
-    static async getDbStruct() {
-        if (!NSql.#ensureDbReady()) return [];
+    async getDbStruct() {
+        if (!this.isOpen) return [];
 
-        const tables = await NSql.select(`
+        const tables = await this.select(`
             SELECT name FROM sqlite_master
             WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
             ORDER BY name
@@ -1570,7 +1331,7 @@ export class NSql {
         const result = [];
         for (const t of tables) {
             const tableName = t.name;
-            const columns = await NSql.select(`PRAGMA table_info(\`${NSql.#escapeIdentifier(tableName)}\`)`);
+            const columns = await this.select(`PRAGMA table_info(\`${this.#escapeIdentifier(tableName)}\`)`);
             result.push({
                 name: tableName,
                 columns: columns.map((c) => ({
@@ -1592,161 +1353,292 @@ export class NSql {
     /**
      * Exporte la base de données SQLite sous forme binaire (`Uint8Array`).
      *
-     * @static
      * @async
      * @method export
      * @returns {Promise<Uint8Array|null>} Données binaires exportées ou `null`.
      *
      * @example <caption>Exemple 1 : Exporter la base SQLite en Uint8Array</caption>
-     * const bytes = await NSql.export();
+     * const bytes = await db.export();
      * console.log('Taille exportée :', bytes?.length, 'octets');
      *
-     * @example <caption>Exemple 2 : Sauvegarder dans IndexedDB</caption>
-     * const uint8 = await NSql.export();
-     * if (uint8) { await NIDB.put('latest_backup', uint8); }
+     * @example <caption>Exemple 2 : Écrire dans un stockage personnalisé</caption>
+     * const uint8 = await db.export();
+     * if (uint8) { console.log(uint8.byteLength); }
      */
-    static async export() {
-        if (NSql.#isNativeApp()) {
-            const base64 = await NSql.exportBase64();
-            return base64 ? NSql.#base64ToUint8(base64) : null;
+    async export() {
+        if (this.isNative) {
+            const base64 = await this.exportBase64();
+            if (!base64) return null;
+            const bytes = NCrypto.base64ToBytes(base64);
+            return bytes.length > 0 ? bytes : null;
         }
 
-        if (!NSql.#ensureDbReady()) return null;
+        if (!this.#ensureDbReady()) return null;
 
         try {
-            return NSql.#db.export();
+            return this.#db.export();
         } catch (err) {
             NLog.error('NSql.export : Échec de l\'export binaire de la base.', {
                 code: 'ERR_SQL_EXPORT_BINARY',
                 error: err,
-                stack: err?.stack,
-                database: NSql.#name
+                stack: err ? err.stack : null,
+                database: this.#name
             });
             return null;
         }
     }
 
     /**
-     * Exporte la base de données sous forme de chaîne de caractères Base64.
+     * Exporte la base de données au format Base64.
      *
-     * @static
      * @async
      * @method exportBase64
-     * @returns {Promise<string>} Données exportées en chaîne Base64 (vide en cas d'erreur).
+     * @returns {Promise<string>} Représentation Base64 de la base.
      *
      * @example <caption>Exemple 1 : Obtenir la base encodée en Base64</caption>
-     * const b64 = await NSql.exportBase64();
+     * const b64 = await db.exportBase64();
      * console.log('Longueur Base64 :', b64.length);
      *
      * @example <caption>Exemple 2 : Envoi vers un serveur par API</caption>
-     * await NNetwork.post('/api/sync-db', { dbData: await NSql.exportBase64() });
+     * await NNetwork.post('/api/sync-db', { dbData: await db.exportBase64() });
      */
-    static async exportBase64() {
-        if (NSql.#isNativeApp()) {
-            const res = await NSql.#requestNative('export');
-            return typeof res?.data === 'string' ? res.data : (typeof res === 'string' ? res : '');
+    async exportBase64() {
+        if (this.isNative) {
+            const res = await this.#requestNative('export');
+            return NJson.getString(res, 'data', '');
         }
 
-        const uint8 = await NSql.export();
-        return uint8 ? NSql.#uint8ToBase64(uint8) : '';
+        const uint8 = await this.export();
+        return uint8 ? NCrypto.bytesToBase64(uint8) : '';
     }
 
     /**
-     * Vide les données de toutes les tables utilisateur dans une transaction (sans supprimer les tables).
+     * Vide les données de toutes les tables utilisateur de la base.
      *
-     * @static
      * @async
      * @method clear
-     * @returns {Promise<boolean>} `true` si la base a été vidée, `false` sinon.
+     * @returns {Promise<boolean>} Statut de purge de la base.
      *
      * @example <caption>Exemple 1 : Vider les données de la base</caption>
-     * const ok = await NSql.clear();
+     * const ok = await db.clear();
      * console.log('Base vidée :', ok);
      *
      * @example <caption>Exemple 2 : Réinitialisation avant ré-import</caption>
-     * await NSql.clear();
+     * await db.clear();
      */
-    static async clear() {
-        if (NSql.#isNativeApp()) {
-            const res = await NSql.#requestNative('clear');
-            const ok = Boolean(res?.ok ?? res);
-            if (ok) {
-                NSql.#emitChange('clear', '*', { action: 'clear' });
-            }
-            return ok;
+    async clear() {
+        if (this.isNative) {
+            const res = await this.#requestNative('clear');
+            return NJson.getBoolean(res, 'data', false);
         }
 
-        if (!NSql.#ensureDbReady()) return false;
+        if (!this.#ensureDbReady()) return false;
 
-        const txRes = await NSql.transaction(async (tx) => {
-            const tables = await tx.select(`
+        try {
+            this.#db.run('BEGIN TRANSACTION');
+            const tables = await this.select(`
                 SELECT name FROM sqlite_master
                 WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
             `);
 
             for (const t of tables) {
-                await tx.query(`DELETE FROM \`${NSql.#escapeIdentifier(t.name)}\``);
+                this.#db.run(`DELETE FROM \`${this.#escapeIdentifier(t.name)}\``);
             }
 
             try {
-                await tx.query('DELETE FROM sqlite_sequence');
+                this.#db.run('DELETE FROM sqlite_sequence');
             } catch {
                 // Ignore si sqlite_sequence n'existe pas encore
             }
+
+            this.#db.run('COMMIT');
+            this.scheduleAutoSave();
             return true;
-        });
-
-        if (txRes.ok) {
-            NSql.#emitChange('clear', '*', { action: 'clear' });
+        } catch (err) {
+            try {
+                this.#db.run('ROLLBACK');
+            } catch {
+                // Ignore
+            }
+            NLog.error('NSql.clear : Échec lors de la purge des tables.', {
+                code: 'ERR_SQL_CLEAR',
+                error: err,
+                database: this.#name
+            });
+            return false;
         }
-
-        return txRes.ok;
     }
 
     /**
-     * Supprime toutes les tables utilisateur de la base (`DROP TABLE IF EXISTS`) dans une transaction.
+     * Supprime toutes les tables utilisateur de la base de données.
      *
-     * @static
      * @async
      * @method deleteDb
-     * @returns {Promise<boolean>} `true` si toutes les tables ont été supprimées.
+     * @returns {Promise<boolean>} Statut de suppression des tables.
      *
      * @example <caption>Exemple 1 : Supprimer toutes les tables de la base</caption>
-     * const ok = await NSql.deleteDb();
+     * const ok = await db.deleteDb();
      * console.log('Base supprimée :', ok);
      *
      * @example <caption>Exemple 2 : Remise à zéro complète</caption>
-     * await NSql.deleteDb();
+     * await db.deleteDb();
      */
-    static async deleteDb() {
-        if (NSql.#isNativeApp()) {
-            const res = await NSql.#requestNative('deleteDb');
-            const ok = Boolean(res?.ok ?? res);
-            if (ok) {
-                NSql.#emitChange('deleteDb', '*', { action: 'deleteDb' });
-            }
-            return ok;
+    async deleteDb() {
+        if (this.isNative) {
+            const res = await this.#requestNative('deleteDb');
+            return NJson.getBoolean(res, 'data', false);
         }
 
-        if (!NSql.#ensureDbReady()) return false;
+        if (!this.#ensureDbReady()) return false;
 
-        const txRes = await NSql.transaction(async (tx) => {
-            const tables = await tx.select(`
+        try {
+            this.#db.run('BEGIN TRANSACTION');
+            const tables = await this.select(`
                 SELECT name FROM sqlite_master
                 WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
             `);
 
             for (const t of tables) {
-                await tx.query(`DROP TABLE IF EXISTS \`${NSql.#escapeIdentifier(t.name)}\``);
+                this.#db.run(`DROP TABLE IF EXISTS \`${this.#escapeIdentifier(t.name)}\``);
             }
-            return true;
-        });
 
-        if (txRes.ok) {
-            NSql.#emitChange('deleteDb', '*', { action: 'deleteDb' });
+            this.#db.run('COMMIT');
+            this.scheduleAutoSave();
+            return true;
+        } catch (err) {
+            try {
+                this.#db.run('ROLLBACK');
+            } catch {
+                // Ignore
+            }
+            NLog.error('NSql.deleteDb : Échec lors de la suppression des tables.', {
+                code: 'ERR_SQL_DELETE_DB',
+                error: err,
+                database: this.#name
+            });
+            return false;
+        }
+    }
+
+    /**
+     * Construit une clause SQL de recherche paramétrée multi-mots avec tri par pertinence.
+     *
+     * @method buildSearchClause
+     * @param {string} queryText - Termes recherchés séparés par des espaces.
+     * @param {string[]} fields - Liste des colonnes ciblées.
+     * @returns {{ where: string, order: string, params: Object<string, string> }|null} Clauses SQL et paramètres nommés ou `null`.
+     *
+     * @example <caption>Exemple 1 : Recherche paramétrée sur plusieurs colonnes</caption>
+     * const search = db.buildSearchClause('alice paris', ['name', 'city']);
+     * if (search) {
+     *     const rows = await db.select(
+     *         `SELECT * FROM clients WHERE ${search.where} ORDER BY ${search.order}`,
+     *         search.params
+     *     );
+     * }
+     *
+     * @example <caption>Exemple 2 : Recherche sur une colonne unique</caption>
+     * const search = db.buildSearchClause('facture', ['title']);
+     */
+    buildSearchClause(queryText, fields) {
+        if (!NStr.isString(queryText) || NStr.isEmpty(queryText) || !NArray.isArray(fields) || NArray.isEmpty(fields)) {
+            return null;
         }
 
-        return txRes.ok;
+        const validFields = fields
+            .filter((f) => NStr.isString(f) && !NStr.isEmpty(NStr.trim(f)))
+            .map((f) => NStr.trim(f));
+        if (NArray.isEmpty(validFields)) return null;
+
+        const words = NStr.trim(queryText).split(/\s+/).filter(Boolean);
+        if (NArray.isEmpty(words)) return null;
+
+        const conditions = [];
+        const caseConditions = [];
+        const params = {};
+        let paramIdx = 0;
+
+        for (const word of words) {
+            let weight = validFields.length;
+            const escapedWord = word.replace(/[\\%_]/g, '\\$&');
+
+            for (const field of validFields) {
+                const safeField = `\`${this.#escapeIdentifier(field)}\``;
+                const exactParamName = `n_exact_${paramIdx}`;
+                const likeParamName = `n_word_${paramIdx}`;
+                paramIdx++;
+                params[exactParamName] = word;
+                params[likeParamName] = `%${escapedWord}%`;
+
+                conditions.push(`LOWER(${safeField}) LIKE LOWER(:${likeParamName}) ESCAPE '\\'`);
+
+                const scoreExact = 10 + weight;
+                const scorePartial = 5 + weight;
+                caseConditions.push(
+                    `(CASE WHEN LOWER(${safeField}) = LOWER(:${exactParamName}) THEN ${scoreExact} ` +
+                    `WHEN LOWER(${safeField}) LIKE LOWER(:${likeParamName}) ESCAPE '\\' THEN ${scorePartial} ELSE 0 END)`
+                );
+                weight--;
+            }
+        }
+
+        return {
+            where: conditions.length > 0 ? `(${conditions.join(' OR ')})` : '',
+            order: caseConditions.length > 0 ? `(${caseConditions.join(' + ')}) DESC` : '',
+            params
+        };
+    }
+
+    /**
+     * Construit une clause SQL de pagination `LIMIT` et `OFFSET`.
+     *
+     * @method buildLimitClause
+     * @param {number} limit - Nombre maximal de lignes.
+     * @param {number} [offset=0] - Décalage de départ.
+     * @returns {string} Clause SQL formatée.
+     *
+     * @example <caption>Exemple 1 : Limite simple et pagination complète</caption>
+     * const c1 = db.buildLimitClause(20); // ' LIMIT 20'
+     * const c2 = db.buildLimitClause(25, 50); // ' LIMIT 50, 25'
+     *
+     * @example <caption>Exemple 2 : Décalage seul</caption>
+     * const clause = db.buildLimitClause(0, 50); // ' LIMIT -1 OFFSET 50'
+     */
+    buildLimitClause(limit, offset = 0) {
+        const lim = NNumber.isPositive(limit) ? NNumber.floor(limit, 0) : 0;
+        const off = NNumber.isPositive(offset) ? NNumber.floor(offset, 0) : 0;
+
+        if (lim > 0 && off > 0) {
+            return ` LIMIT ${off}, ${lim}`;
+        }
+        if (lim > 0) {
+            return ` LIMIT ${lim}`;
+        }
+        if (off > 0) {
+            return ` LIMIT -1 OFFSET ${off}`;
+        }
+        return '';
+    }
+
+    /**
+     * Ferme la base SQLite et libère les ressources de l'instance.
+     *
+     * @method destroy
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Détruire l'instance NSql</caption>
+     * db.destroy();
+     * console.log(db.isOpen); // false
+     *
+     * @example <caption>Exemple 2 : Nettoyer entre deux suites de tests</caption>
+     * db.destroy();
+     * console.log(db.isInitialized); // false
+     */
+    destroy() {
+        this.close();
+        this.#name = 'sqldb';
+        this.#initPromise = null;
+        super.destroy();
     }
 
     // =========================================================================
@@ -1754,161 +1646,299 @@ export class NSql {
     // =========================================================================
 
     /**
-     * Émet les événements de changement (`'change'`, `type`, `${type}:${table}`, `${table}:change`)
-     * et planifie la sauvegarde automatique.
+     * Retourne la clé de stockage persistant de la base.
      *
      * @private
-     * @static
-     * @method #emitChange
-     * @param {string} type - Type d'action (`'insert'`, `'update'`, `'delete'`, `'createTable'`, `'clear'`, etc.).
-     * @param {string} [table=''] - Nom de la table impactée.
-     * @param {Object} [details={}] - Métadonnées associées au changement.
-     * @returns {void}
+     * @method #persistKey
+     * @returns {string} Clé de persistance.
      *
-     * @example <caption>Exemple 1 : Émission après insertion</caption>
-     * // NSql.#emitChange('insert', 'users', { id: 1 });
+     * @example <caption>Exemple 1 : Clé de la base par défaut</caption>
+     * // this.#persistKey() -> '__nsql__:sqldb'
      *
-     * @example <caption>Exemple 2 : Émission globale sans table</caption>
-     * // NSql.#emitChange('clear', '*', { action: 'clear' });
+     * @example <caption>Exemple 2 : Clé d'une base nommée</caption>
+     * // this.#persistKey() -> '__nsql__:pos_db'
      */
-    static #emitChange(type, table = '', details = {}) {
-        NSql.scheduleAutoSave();
+    #persistKey() {
+        return `__nsql__:${this.#name}`;
+    }
 
-        if (NSql.#event.listenerCount() === 0) {
-            return;
+    /**
+     * Charge la dernière version persistée de la base depuis le stockage local.
+     *
+     * @private
+     * @async
+     * @method #loadPersisted
+     * @returns {Promise<Uint8Array|null>} Données binaires de la base.
+     *
+     * @example <caption>Exemple 1 : Charger la base persistée</caption>
+     * // const bytes = await this.#loadPersisted();
+     *
+     * @example <caption>Exemple 2 : Vérifier les données chargées</caption>
+     * // const bytes = await this.#loadPersisted();
+     */
+    async #loadPersisted() {
+        if (!this.#persist || !NIDB.isAvailable) {
+            return null;
         }
+        const stored = await NIDB.get(this.#persistKey());
+        return stored instanceof Uint8Array && stored.length > 0 ? stored : null;
+    }
 
-        const eventPayload = {
-            type,
-            table,
-            database: NSql.#name,
-            timestamp: Date.now(),
-            ...details
-        };
+    /**
+     * Enregistre l'état binaire de la base dans le stockage local.
+     *
+     * @private
+     * @async
+     * @method #persistToStore
+     * @param {Uint8Array} binary - Données binaires de la base.
+     * @returns {Promise<boolean>} Indique si la persistance a réussi.
+     *
+     * @example <caption>Exemple 1 : Persister l'export courant</caption>
+     * // await this.#persistToStore(binary);
+     *
+     * @example <caption>Exemple 2 : Vérifier le statut de persistance</caption>
+     * // const ok = await this.#persistToStore(binary);
+     */
+    async #persistToStore(binary) {
+        if (!this.#persist || !NIDB.isAvailable || !(binary instanceof Uint8Array)) {
+            return false;
+        }
+        const key = this.#persistKey();
+        const savedKey = await NIDB.put(key, binary);
+        if (savedKey === null) {
+            NLog.warn('NSql.save : Échec de la persistance de la base dans le stockage local.', {
+                code: 'WARN_SQL_PERSIST',
+                database: this.#name
+            });
+            return false;
+        }
+        return true;
+    }
 
-        NSql.#event.emit('change', eventPayload);
-        NSql.#event.emit(type, eventPayload);
-
-        if (table && table !== '*') {
-            NSql.#event.emit(`${type}:${table}`, eventPayload);
-            NSql.#event.emit(`${table}:change`, eventPayload);
+    /**
+     * Charge une ressource distante d'initialisation via le réseau.
+     *
+     * @private
+     * @async
+     * @method #loadRemoteOption
+     * @param {string} url - URL de la ressource à charger.
+     * @param {'json'|'text'} responseType - Type de réponse attendu.
+     * @param {string} logCode - Code de journalisation associé.
+     * @returns {Promise<any>} Données chargées ou `null`.
+     *
+     * @example <caption>Exemple 1 : Chargement d'une structure JSON</caption>
+     * // const schema = await this.#loadRemoteOption('/db/structure.json', 'json', 'ERR_SQL_STRUCTURE_URL');
+     *
+     * @example <caption>Exemple 2 : Chargement d'un script SQL</caption>
+     * // const sql = await this.#loadRemoteOption('/db/seed.sql', 'text', 'ERR_SQL_BASEDATA_URL');
+     */
+    async #loadRemoteOption(url, responseType, logCode) {
+        const targetUrl = NStr.trim(url);
+        if (NStr.isEmpty(targetUrl)) {
+            return null;
+        }
+        try {
+            const res = await NNetwork.get({ url: targetUrl, responseType });
+            if (!NJson.getBoolean(res, 'status', false)) {
+                const status = NJson.getInt(res, 'httpStatus', 0);
+                NLog.error(`NSql.init : Échec HTTP ${status} lors du chargement de "${targetUrl}".`, {
+                    code: logCode,
+                    url: targetUrl,
+                    status,
+                    database: this.#name
+                });
+                return null;
+            }
+            return NJson.get(res, 'data', null);
+        } catch (err) {
+            NLog.error(`NSql.init : Erreur lors du chargement de "${targetUrl}".`, {
+                code: logCode,
+                url: targetUrl,
+                error: err,
+                database: this.#name
+            });
+            return null;
         }
     }
 
     /**
-     * Inspecte une requête SQL textuelle pour détecter son type d'action d'écriture et la table ciblée.
+     * Exporte l'état binaire courant de la base et émet l'événement de sauvegarde.
      *
      * @private
-     * @static
+     * @async
+     * @method #save
+     * @fires NSql#save
+     * @param {boolean} [auto=false] - Indique si la sauvegarde est automatique.
+     * @returns {Promise<Uint8Array|null>} Données binaires exportées ou `null`.
+     *
+     * @example <caption>Exemple 1 : Sauvegarde manuelle interne</caption>
+     * // const data = await this.#save();
+     *
+     * @example <caption>Exemple 2 : Sauvegarde automatique interne</caption>
+     * // const data = await this.#save(true);
+     */
+    async #save(auto = false) {
+        try {
+            if (!this.isOpen) {
+                return null;
+            }
+            const binary = await this.export();
+            if (!binary) {
+                return null;
+            }
+
+            await this.#persistToStore(binary);
+
+            this.emit('save', {
+                name: this.#name,
+                data: binary,
+                auto: Boolean(auto)
+            });
+
+            return binary;
+        } catch (err) {
+            NLog.error('NSql.save : Exception lors de la préparation de sauvegarde SQL.', {
+                code: 'ERR_SQL_SAVE',
+                error: err,
+                database: this.#name
+            });
+            return null;
+        }
+    }
+
+    /**
+     * Identifie le type d'action d'écriture et la table ciblée par une requête SQL.
+     *
+     * @private
      * @method #inspectSqlAction
      * @param {string} sql - Requête SQL brute.
-     * @returns {{ type: string, table: string }|null} Description de l'action ou `null` si lecture seule.
+     * @returns {{ type: string, table: string }|null} Description de l'action ou `null`.
      *
      * @example <caption>Exemple 1 : Détection d'une insertion</caption>
-     * // NSql.#inspectSqlAction('INSERT INTO users (name) VALUES (?)') -> { type: 'insert', table: 'users' }
+     * // this.#inspectSqlAction('INSERT INTO users (name) VALUES (?)') -> { type: 'insert', table: 'users' }
      *
-     * @example <caption>Exemple 2 : Requête SELECT</caption>
-     * // NSql.#inspectSqlAction('SELECT * FROM users') -> null
+     * @example <caption>Exemple 2 : Requête de lecture</caption>
+     * // this.#inspectSqlAction('SELECT * FROM users') -> null
      */
-    static #inspectSqlAction(sql) {
-        if (!sql || typeof sql !== 'string') return null;
-        const trimmed = sql.trim();
+    #inspectSqlAction(sql) {
+        if (!NStr.isString(sql) || NStr.isEmpty(sql)) return null;
 
-        // INSERT [OR REPLACE|IGNORE...] INTO `table`
-        const insertMatch = trimmed.match(/^INSERT\s+(?:OR\s+\w+\s+)?INTO\s+[`"']?([a-zA-Z0-9_]+)[`"']?/i);
+        // Ignore les commentaires SQL en tête (-- ... et /* ... */)
+        let trimmed = NStr.trim(sql);
+        let prev;
+        do {
+            prev = trimmed;
+            trimmed = trimmed
+                .replace(/^--[^\n]*(?:\n|$)/, '')
+                .replace(/^\/\*[\s\S]*?\*\//, '');
+            trimmed = NStr.trim(trimmed);
+        } while (trimmed !== prev);
+
+        const tableIdent = '(?:(?:[`"\'][^`"\']+[`"\']|[a-zA-Z0-9_]+)\\.)?(?:`([^`]+)`|"([^"]+)"|\'([^\']+)\'|([a-zA-Z0-9_]+))';
+        const extractTable = (match) => match[1] || match[2] || match[3] || match[4] || '';
+
+        // INSERT [OR REPLACE|IGNORE...] INTO [schema.]table
+        const insertMatch = trimmed.match(new RegExp(`^INSERT\\s+(?:OR\\s+\\w+\\s+)?INTO\\s+${tableIdent}`, 'i'));
         if (insertMatch) {
-            return { type: 'insert', table: insertMatch[1] };
+            return { type: 'insert', table: extractTable(insertMatch) };
         }
 
-        // UPDATE [OR ...] `table`
-        const updateMatch = trimmed.match(/^UPDATE\s+(?:OR\s+\w+\s+)?[`"']?([a-zA-Z0-9_]+)[`"']?/i);
+        // REPLACE INTO [schema.]table
+        const replaceMatch = trimmed.match(new RegExp(`^REPLACE\\s+INTO\\s+${tableIdent}`, 'i'));
+        if (replaceMatch) {
+            return { type: 'insert', table: extractTable(replaceMatch) };
+        }
+
+        // UPDATE [OR ...] [schema.]table
+        const updateMatch = trimmed.match(new RegExp(`^UPDATE\\s+(?:OR\\s+\\w+\\s+)?${tableIdent}`, 'i'));
         if (updateMatch) {
-            return { type: 'update', table: updateMatch[1] };
+            return { type: 'update', table: extractTable(updateMatch) };
         }
 
-        // DELETE FROM `table`
-        const deleteMatch = trimmed.match(/^DELETE\s+FROM\s+[`"']?([a-zA-Z0-9_]+)[`"']?/i);
+        // DELETE FROM [schema.]table
+        const deleteMatch = trimmed.match(new RegExp(`^DELETE\\s+FROM\\s+${tableIdent}`, 'i'));
         if (deleteMatch) {
-            return { type: 'delete', table: deleteMatch[1] };
+            return { type: 'delete', table: extractTable(deleteMatch) };
         }
 
-        // CREATE TABLE [IF NOT EXISTS] `table`
-        const createMatch = trimmed.match(/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"']?([a-zA-Z0-9_]+)[`"']?/i);
+        // CREATE TABLE [IF NOT EXISTS] [schema.]table
+        const createMatch = trimmed.match(new RegExp(`^CREATE\\s+(?:TEMP\\s+|TEMPORARY\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?${tableIdent}`, 'i'));
         if (createMatch) {
-            return { type: 'createTable', table: createMatch[1] };
+            return { type: 'createTable', table: extractTable(createMatch) };
         }
 
-        // DROP TABLE [IF EXISTS] `table`
-        const dropMatch = trimmed.match(/^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?[`"']?([a-zA-Z0-9_]+)[`"']?/i);
+        // DROP TABLE [IF EXISTS] [schema.]table
+        const dropMatch = trimmed.match(new RegExp(`^DROP\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?${tableIdent}`, 'i'));
         if (dropMatch) {
-            return { type: 'dropTable', table: dropMatch[1] };
+            return { type: 'dropTable', table: extractTable(dropMatch) };
         }
 
-        // ALTER TABLE `table`
-        const alterMatch = trimmed.match(/^ALTER\s+TABLE\s+[`"']?([a-zA-Z0-9_]+)[`"']?/i);
+        // ALTER TABLE [schema.]table
+        const alterMatch = trimmed.match(new RegExp(`^ALTER\\s+TABLE\\s+${tableIdent}`, 'i'));
         if (alterMatch) {
-            return { type: 'alterTable', table: alterMatch[1] };
+            return { type: 'alterTable', table: extractTable(alterMatch) };
         }
 
         return null;
     }
 
     /**
-     * Vérifie si le contexte actif est une application native (WebView / conteneur).
+     * Relaye une action SQLite vers le pont applicatif natif.
      *
      * @private
-     * @method #isNativeApp
-     * @returns {boolean} `true` si exécuté en conteneur natif, sinon `false`.
-     *
-     * @example <caption>Exemple 1 : Contrôle de contexte</caption>
-     * // NSql.#isNativeApp() -> true | false
-     *
-     * @example <caption>Exemple 2 : Branchement d'exécution</caption>
-     * // if (NSql.#isNativeApp()) { ... }
-     */
-    static #isNativeApp() {
-        return NEnv.isWebView;
-    }
-
-    /**
-     * Relaye une action SQLite vers le conteneur applicatif natif via `NSys.invokeNative`.
-     *
-     * @private
-     * @static
      * @async
      * @method #requestNative
      * @param {string} actionType - Type d'action demandée.
      * @param {Object} [extraParams={}] - Paramètres transmis.
-     * @returns {Promise<any>} Réponse du pont natif.
+     * @returns {Promise<{ status: boolean, code: string, data: any, error: string|null, requestId: string|null, meta: Object|null }>} Réponse native normalisée.
      *
      * @example <caption>Exemple 1 : Requête SELECT native</caption>
-     * // await NSql.#requestNative('select', { query: 'SELECT * FROM users', params: [] });
+     * // await this.#requestNative('select', { query: 'SELECT * FROM users', params: [] });
      *
      * @example <caption>Exemple 2 : Export natif</caption>
-     * // await NSql.#requestNative('export');
+     * // await this.#requestNative('export');
      */
-    static async #requestNative(actionType, extraParams = {}) {
-        return await NSys.invokeNative({
-            type: ['app', 'sql', actionType],
-            params: extraParams
-        });
+    async #requestNative(actionType, extraParams = {}) {
+        try {
+            const params = NJson.merge({ database: this.#name }, extraParams);
+            return await NSys.invokeNative({
+                type: ['app', 'sql', actionType],
+                params
+            });
+        } catch (err) {
+            NLog.error(`NSql : Échec de l'appel natif "${actionType}".`, {
+                code: 'ERR_SQL_NATIVE_REQUEST',
+                action: actionType,
+                error: err,
+                stack: err ? err.stack : null,
+                database: this.#name
+            });
+            return {
+                status: false,
+                code: 'ERR_SQL_NATIVE_REQUEST',
+                data: null,
+                error: NJson.getString(err, 'message', 'Erreur lors de la requête native.'),
+                requestId: null,
+                meta: null
+            };
+        }
     }
 
     /**
-     * Charge le module `sql.js` (WebAssembly) une seule fois et le met en cache statique.
+     * Charge et met en cache le module WebAssembly `sql.js`.
      *
      * @private
      * @static
      * @async
      * @method #ensureSqlJsModule
-     * @param {string|Function} [wasmPath] - Chemin ou fonction `locateFile`.
+     * @param {string|Function} wasmPath - Chemin du binaire WebAssembly ou fonction de résolution.
      * @returns {Promise<any|null>} Instance du module `sql.js` ou `null`.
      *
-     * @example <caption>Exemple 1 : Chargement avec chemin par défaut</caption>
-     * // const SQL = await NSql.#ensureSqlJsModule();
-     *
-     * @example <caption>Exemple 2 : Chargement avec chemin personnalisé</caption>
+     * @example <caption>Exemple 1 : Chargement depuis un chemin WASM</caption>
      * // const SQL = await NSql.#ensureSqlJsModule('/assets/sql-wasm.wasm');
+     *
+     * @example <caption>Exemple 2 : Chargement avec fonction locateFile personnalisée</caption>
+     * // const SQL = await NSql.#ensureSqlJsModule((file) => `/wasm/${file}`);
      */
     static async #ensureSqlJsModule(wasmPath) {
         if (NSql.#sqlJsModule) {
@@ -1924,17 +1954,16 @@ export class NSql {
                 const initSqlJsFn = NSql.#resolveInitSqlJs();
                 if (typeof initSqlJsFn !== 'function') {
                     NLog.error('NSql : Le module sql.js (initSqlJs) est introuvable.', {
-                        code: 'ERR_SQL_JS_NOT_FOUND',
-                        database: NSql.#name
+                        code: 'ERR_SQL_JS_NOT_FOUND'
                     });
                     return null;
                 }
 
-                const cleanPath = typeof wasmPath === 'string' ? wasmPath.trim() : '';
+                const cleanPath = NStr.isString(wasmPath) ? NStr.trim(wasmPath) : '';
                 const locateFile = typeof wasmPath === 'function'
                     ? wasmPath
                     : (filename) => {
-                        return cleanPath.endsWith('.wasm')
+                        return NStr.endsWith(cleanPath, '.wasm')
                             ? cleanPath
                             : `${cleanPath.replace(/\/+$/, '')}/${filename}`;
                     };
@@ -1946,8 +1975,7 @@ export class NSql {
                 NLog.error('NSql : Échec du chargement du binaire WebAssembly sql.js.', {
                     code: 'ERR_SQL_JS_LOAD_FAILED',
                     error: err,
-                    stack: err?.stack,
-                    database: NSql.#name
+                    stack: err ? err.stack : null
                 });
                 return null;
             } finally {
@@ -1986,24 +2014,23 @@ export class NSql {
     }
 
     /**
-     * Vérifie que la base de données est ouverte et prête.
+     * Vérifie la disponibilité de l'instance SQLite active.
      *
      * @private
-     * @static
      * @method #ensureDbReady
-     * @returns {boolean} `true` si la base est prête, sinon `false`.
+     * @returns {boolean} Statut de disponibilité de la base.
      *
      * @example <caption>Exemple 1 : Garde avant requête</caption>
-     * // if (!NSql.#ensureDbReady()) return [];
+     * // if (!this.#ensureDbReady()) return [];
      *
-     * @example <caption>Exemple 2 : Base non initialisée</caption>
-     * // NSql.#ensureDbReady() -> false (avec log NLog.warn)
+     * @example <caption>Exemple 2 : Contrôle d'état</caption>
+     * // const ready = this.#ensureDbReady();
      */
-    static #ensureDbReady() {
-        if (!NSql.#db) {
-            NLog.warn('NSql : La base de données n\'est pas initialisée. Appelez d\'abord await NSql.init().', {
+    #ensureDbReady() {
+        if (!this.#db) {
+            NLog.warn('NSql : La base de données n\'est pas initialisée. Appelez d\'abord await db.init().', {
                 code: 'WARN_SQL_NOT_INITIALIZED',
-                database: NSql.#name
+                database: this.#name
             });
             return false;
         }
@@ -2011,8 +2038,7 @@ export class NSql {
     }
 
     /**
-     * Normalise les paramètres SQL nommés (`:param`) ou positionnels (`?`) en ignorant
-     * les chaînes littérales, commentaires et identifiants délimités.
+     * Normalise une requête SQL et ses paramètres nommés ou positionnels.
      *
      * @private
      * @method #normalizeParams
@@ -2021,30 +2047,30 @@ export class NSql {
      * @returns {{ cleanSql: string, cleanParams: Array<any> }} Requête normalisée et paramètres ordonnés.
      *
      * @example <caption>Exemple 1 : Paramètres nommés</caption>
-     * // NSql.#normalizeParams('SELECT * FROM users WHERE id = :id', { id: 5 })
+     * // this.#normalizeParams('SELECT * FROM users WHERE id = :id', { id: 5 })
      * // -> { cleanSql: 'SELECT * FROM users WHERE id = ?', cleanParams: [5] }
      *
      * @example <caption>Exemple 2 : Paramètres positionnels</caption>
-     * // NSql.#normalizeParams('SELECT * FROM users WHERE id = ?', [5])
+     * // this.#normalizeParams('SELECT * FROM users WHERE id = ?', [5])
      * // -> { cleanSql: 'SELECT * FROM users WHERE id = ?', cleanParams: [5] }
      */
-    static #normalizeParams(sql, params) {
-        if (!sql || typeof sql !== 'string') {
+    #normalizeParams(sql, params) {
+        if (!NStr.isString(sql) || NStr.isEmpty(sql)) {
             return { cleanSql: '', cleanParams: [] };
         }
 
-        if (!params || (Array.isArray(params) && params.length === 0)) {
+        if (!params || (NArray.isArray(params) && NArray.isEmpty(params))) {
             return { cleanSql: sql, cleanParams: [] };
         }
 
-        if (Array.isArray(params)) {
+        if (NArray.isArray(params)) {
             return {
                 cleanSql: sql,
-                cleanParams: params.map((p) => NSql.#formatParamValue(p))
+                cleanParams: params.map((p) => this.#formatParamValue(p))
             };
         }
 
-        if (typeof params === 'object') {
+        if (NJson.isNJson(params) && !NArray.isArray(params)) {
             const cleanParams = [];
             const len = sql.length;
             let resultSql = '';
@@ -2095,7 +2121,7 @@ export class NSql {
                     continue;
                 }
 
-                // 3. Identifiant entre backticks `...`
+                // 3. Identifiant entre backticks `...` (avec support des échappements ``)
                 if (char === '`') {
                     resultSql += char;
                     i++;
@@ -2103,8 +2129,13 @@ export class NSql {
                         const c = sql[i];
                         resultSql += c;
                         if (c === '`') {
-                            i++;
-                            break;
+                            if (i + 1 < len && sql[i + 1] === '`') {
+                                i++;
+                                resultSql += sql[i];
+                            } else {
+                                i++;
+                                break;
+                            }
                         }
                         i++;
                     }
@@ -2136,7 +2167,14 @@ export class NSql {
                     continue;
                 }
 
-                // 6. Paramètre nommé :paramName (doit commencer par ':' suivi d'une lettre ou _)
+                // 6. Opérateur double deux-points :: (ex. cast) préservé tel quel
+                if (char === ':' && i + 1 < len && sql[i + 1] === ':') {
+                    resultSql += '::';
+                    i += 2;
+                    continue;
+                }
+
+                // 7. Paramètre nommé :paramName (accepte les clés `paramName` ou `:paramName`)
                 if (char === ':' && i + 1 < len && /[a-zA-Z_]/.test(sql[i + 1])) {
                     let key = '';
                     i++; // saute le ':'
@@ -2145,8 +2183,11 @@ export class NSql {
                         i++;
                     }
 
-                    if (key in params) {
-                        cleanParams.push(NSql.#formatParamValue(params[key]));
+                    const prefixedKey = `:${key}`;
+                    if (NJson.has(params, key)) {
+                        cleanParams.push(this.#formatParamValue(NJson.get(params, key)));
+                    } else if (NJson.has(params, prefixedKey)) {
+                        cleanParams.push(this.#formatParamValue(NJson.get(params, prefixedKey)));
                     } else {
                         NLog.warn(`NSql : Paramètre nommé manquant "${key}". Liaison avec null.`, {
                             code: 'WARN_SQL_MISSING_PARAM',
@@ -2169,258 +2210,68 @@ export class NSql {
 
         return {
             cleanSql: sql,
-            cleanParams: [NSql.#formatParamValue(params)]
+            cleanParams: [this.#formatParamValue(params)]
         };
     }
 
     /**
-     * Formate une valeur JavaScript en type compatible SQLite (`null`, `number`, `string`, `Uint8Array`).
+     * Convertit une valeur JavaScript en type compatible avec SQLite.
      *
      * @private
-     * @static
      * @method #formatParamValue
-     * @param {any} val - Valeur brute.
+     * @param {any} val - Valeur source.
      * @returns {any} Valeur normalisée pour SQLite.
      *
      * @example <caption>Exemple 1 : Booléen et Date</caption>
-     * // NSql.#formatParamValue(true) -> 1
-     * // NSql.#formatParamValue(new Date(0)) -> '1970-01-01T00:00:00.000Z'
+     * // this.#formatParamValue(true) -> 1
+     * // this.#formatParamValue(new Date(0)) -> '1970-01-01T00:00:00.000Z'
      *
      * @example <caption>Exemple 2 : Objet sérialisé</caption>
-     * // NSql.#formatParamValue({ a: 1 }) -> '{"a":1}'
+     * // this.#formatParamValue({ a: 1 }) -> '{"a":1}'
      */
-    static #formatParamValue(val) {
+    #formatParamValue(val) {
         if (val === undefined || val === null) {
             return null;
+        }
+        if (typeof val === 'number') {
+            return Number.isFinite(val) ? val : null;
         }
         if (typeof val === 'boolean') {
             return val ? 1 : 0;
         }
         if (val instanceof Date) {
-            return val.toISOString();
+            return NDate.isValid(val) ? val.toISOString() : null;
         }
         if (typeof val === 'bigint') {
-            return Number(val);
+            return (val >= BigInt(Number.MIN_SAFE_INTEGER) && val <= BigInt(Number.MAX_SAFE_INTEGER))
+                ? Number(val)
+                : val.toString();
         }
         if (val instanceof Uint8Array) {
             return val;
         }
         if (typeof val === 'object') {
-            try {
-                return JSON.stringify(val);
-            } catch {
-                return String(val);
-            }
+            return NJson.stringify(val, { fallback: String(val) });
         }
         return val;
     }
 
     /**
-     * Échappe un identifiant SQL (nom de table ou colonne) en doublant les backticks.
+     * Échappe un identifiant SQL.
      *
      * @private
-     * @static
      * @method #escapeIdentifier
      * @param {string} name - Nom d'identifiant à échapper.
      * @returns {string} Identifiant échappé.
      *
      * @example <caption>Exemple 1 : Identifiant simple</caption>
-     * // NSql.#escapeIdentifier('users') -> 'users'
+     * // this.#escapeIdentifier('users') -> 'users'
      *
      * @example <caption>Exemple 2 : Identifiant contenant un backtick</caption>
-     * // NSql.#escapeIdentifier('my`table') -> 'my``table'
+     * // this.#escapeIdentifier('my`table') -> 'my``table'
      */
-    static #escapeIdentifier(name) {
+    #escapeIdentifier(name) {
         return String(name).replace(/`/g, '``');
-    }
-
-    /**
-     * Convertit un `Uint8Array` en chaîne Base64.
-     *
-     * @private
-     * @static
-     * @method #uint8ToBase64
-     * @param {Uint8Array} uint8 - Buffer binaire.
-     * @returns {string} Chaîne Base64.
-     *
-     * @example <caption>Exemple 1 : Conversion d'un buffer</caption>
-     * // NSql.#uint8ToBase64(new Uint8Array([72, 105])) -> 'SGk='
-     *
-     * @example <caption>Exemple 2 : Entrée invalide</caption>
-     * // NSql.#uint8ToBase64(null) -> ''
-     */
-    static #uint8ToBase64(uint8) {
-        if (!(uint8 instanceof Uint8Array)) return '';
-
-        // Environnement Node.js ou Buffer disponible
-        if (typeof Buffer !== 'undefined' && typeof Buffer.from === 'function') {
-            return Buffer.from(uint8.buffer, uint8.byteOffset, uint8.byteLength).toString('base64');
-        }
-
-        // Navigateur / Web Worker avec btoa par paquets de 8Ko pour éviter RangeError
-        if (typeof btoa === 'function') {
-            let binary = '';
-            const len = uint8.length;
-            const chunkSize = 8192;
-            for (let i = 0; i < len; i += chunkSize) {
-                const sub = uint8.subarray(i, Math.min(i + chunkSize, len));
-                binary += String.fromCharCode.apply(null, sub);
-            }
-            return btoa(binary);
-        }
-
-        return '';
-    }
-
-    /**
-     * Convertit une chaîne Base64 en `Uint8Array`.
-     *
-     * @private
-     * @static
-     * @method #base64ToUint8
-     * @param {string} base64 - Données Base64.
-     * @returns {Uint8Array} Buffer binaire.
-     *
-     * @example <caption>Exemple 1 : Décodage Base64</caption>
-     * // NSql.#base64ToUint8('SGk=') -> Uint8Array([72, 105])
-     *
-     * @example <caption>Exemple 2 : Chaîne vide</caption>
-     * // NSql.#base64ToUint8('') -> Uint8Array(0)
-     */
-    static #base64ToUint8(base64) {
-        if (!base64 || typeof base64 !== 'string') return new Uint8Array(0);
-
-        // Environnement Node.js ou Buffer disponible
-        if (typeof Buffer !== 'undefined' && typeof Buffer.from === 'function') {
-            const buf = Buffer.from(base64.trim(), 'base64');
-            return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-        }
-
-        // Navigateur / Web Worker avec atob
-        if (typeof atob === 'function') {
-            const binary = atob(base64.trim());
-            const len = binary.length;
-            const uint8 = new Uint8Array(len);
-            for (let i = 0; i < len; i++) {
-                uint8[i] = binary.charCodeAt(i);
-            }
-            return uint8;
-        }
-
-        return new Uint8Array(0);
-    }
-
-    /**
-     * Construit une clause de recherche SQL paramétrée multi-mots et multi-colonnes
-     * avec calcul de pertinence dans le tri `ORDER BY`.
-     *
-     * @static
-     * @method buildSearchClause
-     * @param {string} queryText - Termes recherchés (séparés par des espaces).
-     * @param {string[]} fields - Liste des colonnes ciblées par la recherche.
-     * @returns {{ where: string, order: string, params: Object<string, string> }|null} Clauses SQL et paramètres nommés, ou `null` si l'entrée est vide.
-     *
-     * @example <caption>Exemple 1 : Recherche paramétrée sur plusieurs colonnes</caption>
-     * const search = NSql.buildSearchClause('alice paris', ['name', 'city']);
-     * if (search) {
-     *     const rows = await NSql.select(
-     *         `SELECT * FROM clients WHERE ${search.where} ORDER BY ${search.order}`,
-     *         search.params
-     *     );
-     * }
-     *
-     * @example <caption>Exemple 2 : Recherche sur une colonne unique</caption>
-     * const search = NSql.buildSearchClause('facture', ['title']);
-     */
-    static buildSearchClause(queryText, fields) {
-        if (!queryText || typeof queryText !== 'string' || !Array.isArray(fields) || fields.length === 0) {
-            return null;
-        }
-
-        const words = queryText.trim().split(/\s+/).filter(Boolean);
-        if (words.length === 0) return null;
-
-        const conditions = [];
-        const caseConditions = [];
-        const params = {};
-        let paramIdx = 0;
-
-        for (const word of words) {
-            let weight = fields.length;
-
-            for (const field of fields) {
-                const safeField = `\`${NSql.#escapeIdentifier(field)}\``;
-                const paramName = `n_word_${paramIdx++}`;
-                params[paramName] = `%${word}%`;
-
-                conditions.push(`LOWER(${safeField}) LIKE LOWER(:${paramName})`);
-
-                const scoreExact = 10 + weight;
-                const scorePartial = 5 + weight;
-                caseConditions.push(
-                    `(CASE WHEN LOWER(${safeField}) = LOWER(:${paramName}) THEN ${scoreExact} ` +
-                    `WHEN LOWER(${safeField}) LIKE LOWER(:${paramName}) THEN ${scorePartial} ELSE 0 END)`
-                );
-                weight--;
-            }
-        }
-
-        return {
-            where: conditions.length > 0 ? `(${conditions.join(' OR ')})` : '',
-            order: caseConditions.length > 0 ? `(${caseConditions.join(' + ')}) DESC` : '',
-            params
-        };
-    }
-
-    /**
-     * Construit une clause SQL `LIMIT` / `OFFSET` pour la pagination des requêtes.
-     *
-     * @static
-     * @method buildLimitClause
-     * @param {number} limit - Nombre maximal de lignes à retourner.
-     * @param {number} [offset=0] - Décalage de départ.
-     * @returns {string} Clause SQL `LIMIT` formatée ou chaîne vide.
-     *
-     * @example <caption>Exemple 1 : Limite simple</caption>
-     * const clause = NSql.buildLimitClause(20); // ' LIMIT 20'
-     *
-     * @example <caption>Exemple 2 : Pagination avec limite et décalage</caption>
-     * const clause = NSql.buildLimitClause(25, 50); // ' LIMIT 50, 25'
-     */
-    static buildLimitClause(limit, offset = 0) {
-        const lim = typeof limit === 'number' && limit > 0 ? Math.floor(limit) : 0;
-        const off = typeof offset === 'number' && offset > 0 ? Math.floor(offset) : 0;
-
-        if (lim > 0 && off > 0) {
-            return ` LIMIT ${off}, ${lim}`;
-        }
-        if (lim > 0) {
-            return ` LIMIT ${lim}`;
-        }
-        if (off > 0) {
-            return ` LIMIT 0, ${off}`;
-        }
-        return '';
-    }
-
-    /**
-     * Ferme la base SQLite active et réinitialise les ressources de `NSql`.
-     *
-     * @static
-     * @method destroy
-     * @returns {void}
-     *
-     * @example <caption>Exemple 1 : Détruire l'état actif de NSql</caption>
-     * NSql.destroy();
-     * console.log(NSql.isOpen); // false
-     *
-     * @example <caption>Exemple 2 : Nettoyer entre deux suites de tests</caption>
-     * NSql.destroy();
-     * console.log(NSql.isInitialized); // false
-     */
-    static destroy() {
-        NSql.close();
-        NSql.#event.clear();
     }
 }
 

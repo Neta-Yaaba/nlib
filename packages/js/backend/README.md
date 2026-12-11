@@ -19,7 +19,6 @@ Documentation complète de l'API du paquet `@nlib/js-backend`, organisée dossie
 6. [Dossier `system/`](#5-dossier-system)
    - [`NSys`](#51-classe-nsys-systemnsysjs)
 7. [Dossier `utils/`](#6-dossier-utils)
-   - [`NUtil`](#61-classe-nutil-utilsnutiljs)
    - [`NCrypto`](#62-classe-ncrypto-utilsncryptojs)
    - [`NStr`](#63-classe-nstr-utilsnstrjs)
    - [`NNumber`](#64-classe-nnumber-utilsnnumberjs)
@@ -29,13 +28,15 @@ Documentation complète de l'API du paquet `@nlib/js-backend`, organisée dossie
    - [`NPhone`](#68-classe-nphone-utilsnphonejs)
    - [`NUrl`](#69-classe-nurl-utilsnurljs)
    - [`NJson`](#610-classe-njson-utilsnjsonjs)
-   - [`NPass`](#611-classe-npass-utilsnpassjs)
+   - [`NPassword`](#611-classe-npassword-utilsnpasswordjs)
    - [`NArray`](#612-classe-narray-utilsnarrayjs)
 8. [Dossier `database/`](#7-dossier-database)
    - [`NDatabase`](#71-classe-ndatabase-databasendatabasejs)
    - [`NSql`](#72-classe-nsql-databasensqljs)
-   - [`NIDB`](#73-classe-nidb-databasenidbjs)
+   - [`NIndexedDB`](#73-classe-nindexeddb-databasenindexeddbjs)
    - [`NStorage`](#74-classe-nstorage-databasenstoragejs)
+   - [`NCookie`](#75-classe-ncookie-databasencookiejs)
+   - [`NIDB`](#76-classe-nidb-databasenidbjs)
 9. [Dossier `filesystem/`](#8-dossier-filesystem)
    - [`NFile`](#81-classe-nfile-filesystemnfilejs)
    - [`NDirectory`](#82-classe-ndirectory-filesystemndirectoryjs)
@@ -44,12 +45,11 @@ Documentation complète de l'API du paquet `@nlib/js-backend`, organisée dossie
 11. [Dossier `requests/`](#10-dossier-requests)
     - [`NNetwork`](#101-classe-nnetwork-requestsnnetworkjs)
     - [`NTableRequest`](#102-classe-ntablerequest-requestsntablerequestjs)
-    - [`NRequestManager`](#103-classe-nrequestmanager-requestsnrequestmanagerjs)
+    - [`NRequest`](#103-classe-NRequest-requestsnrequestmanagerjs)
     - [`NService`](#104-classe-nservice-requestsnservicejs)
-    - [`NDataSynchronizer`](#105-classe-ndatasynchronizer-requestsndatasynchronizerjs)
 12. [Dossier `worker/`](#11-dossier-worker)
     - [`NWorker`](#111-classe-nworker-workernworkerjs)
-    - [`NSW`](#112-classe-nsw-workernswjs)
+    - [`NServiceWorker`](#112-classe-nserviceworker-workernserviceworkerjs)
 13. [Dossier `language/`](#12-dossier-language)
     - [`NLanguage`](#121-classe-nlanguage-languagenlanguagejs)
 
@@ -62,7 +62,6 @@ Toutes les classes peuvent être importées depuis le point d'entrée principal 
 ```js
 // Importation globale depuis l'index
 import {
-    NUtil,
     NObject,
     NEvent,
     NLog,
@@ -71,24 +70,24 @@ import {
     NSys,
     NDatabase,
     NSql,
+    NIndexedDB,
     NIDB,
     NStorage,
+    NCookie,
     NFile,
     NDirectory,
     NCache,
     NNetwork,
     NTableRequest,
-    NRequestManager,
+    NRequest,
     NService,
-    NDataSynchronizer,
     NWorker,
-    NSW,
+    NServiceWorker,
     NLanguage
 } from '@nlib/js-backend';
 
 // Importation ciblée par sous-chemin
-import { NUtil } from '@nlib/js-backend/utils/NUtil.js';
-import { NSW } from '@nlib/js-backend/worker/NSW.js';
+import { NServiceWorker } from '@nlib/js-backend/worker/NServiceWorker.js';
 ```
 
 ---
@@ -101,18 +100,10 @@ Contient le socle orienté objet et le gestionnaire d'événements utilisés par
 
 ### 1.1. Classe `NObject` (`core/NObject.js`)
 
-Classe de base universelle des entités et composants logiques de NLib. Assure la gestion du cycle de vie (`destroy`) et la délégation d'événements via `NEvent`.
+Classe de base des entités et composants logiques de NLib assurant la gestion des événements et du cycle de vie.
 
 #### Constructeur
-- `new NObject(options = {})`
-  - `options` (`Object`, facultatif) : Options facultatives pour les sous-classes.
-
-#### Propriétés et Getters
-| Propriété | Type | Description |
-| :--- | :--- | :--- |
-| `event` | `NEvent` | Retourne l'instance `NEvent` associée à cet objet. |
-| `className` | `string` | Retourne le nom de la classe de l'instance. |
-| `isDestroyed` | `boolean` | Indique si l'instance a été détruite. |
+- `new NObject()`
 
 #### Méthodes
 | Méthode | Signature | Retour | Description |
@@ -124,9 +115,9 @@ Classe de base universelle des entités et composants logiques de NLib. Assure l
 | `listenerCount` | `listenerCount(event)` | `number` | Retourne le nombre d'écouteurs enregistrés pour un événement ou au total. |
 | `eventNames` | `eventNames()` | `string[]` | Retourne la liste des noms d'événements ayant au moins un écouteur. |
 | `clearEvents` | `clearEvents()` | `this` | Supprime tous les écouteurs d'événements de l'instance. |
-| `destroy` | `destroy()` | `void` | Détruit l'instance et supprime ses écouteurs d'événements (émet `'beforeDestroy'`). |
-| `toString` | `toString()` | `string` | Retourne une représentation textuelle de l'instance (ex. `"[NObject]"`). |
-| `NObject.create` | `static create(options = {})` | `NObject\|null` | Méthode de fabrique créant une instance de la classe sans `new`. |
+| `setTimeout` | `setTimeout(callback, delay = 0, ...args)` | `Object` | Planifie l'exécution d'un callback après `delay` ms sur `Date.now()` (`.cancel()`, `.clear()`). |
+| `destroy` | `destroy()` | `void` | Détruit l'instance en émettant `'beforeDestroy'` et en supprimant ses écouteurs d'événements. |
+| `NObject.create` | `static create()` | `NObject` | Crée et retourne une nouvelle instance de la classe courante. |
 | `NObject.isNObject` | `static isNObject(value)` | `boolean` | Vérifie si une valeur est une instance de `NObject` ou d'une sous-classe. |
 
 #### Exemple d'utilisation
@@ -144,7 +135,7 @@ service.on('connected', ({ name }) => {
     console.log(`Bienvenue ${name}`);
 });
 service.on('beforeDestroy', ({ target }) => {
-    console.log(`Nettoyage de ${target.className}`);
+    console.log('Nettoyage de', target);
 });
 
 service.connect('Neta');
@@ -158,27 +149,20 @@ service.destroy();
 Gestionnaire d'événements synchrone permettant l'abonnement (`on`), la désinscription (`off`) et l'émission (`emit`).
 
 #### Constructeur
-- `new NEvent(target = null)`
-  - `target` (`Object|null`) : Cible propriétaire associée aux événements émis.
-
-#### Propriétés et Getters
-| Propriété | Type | Description |
-| :--- | :--- | :--- |
-| `isEmpty` | `boolean` | `true` si aucun écouteur n'est enregistré. |
-| `target` | `Object\|null` | Cible propriétaire associée à ce gestionnaire. |
+- `new NEvent()`
 
 #### Méthodes
 | Méthode | Signature | Retour | Description |
 | :--- | :--- | :--- | :--- |
-| `has` | `has(event)` | `boolean` | Indique si au moins un écouteur est enregistré pour `event`. |
-| `hasListener` | `hasListener(event, callback)` | `boolean` | Vérifie si une fonction `callback` précise écoute `event`. |
+| `has` | `has(event, callback)` | `boolean` | Vérifie si un événement possède au moins un écouteur, ou si `callback` y est abonné. |
 | `listenerCount` | `listenerCount(event)` | `number` | Retourne le nombre d'écouteurs actifs pour `event` (ou le total si omis). |
 | `eventNames` | `eventNames()` | `string[]` | Retourne la liste des noms d'événements écoutés. |
-| `on` | `on(event, callback)` | `this` | Enregistre un écouteur sur un événement. |
+| `on` | `on(event, callback)` | `this` | Abonne une fonction de rappel à l'événement spécifié. |
 | `off` | `off(event, callback)` | `this` | Retire un écouteur précis ou tous les écouteurs d'un événement. |
-| `emit` | `emit(event, data = null)` | `this` | Déclenche de manière synchrone tous les écouteurs de `event`. |
-| `clear` | `clear()` | `this` | Supprime tous les écouteurs de tous les événements. |
-| `NEvent.create` | `static create(target = null)` | `NEvent` | Fabrique statique retournant une nouvelle instance `NEvent`. |
+| `emit` | `emit(event, data = null)` | `this` | Émet un événement et exécute de façon synchrone ses écouteurs avec `data`. |
+| `clear` | `clear()` | `this` | Supprime tous les écouteurs enregistrés sur l'instance. |
+| `NEvent.create` | `static create()` | `NEvent` | Crée et retourne une nouvelle instance `NEvent`. |
+| `NEvent.isNEvent` | `static isNEvent(value)` | `boolean` | Vérifie si une valeur est une instance de `NEvent`. |
 
 #### Exemple d'utilisation
 ```js
@@ -276,22 +260,22 @@ Gestionnaire statique de configuration hiérarchique JSON en mémoire avec typag
 | Méthode | Signature | Retour | Description |
 | :--- | :--- | :--- | :--- |
 | `configure` | `static configure(config = {})` | `typeof NConfig` | Charge et fusionne un objet ou une chaîne JSON dans la configuration. |
-| `has` | `static has(path)` | `boolean` | Vérifie si une clé ou un chemin (`'api.timeout'` ou `['api', 'timeout']`) existe. |
-| `get` | `static get(path, fallback = undefined)` | `any` | Récupère la valeur d'une clé. |
+| `has` | `static has(path)` | `boolean` | Vérifie si une clé littérale ou un chemin hiérarchique (`['api', 'timeout']`) existe. |
+| `get` | `static get(path, fallback = undefined)` | `any` | Récupère la valeur d'une clé (clonée pour les structures JSON). |
 | `getString` | `static getString(path, fallback = '')` | `string` | Récupère une valeur convertie en chaîne de caractères. |
 | `getNumber` | `static getNumber(path, fallback = 0)` | `number` | Récupère une valeur convertie en nombre fini. |
 | `getInt` | `static getInt(path, fallback = 0)` | `number` | Récupère une valeur convertie en entier. |
 | `getFloat` | `static getFloat(path, fallback = 0.0)` | `number` | Récupère une valeur convertie en nombre flottant. |
 | `getBoolean` | `static getBoolean(path, fallback = false)` | `boolean` | Convertit intelligemment (`true`, `'true'`, `'1'`, `'yes'`, `'oui'`, `'on'`) en booléen. |
-| `getArray` | `static getArray(path, fallback = [])` | `Array` | Récupère un tableau. |
-| `getObject` | `static getObject(path, fallback = {})` | `Object` | Récupère un sous-objet. |
-| `set` | `static set(path, value)` | `typeof NConfig` | Définit une valeur à une clé ou un chemin hiérarchique (si non gelé). |
+| `getArray` | `static getArray(path, fallback = [])` | `Array` | Récupère une copie du tableau. |
+| `getObject` | `static getObject(path, fallback = {})` | `Object` | Récupère une copie du sous-objet. |
+| `set` | `static set(path, value)` | `typeof NConfig` | Définit une valeur à une clé ou un chemin hiérarchique (avec clonage des structures JSON). |
 | `merge` | `static merge(configObject)` | `typeof NConfig` | Fusionne profondément un objet (ou JSON) dans la configuration active. |
 | `remove` | `static remove(path)` | `boolean` | Supprime une clé ou sous-section de la configuration. |
 | `clear` | `static clear()` | `typeof NConfig` | Vide toutes les valeurs et déverrouille la configuration. |
-| `freeze` | `static freeze()` | `typeof NConfig` | Verrouille la configuration contre toute modification ultérieure. |
-| `all` | `static all(sectionPath = '')` | `Object` | Retourne une copie profonde des données (ou d'une sous-section). |
-| `require` | `static require(requiredPaths = [])` | `boolean` | Vérifie la présence d'une liste de clés obligatoires (tableau ou JSON). |
+| `freeze` | `static freeze()` | `typeof NConfig` | Verrouille la configuration en lecture seule. |
+| `all` | `static all(sectionPath = '')` | `Object` | Retourne une copie profonde des données ou d'une sous-section (clé texte, numérique ou chemin). |
+| `require` | `static require(requiredPaths = [])` | `boolean` | Vérifie la présence des chemins obligatoires (tableau, JSON ou clé simple). |
 | `toJSON` | `static toJSON()` | `{ frozen: boolean, data: Object }` | Retourne la représentation JSON `{ frozen, data }` de la configuration. |
 
 #### Exemple d'utilisation
@@ -323,36 +307,36 @@ Détecte les caractéristiques de l'environnement d'exécution (navigateur, Web 
 
 ### 4.1. Classe `NEnv` (`environment/NEnv.js`)
 
-Inspecteur statique de l'environnement d'exécution (plateforme, OS, navigateur, appareil, WebView et préférences système).
+Inspecteur statique de l'environnement d'exécution JavaScript.
 
 #### Propriétés et Getters statiques
 | Propriété | Type | Description |
 | :--- | :--- | :--- |
-| `type` | `'browser'\|'worker'\|'node'\|'unknown'` | Type de contexte d'exécution JS. |
-| `isBrowser` | `boolean` | `true` si exécuté dans un navigateur avec DOM (`window` et `document`). |
-| `isNode` | `boolean` | `true` si exécuté sous Node.js. |
-| `isWorker` | `boolean` | `true` si exécuté dans un Web Worker ou Service Worker. |
-| `os` | `'android'\|'harmonyos'\|'ios'\|'windows'\|'macos'\|'linux'\|'unknown'` | Système d'exploitation détecté. |
-| `isAndroid` | `boolean` | `true` sur Android. |
-| `isHarmonyOS` | `boolean` | `true` sur HarmonyOS. |
-| `isIOS` | `boolean` | `true` sur iOS / iPadOS. |
-| `isWindows` | `boolean` | `true` sur Windows. |
-| `isMacOS` | `boolean` | `true` sur macOS. |
-| `isLinux` | `boolean` | `true` sur Linux. |
-| `browser` | `'edge'\|'opera'\|'firefox'\|'chrome'\|'safari'\|'unknown'` | Navigateur détecté. |
-| `isMobile` | `boolean` | `true` sur smartphone (exclut les tablettes). |
-| `isTablet` | `boolean` | `true` sur tablette. |
-| `isDesktop` | `boolean` | `true` sur ordinateur de bureau. |
-| `isTouch` | `boolean` | `true` si l'écran supporte le tactile. |
-| `isWebView` | `boolean` | `true` si exécuté dans un conteneur applicatif natif / WebView (`window.NLibNativeBridge`, `wv`, `WebView`, `ArkWeb`). |
-| `isOnline` | `boolean` | `true` si l'appareil est connecté au réseau. |
-| `isOffline` | `boolean` | `true` si l'appareil est hors-ligne. |
-| `isSecureContext` | `boolean` | `true` si le contexte est sécurisé (HTTPS ou `localhost`). |
-| `isDarkMode` | `boolean` | `true` si le thème sombre système est actif (`prefers-color-scheme: dark`). |
-| `language` | `string` | Code langue courant (ex: `'fr-FR'`). |
-| `timezone` | `string` | Fuseau horaire IANA (ex: `'Africa/Ouagadougou'`, `'Europe/Paris'`). |
-| `userAgent` | `string` | Chaîne `User-Agent` brute. |
-| `info` | `Object` | Objet récapitulatif complet de toutes les propriétés d'environnement. |
+| `type` | `'browser'\|'worker'\|'node'\|'unknown'` | Type d'environnement d'exécution JavaScript courant. |
+| `isBrowser` | `boolean` | Indique si le code s'exécute dans un navigateur. |
+| `isNode` | `boolean` | Indique si le code s'exécute sous Node.js. |
+| `isWorker` | `boolean` | Indique si le code s'exécute dans un Worker. |
+| `os` | `'android'\|'harmonyos'\|'ios'\|'windows'\|'macos'\|'linux'\|'unknown'` | Système d'exploitation courant. |
+| `isAndroid` | `boolean` | Indique si le système d'exploitation est Android. |
+| `isHarmonyOS` | `boolean` | Indique si le système d'exploitation est HarmonyOS. |
+| `isIOS` | `boolean` | Indique si le système d'exploitation est iOS. |
+| `isWindows` | `boolean` | Indique si le système d'exploitation est Windows. |
+| `isMacOS` | `boolean` | Indique si le système d'exploitation est macOS. |
+| `isLinux` | `boolean` | Indique si le système d'exploitation est Linux. |
+| `browser` | `'edge'\|'opera'\|'firefox'\|'chrome'\|'safari'\|'unknown'` | Navigateur courant. |
+| `isMobile` | `boolean` | Indique si l'appareil courant est un mobile. |
+| `isTablet` | `boolean` | Indique si l'appareil courant est une tablette. |
+| `isDesktop` | `boolean` | Indique si l'appareil courant est un ordinateur de bureau. |
+| `isTouch` | `boolean` | Indique si l'appareil prend en charge les interactions tactiles. |
+| `isWebView` | `boolean` | Indique si l'application s'exécute dans une WebView native. |
+| `isOnline` | `boolean` | Indique si l'appareil dispose d'une connexion réseau active. |
+| `isOffline` | `boolean` | Indique si l'appareil est hors ligne. |
+| `isSecureContext` | `boolean` | Indique si le contexte d'exécution est sécurisé. |
+| `isDarkMode` | `boolean` | Indique si le système préfère le thème sombre. |
+| `language` | `string` | Code de langue principal de l'environnement. |
+| `timezone` | `string` | Fuseau horaire IANA du système. |
+| `userAgent` | `string` | Chaîne User-Agent de l'environnement. |
+| `info` | `NEnvironmentInfo` | Récapitulatif complet de l'environnement d'exécution. |
 
 #### Exemple d'utilisation
 ```js
@@ -398,29 +382,29 @@ Gestionnaire statique d'inspection des ressources matérielles, de surveillance 
 | `getStorageQuota` | `getStorageQuota()` | `Promise<Object>` | Calcule l'espace disque utilisé et disponible pour l'origine. |
 | `copyToClipboard` | `copyToClipboard(text)` | `Promise<boolean>` | Copie une chaîne de caractères dans le presse-papiers système. |
 | `readFromClipboard` | `readFromClipboard()` | `Promise<string>` | Lit le texte contenu dans le presse-papiers système. |
-| `getBrowserUrl` | `getBrowserUrl()` | `string` | Retourne l'URL courante du navigateur ou `''` hors navigateur. |
-| `setBrowserTitle` | `setBrowserTitle(title)` | `Promise<any>\|void` | Met à jour `document.title` (et notifie l'OS natif en WebView via `invokeNative`). |
-| `setBrowserUrl` | `setBrowserUrl(url, state = null)` | `Promise<any>\|void` | Remplace l'entrée courante de `window.history` (et notifie l'OS natif en WebView). |
-| `pushBrowserUrl` | `pushBrowserUrl(url, state = null)` | `Promise<any>\|void` | Empile une nouvelle entrée dans `window.history` (et notifie l'OS natif en WebView). |
-| `browserBack` | `browserBack()` | `Promise<any>\|void` | Effectue un `window.history.back()` ou `invokeNative('finishApp')` en WebView. |
-| `openUrl` | `openUrl(url, target = '_blank')` | `Promise<any>\|Window\|null` | Ouvre une URL dans le navigateur système (via `invokeNative` en WebView ou `window.open`). |
-| `loadUrl` | `loadUrl(url)` | `Promise<any>\|void` | Charge une URL dans la vue courante (via `invokeNative` en WebView ou `location.assign`). |
-| `share` | `share(data = {})` | `Promise<boolean>` | Partage des données via `invokeNative` (WebView), Web Share API ou copie de repli. |
+| `getBrowserUrl` | `getBrowserUrl()` | `string` | Retourne l'URL courante du navigateur. |
+| `setBrowserTitle` | `setBrowserTitle(title)` | `void` | Met à jour le titre du document courant (`document.title`). |
+| `setBrowserUrl` | `setBrowserUrl(url, state = null)` | `void` | Remplace l'entrée courante de `window.history` après validation via `NUrl`. |
+| `pushBrowserUrl` | `pushBrowserUrl(url, state = null)` | `void` | Empile une nouvelle entrée dans `window.history` après validation via `NUrl`. |
+| `browserBack` | `browserBack()` | `void` | Effectue un retour dans l'historique navigateur (`window.history.back()`). |
+| `openUrl` | `openUrl(url, target = '_blank')` | `Window\|null` | Ouvre une URL validée via `NUrl` dans le navigateur (`window.open`). |
+| `loadUrl` | `loadUrl(url)` | `void` | Charge une URL validée via `NUrl` dans la vue courante (`location.assign`). |
+| `share` | `share(data = {})` | `Promise<boolean>` | Partage des données via `invokeNative` en WebView ou la Web Share API. |
 | `watchNetwork` | `watchNetwork(enable = true, callbacks = {})` | `typeof NSys` | Active ou désactive l'écoute des événements réseau (`online`/`offline`). |
-| `invokeNative` | `invokeNative(actionOrParams, payloadOrOptions = {})` | `Promise<any>` | Envoie une commande au pont natif OS (ou la relaie via `NWorker.requestMain` depuis un Web Worker). |
+| `invokeNative` | `invokeNative(params = {})` | `Promise<any>` | Transmet l'objet `params` au pont natif OS (ou le relaie via `NWorker.requestMain` depuis un Web Worker). |
 | `getSnapshot` | `getSnapshot()` | `Promise<Object>` | Retourne un rapport complet matériel, mémoire, écran, réseau, batterie et stockage. |
 | `toJSON` | `toJSON()` | `Object` | Sérialise l'état synchrone de `NSys` en objet JSON. |
 
 #### Exemple d'utilisation
 ```js
-import { NSys, NUtil } from '@nlib/js-backend';
+import { NSys } from '@nlib/js-backend';
 
 console.log('Cœurs CPU :', NSys.cpuCores);
 console.log('Écran :', NSys.screen);
 
 // Mesurer le temps d'exécution d'une fonction
 const { result, durationMs } = await NSys.measure('calcul_test', async () => {
-    await NUtil.sleep(50);
+    await new Promise((resolve) => setTimeout(resolve, 50));
     return 42;
 });
 console.log(`Résultat: ${result} en ${durationMs} ms`);
@@ -434,47 +418,7 @@ console.log('Espace libre :', quota.formattedUsage, '/', quota.formattedQuota);
 
 ## 6. Dossier `utils/`
 
-Regroupe le point d'accès central `NUtil` et les 11 classes utilitaires spécialisées (cryptographie, chaînes, nombres, dates, montants, e-mails, téléphones, URLs, JSON, mots de passe et tableaux).
-
----
-
-### 6.1. Classe `NUtil` (`utils/NUtil.js`)
-
-Utilitaire statique transversal regroupant les fonctions générales de NLib : identifiants uniques (`uuid`, `uid`), inspection de types, temporisation et contrôle de flux (`sleep`, `setTimeout`, `debounce`, `throttle`, `retry`).
-
-#### Méthodes Statiques
-| Méthode | Signature | Retour | Description |
-| :--- | :--- | :--- | :--- |
-| `uuid` | `static uuid()` | `string` | Génère un identifiant unique universel UUID v4. |
-| `isUuid` | `static isUuid(value)` | `boolean` | Vérifie si une chaîne est un UUID valide (versions 1 à 5). |
-| `uid` | `static uid(prefix = '', randomLength = 8)` | `string` | Génère un identifiant court horodaté et aléatoire avec préfixe optionnel. |
-| `isDefined` | `static isDefined(value)` | `boolean` | Retourne `true` si la valeur n'est ni `null` ni `undefined`. |
-| `isEmpty` | `static isEmpty(value)` | `boolean` | Vérifie si une valeur est vide (`null`, `undefined`, `NaN`, chaîne blanche, `[]`, `{}`, `Map`/`Set` vides). |
-| `isBoolean` | `static isBoolean(value)` | `boolean` | Vérifie si `value` est un booléen. |
-| `toBoolean` | `static toBoolean(value, fallback = false)` | `boolean` | Convertit une valeur (`true`, `1`, `'oui'`, `'vrai'`, etc.) en booléen. |
-| `isFunction` | `static isFunction(value)` | `boolean` | Vérifie si `value` est une fonction exécutable. |
-| `isPromise` | `static isPromise(value)` | `boolean` | Vérifie si `value` est une `Promise` ou un objet *thenable*. |
-| `getType` | `static getType(value)` | `string` | Retourne le type normalisé en minuscules (`'null'`, `'array'`, `'date'`, `'object'`, etc.). |
-| `setTimeout` | `static setTimeout(callback, delayOrTarget = 0, ...args)` | `Object` | Planifie l'exécution différée d'une fonction synchronisée sur `Date.now()` (`.cancel()`, `.clear()`). |
-| `clearTimeout` | `static clearTimeout(timerOrId)` | `boolean` | Annule un timer créé avec `NUtil.setTimeout`. |
-| `sleep` | `static sleep(ms = 0)` | `Promise<void>` | Pause asynchrone de `ms` millisecondes. |
-| `debounce` | `static debounce(fn, waitMs = 300)` | `Function` | Retarde l'exécution de `fn` après `waitMs` ms d'inactivité (dotée de `.cancel()`). |
-| `throttle` | `static throttle(fn, limitMs = 200)` | `Function` | Limite l'exécution de `fn` à au plus une fois toutes les `limitMs` ms. |
-| `retry` | `static retry(fn, options = {})` | `Promise<any>` | Réessaie une fonction asynchrone (`attempts`, `delayMs`, `exponential`, `fallback`). |
-
-#### Exemple d'utilisation
-```js
-import { NUtil } from '@nlib/js-backend';
-
-const id = NUtil.uuid();
-const courtId = NUtil.uid('cmd_');
-
-console.log(NUtil.isEmpty([]));       // true
-console.log(NUtil.getType(new Date())); // 'date'
-console.log(NUtil.toBoolean('oui'));  // true
-
-const res = await NUtil.retry(async () => 'ok', { attempts: 3, delayMs: 100 });
-```
+Regroupe les 11 classes utilitaires spécialisées (cryptographie, chaînes, nombres, dates, montants, e-mails, téléphones, URLs, JSON, mots de passe et tableaux).
 
 ---
 
@@ -492,27 +436,29 @@ Utilitaire statique d'opérations cryptographiques, de hachage et d'encodage Bas
 | `encodeBase64` | `static encodeBase64(text)` | `string` | Encode une chaîne UTF-8 en Base64. |
 | `decodeBase64` | `static decodeBase64(base64)` | `string` | Décode une chaîne Base64 en texte UTF-8. |
 | `sha256` | `static async sha256(data, outputFormat = 'hex')` | `Promise<string\|Uint8Array>` | Calcule l'empreinte SHA-256 d'une donnée. |
-| `generateKeyPair` | `static async generateKeyPair(options = {})` | `Promise<CryptoKeyPair\|null>` | Génère une paire de clés asymétriques RSA-OAEP. |
+| `generateKeyPair` | `static async generateKeyPair()` | `Promise<CryptoKeyPair\|null>` | Génère une paire de clés asymétriques RSA-OAEP 4096 bits (`SHA-1`). |
 | `exportPublicKeyToPem` | `static async exportPublicKeyToPem(publicKey)` | `Promise<string>` | Exporte une clé publique `CryptoKey` au format PEM SPKI. |
-| `importPublicKeyFromPem` | `static async importPublicKeyFromPem(pemKey)` | `Promise<CryptoKey\|null>` | Importe une clé publique RSA-OAEP depuis une chaîne PEM SPKI. |
-| `encrypt` | `static async encrypt(data, publicKey = null)` | `Promise<Object>` | Chiffre une donnée à l'aide d'une clé publique RSA. |
-| `decrypt` | `static async decrypt(encryptedPayload, privateKey = null)` | `Promise<string>` | Déchiffre une charge produite par `encrypt()` à l'aide d'une clé privée RSA. |
-| `encryptSymmetric` | `static async encryptSymmetric(data, secretKey)` | `Promise<Object\|null>` | Chiffre une donnée en AES-256-CBC à partir d'une clé secrète. |
-| `decryptSymmetric` | `static async decryptSymmetric(payload, secretKey)` | `Promise<string>` | Déchiffre une charge produite par `encryptSymmetric()`. |
-| `encryptLocal` | `static async encryptLocal(data)` | `Promise<string>` | Chiffre localement une donnée en AES-256-GCM. |
-| `decryptLocal` | `static async decryptLocal(encryptedData)` | `Promise<string>` | Déchiffre une donnée produite par `encryptLocal()`. |
+| `importPublicKeyFromPem` | `static async importPublicKeyFromPem(pemKey)` | `Promise<CryptoKey\|null>` | Importe une clé publique RSA-OAEP (`SHA-1`) depuis une chaîne PEM SPKI. |
+| `encrypt` | `static async encrypt(data, publicKey)` | `Promise<string>` | Chiffre un texte en mode hybride (RSA-OAEP + AES-256-CBC), ou retourne `data` en cas d'échec. |
+| `decrypt` | `static async decrypt(encryptedPayload, privateKey)` | `Promise<string>` | Déchiffre une chaîne JSON hybride produite par `encrypt()`, ou retourne `encryptedPayload` en cas d'échec. |
+| `generateLocalKey` | `static async generateLocalKey()` | `Promise<CryptoKey\|null>` | Génère une clé locale AES-256-GCM non exportable. |
+| `setLocalKey` | `static setLocalKey(key)` | `boolean` | Définit ou réinitialise la clé locale utilisée par `encryptLocal()` et `decryptLocal()`. |
+| `encryptLocal` | `static async encryptLocal(data)` | `Promise<string>` | Chiffre localement un texte en AES-256-GCM, ou retourne `data` en cas d'échec. |
+| `decryptLocal` | `static async decryptLocal(encryptedData)` | `Promise<string>` | Déchiffre un texte produit par `encryptLocal()`, ou retourne `encryptedData` en cas d'échec. |
 
 #### Exemple d'utilisation
 ```js
 import { NCrypto } from '@nlib/js-backend';
 
 // 1. Chiffrement local AES-256-GCM
-const jetonLocal = await NCrypto.encryptLocal({ userId: 42, role: 'admin' });
+const localKey = await NCrypto.generateLocalKey();
+NCrypto.setLocalKey(localKey);
+const jetonLocal = await NCrypto.encryptLocal(JSON.stringify({ userId: 42, role: 'admin' }));
 const objetRestaure = JSON.parse(await NCrypto.decryptLocal(jetonLocal));
 console.log(objetRestaure); // { userId: 42, role: 'admin' }
 
-// 2. Chiffrement asymétrique / hybride (RSA-OAEP + AES-256-CBC)
-const pair = await NCrypto.generateKeyPair({ modulusLength: 2048 });
+// 2. Chiffrement hybride (RSA-OAEP + AES-256-CBC)
+const pair = await NCrypto.generateKeyPair();
 const pubPem = await NCrypto.exportPublicKeyToPem(pair.publicKey);
 const pubKeyImportee = await NCrypto.importPublicKeyFromPem(pubPem);
 
@@ -536,7 +482,6 @@ Utilitaire statique de manipulation, comparaison, transformation de casse, netto
 | `contains` | `static contains(text, search, options = {})` | `boolean` | Vérifie si `text` contient `search` selon les options de comparaison. |
 | `startsWith` | `static startsWith(text, prefix, options = {})` | `boolean` | Vérifie si `text` commence par `prefix`. |
 | `endsWith` | `static endsWith(text, suffix, options = {})` | `boolean` | Vérifie si `text` se termine par `suffix`. |
-| `isEmail` | `static isEmail(text)` | `boolean` | Vérifie si une chaîne correspond à une adresse e-mail valide. |
 | `isAlphanumeric` | `static isAlphanumeric(text)` | `boolean` | Vérifie si une chaîne ne contient que des caractères alphanumériques. |
 | `indexOf` | `static indexOf(text, search, options = {})` | `number` | Retourne la position de la première ou dernière occurrence (`last`, `fromIndex`, `caseSensitive`, `ignoreAccents`). |
 | `toUpper` | `static toUpper(text)` | `string` | Convertit en majuscules. |
@@ -561,12 +506,16 @@ Utilitaire statique de manipulation, comparaison, transformation de casse, netto
 | `padEnd` | `static padEnd(text, length, padChar = ' ')` | `string` | Complète la chaîne à droite. |
 | `repeat` | `static repeat(text, count)` | `string` | Répète la chaîne `count` fois. |
 | `reverse` | `static reverse(text)` | `string` | Inverse l'ordre des caractères Unicode. |
+| `replace` | `static replace(text, search, replacement)` | `string` | Remplace la première occurrence de `search` (chaîne ou `RegExp`). |
 | `replaceAll` | `static replaceAll(text, search, replacement)` | `string` | Remplace toutes les occurrences de `search`. |
 | `template` | `static template(text, data = {})` | `string` | Interpole les variables `{cle}` ou `{{cle}}` depuis `data` (objet ou JSON). |
 | `mask` | `static mask(text, options = {})` | `string` | Masque une chaîne (`{ visibleStart: 0, visibleEnd: 4, maskChar: '*' }`). |
 | `countOccurrences` | `static countOccurrences(text, subString, options = {})` | `number` | Compte le nombre d'occurrences d'une sous-chaîne. |
 | `wordCount` | `static wordCount(text)` | `number` | Compte le nombre de mots. |
 | `random` | `static random(length = 16, charset)` | `string` | Génère une chaîne aléatoire. |
+| `uuid` | `static uuid()` | `string` | Génère un identifiant unique universel UUID v4. |
+| `isUuid` | `static isUuid(value)` | `boolean` | Vérifie si une valeur est un UUID valide (versions 1 à 5). |
+| `uid` | `static uid(prefix = '', randomLength = 8)` | `string` | Génère un identifiant court horodaté et aléatoire avec préfixe optionnel. |
 
 #### Exemple d'utilisation
 ```js
@@ -694,37 +643,23 @@ console.log(NDate.toSql(NDate.endOfMonth('2026-02-10')));     // '2026-02-28 23:
 
 ### 6.6. Classe `NAmount` (`utils/NAmount.js`)
 
-Utilitaire statique de manipulation, calcul et formatage des montants financiers.
+Utilitaire statique de validation, analyse et formatage des montants financiers.
 
 #### Méthodes Statiques
 | Méthode | Signature | Retour | Description |
 | :--- | :--- | :--- | :--- |
-| `isValid` | `static isValid(value, options = {})` | `boolean` | Vérifie si une valeur est un montant valide. |
-| `parse` | `static parse(value, fallback = 0)` | `number\|null` | Convertit une chaîne monétaire ou un nombre en montant numérique. |
-| `equals` | `static equals(amountA, amountB, decimals = 2)` | `boolean` | Compare deux montants à la précision décimale spécifiée. |
-| `toMinorUnits` | `static toMinorUnits(amount, decimals = 2)` | `number` | Convertit un montant en sous-unités entières (ex. centimes). |
-| `fromMinorUnits` | `static fromMinorUnits(minorUnits, decimals = 2)` | `number` | Convertit un montant exprimé en sous-unités vers l'unité majeure. |
-| `add` | `static add(amountA, amountB = 0, decimals = 2)` | `number` | Additionne deux montants ou un tableau de montants. |
-| `subtract` | `static subtract(amountA, amountB, decimals = 2)` | `number` | Soustrait `amountB` de `amountA`. |
-| `multiply` | `static multiply(amount, factor, decimals = 2)` | `number` | Multiplie un montant par un facteur. |
-| `divide` | `static divide(amount, divisor, decimals = 2)` | `number` | Divise un montant par un diviseur non nul. |
-| `allocate` | `static allocate(amount, partsOrRatios, decimals = 2)` | `number[]` | Répartit un montant en parts égales ou selon des ratios. |
-| `taxAmount` | `static taxAmount(amountHT, taxRate, decimals = 2)` | `number` | Calcule le montant de la taxe sur un montant hors taxe (HT). |
-| `addTax` | `static addTax(amountHT, taxRate, decimals = 2)` | `number` | Ajoute une taxe à un montant HT pour obtenir le montant TTC. |
-| `extractTax` | `static extractTax(amountTTC, taxRate, decimals = 2)` | `{ ht, tax, ttc }` | Extrait le montant HT et la taxe à partir d'un montant TTC. |
-| `applyDiscount` | `static applyDiscount(amount, discountPercent, decimals = 2)` | `number` | Applique un pourcentage de remise sur un montant. |
-| `convert` | `static convert(amount, exchangeRate, decimals = 2)` | `number` | Convertit un montant selon un taux de change. |
+| `isValid` | `static isValid(value, options = {})` | `boolean` | Vérifie si une chaîne monétaire est un montant valide. |
+| `parse` | `static parse(value, fallback = 0)` | `number\|null` | Convertit une chaîne monétaire en montant numérique. |
 | `format` | `static format(amount, currency = '', options = {})` | `string` | Formate un montant avec séparateurs et devise optionnelle. |
 
 #### Exemple d'utilisation
 ```js
 import { NAmount } from '@nlib/js-backend';
 
-console.log(NAmount.add(0.1, 0.2));             // 0.3
-console.log(NAmount.allocate(100, 3));          // [33.34, 33.33, 33.33]
-console.log(NAmount.extractTax(118000, 18, 0)); // { ht: 100000, tax: 18000, ttc: 118000 }
-console.log(NAmount.format(75000, 'XOF'));      // '75 000 FCFA'
-console.log(NAmount.format(1250.5, 'EUR'));     // '1 250,50 €'
+console.log(NAmount.isValid('1 250,00 €'));              // true
+console.log(NAmount.parse('12 500,75 €'));               // 12500.75
+console.log(NAmount.format(75000, 'FCFA', { decimals: 0 })); // '75 000 FCFA'
+console.log(NAmount.format(1250.5, '€'));                // '1 250,50 €'
 ```
 
 ---
@@ -775,6 +710,7 @@ Utilitaire statique de validation, normalisation et formatage des numéros de t�
 | `isE164` | `static isE164(phone)` | `boolean` | Vérifie si un numéro est au format international E.164 strict. |
 | `toE164` | `static toE164(phone, defaultCountryCode = '', stripLeadingZero = true)` | `string` | Convertit un numéro de téléphone au format E.164. |
 | `toNational` | `static toNational(phone, countryCode = '', nationalPrefix = '')` | `string` | Extrait le numéro national en retirant l'indicatif pays. |
+| `getCountryCode` | `static getCountryCode(phone)` | `string` | Extrait l'indicatif pays E.164 d'un numéro international (`+` ou `00`). |
 | `equals` | `static equals(phoneA, phoneB, defaultCountryCode = '')` | `boolean` | Compare deux numéros de téléphone après normalisation. |
 | `format` | `static format(phone, options = {})` | `string` | Formate un numéro de téléphone par groupes de chiffres. |
 | `mask` | `static mask(phone, options = {})` | `string` | Masque partiellement un numéro de téléphone pour l'affichage. |
@@ -800,7 +736,7 @@ Utilitaire statique de validation, analyse, manipulation de paramètres de requ�
 #### Méthodes Statiques
 | Méthode | Signature | Retour | Description |
 | :--- | :--- | :--- | :--- |
-| `isValid` | `static isValid(url, options = {})` | `boolean` | Vérifie la validité d'une URL (`allowedProtocols`, `allowRelative`, `requireTld`). |
+| `isValid` | `static isValid(url, options = {})` | `boolean` | Vérifie la validité d'une URL (`allowedProtocols`, `allowRelative`, `requireTld`, IPv4/IPv6). |
 | `isHttps` | `static isHttps(url)` | `boolean` | Vérifie si le protocole est `https:` ou `wss:`. |
 | `isAbsolute` | `static isAbsolute(url)` | `boolean` | Vérifie si l'URL possède un schéma explicite (`https://...`). |
 | `isRelative` | `static isRelative(url)` | `boolean` | Vérifie si la chaîne est un chemin relatif (`'/api/v1'`). |
@@ -853,18 +789,18 @@ Utilitaire statique de validation, sérialisation et manipulation de structures 
 | Méthode | Signature | Retour | Description |
 | :--- | :--- | :--- | :--- |
 | `isValid` | `static isValid(str, options = {})` | `boolean` | Vérifie si une chaîne de caractères est un JSON valide. |
-| `isPlainObject` | `static isPlainObject(value)` | `boolean` | Vérifie si une valeur est un objet simple (`{}`). |
-| `isEmpty` | `static isEmpty(value)` | `boolean` | Vérifie si un objet, un tableau ou une chaîne JSON est vide. |
+| `isNJson` | `static isNJson(value)` | `boolean` | Vérifie si une valeur est une structure JSON valide (`{}` ou `[]`). |
+| `isEmpty` | `static isEmpty(value)` | `boolean` | Vérifie si un objet ou un tableau JSON est vide. |
 | `size` | `static size(value, path)` | `number` | Retourne le nombre de clés ou d'éléments d'une structure JSON, éventuellement à un chemin donné. |
 | `count` | `static count(value, path)` | `number` | Alias de `size()` retournant le nombre de clés ou d'éléments d'une structure JSON. |
 | `parse` | `static parse(value, fallback = null, reviver)` | `any` | Décode une chaîne JSON, ou retourne la valeur directement si elle est déjà un objet. |
 | `stringify` | `static stringify(value, options = {})` | `string` | Sérialise une valeur JavaScript en chaîne JSON. |
-| `prettify` | `static prettify(value, indent = 2)` | `string` | Formate une valeur ou chaîne JSON avec indentation. |
-| `minify` | `static minify(value)` | `string` | Minifie une valeur ou chaîne JSON sur une seule ligne. |
+| `prettify` | `static prettify(value, indent = 2)` | `string` | Formate un objet ou tableau JSON avec indentation. |
+| `minify` | `static minify(value)` | `string` | Minifie un objet ou tableau JSON sur une seule ligne. |
 | `clone` | `static clone(value)` | `any` | Crée une copie profonde d'une valeur JSON. |
-| `equals` | `static equals(a, b)` | `boolean` | Compare deux structures ou chaînes JSON en profondeur. |
+| `equals` | `static equals(a, b)` | `boolean` | Compare deux structures JSON (`{}` ou `[]`) en profondeur. |
 | `merge` | `static merge(...objects)` | `Object` | Fusionne profondément plusieurs objets dans un nouvel objet. |
-| `get` | `static get(data, path, fallback = undefined)` | `any` | Lit une valeur dans un objet, un tableau ou une chaîne JSON par clé ou chemin. |
+| `get` | `static get(data, path, fallback = undefined)` | `any` | Lit une valeur dans un objet ou un tableau JSON par clé ou chemin. |
 | `getNumber` | `static getNumber(data, path, fallback = 0)` | `number\|null` | Lit une valeur à un chemin donné et la convertit en nombre fini. |
 | `getInt` | `static getInt(data, path, fallback = 0)` | `number\|null` | Lit une valeur à un chemin donné et la convertit en entier. |
 | `getFloat` | `static getFloat(data, path, fallback = 0.0)` | `number\|null` | Lit une valeur à un chemin donné et la convertit en nombre décimal. |
@@ -880,7 +816,7 @@ Utilitaire statique de validation, sérialisation et manipulation de structures 
 | `omit` | `static omit(obj, keysToOmit = [])` | `Object` | Retourne une copie de l'objet sans les clés spécifiées. |
 | `flatten` | `static flatten(obj, separator = '.', prefix = '')` | `Object<string, any>` | Aplatit un objet imbriqué en un objet à un seul niveau. |
 | `unflatten` | `static unflatten(flatObj, separator = '.')` | `Object` | Reconstruit un objet imbriqué à partir d'un objet aplati. |
-| `forEach` | `static forEach(data, callback)` | `boolean` | Parcourt les entrées d'un tableau, d'un objet ou d'une chaîne JSON. |
+| `forEach` | `static forEach(data, callback)` | `boolean` | Parcourt les entrées d'un tableau ou d'un objet JSON. |
 
 #### Exemple d'utilisation
 ```js
@@ -895,7 +831,7 @@ console.log(NJson.omit(doc.utilisateurs[0], ['secret']));      // { id: 1, nom: 
 
 ---
 
-### 6.11. Classe `NPass` (`utils/NPass.js`)
+### 6.11. Classe `NPassword` (`utils/NPassword.js`)
 
 Utilitaire statique de validation, génération et hachage de mots de passe et codes PIN.
 
@@ -908,19 +844,19 @@ Utilitaire statique de validation, génération et hachage de mots de passe et c
 | `isCommon` | `static isCommon(password)` | `boolean` | Vérifie si un mot de passe fait partie des mots de passe courants connus. |
 | `generate` | `static generate(length = 16, options = {})` | `string` | Génère un mot de passe aléatoire selon les options fournies. |
 | `generatePin` | `static generatePin(length = 6)` | `string` | Génère un code PIN ou OTP numérique. |
-| `hash` | `static async hash(password, options = {})` | `Promise<string>` | Hache un mot de passe en PBKDF2-HMAC-SHA256 avec sel. |
+| `hash` | `static async hash(password)` | `Promise<string>` | Hache un mot de passe en PBKDF2-HMAC-SHA256 (600 000 itérations, sel aléatoire), ou retourne `password` en cas d'erreur. |
 | `verify` | `static async verify(plainPassword, storedHash)` | `Promise<boolean>` | Vérifie si un mot de passe correspond à une empreinte générée par `hash()`. |
 | `timingSafeEquals` | `static timingSafeEquals(a, b)` | `boolean` | Compare deux chaînes en temps constant. |
 
 #### Exemple d'utilisation
 ```js
-import { NPass } from '@nlib/js-backend';
+import { NPassword } from '@nlib/js-backend';
 
-const motDePasse = NPass.generate(16);
-console.log(NPass.evaluate(motDePasse)); // { score: 100, level: 'very-strong', ... }
+const motDePasse = NPassword.generate(16);
+console.log(NPassword.evaluate(motDePasse)); // { score: 100, level: 'very-strong', ... }
 
-const empreinte = await NPass.hash(motDePasse);
-const estValide = await NPass.verify(motDePasse, empreinte);
+const empreinte = await NPassword.hash(motDePasse);
+const estValide = await NPassword.verify(motDePasse, empreinte);
 console.log(estValide); // true
 ```
 
@@ -937,7 +873,6 @@ Utilitaire statique de gestion, transformation et filtrage de tableaux.
 | `isEmpty` | `static isEmpty(list)` | `boolean` | Vérifie si un tableau est vide ou invalide. |
 | `size` | `static size(list, predicate)` | `number` | Retourne le nombre d'éléments d'un tableau, avec prédicat optionnel. |
 | `count` | `static count(list, predicate)` | `number` | Alias de `size()` retournant le nombre d'éléments d'un tableau. |
-| `toArray` | `static toArray(value)` | `Array` | Convertit une valeur en tableau. |
 | `equals` | `static equals(listA, listB, ignoreOrder = false)` | `boolean` | Compare deux tableaux élément par élément. |
 | `contains` | `static contains(list, target, key)` | `boolean` | Vérifie si un tableau contient une valeur ou un objet correspondant à une clé. |
 | `get` | `static get(list, index, fallback = undefined)` | `any` | Retourne l'élément situé à l'index spécifié, ou `fallback` s'il est hors limites. |
@@ -946,35 +881,18 @@ Utilitaire statique de gestion, transformation et filtrage de tableaux.
 | `insertAt` | `static insertAt(list, index, ...items)` | `Array` | Insère un ou plusieurs éléments à l'index spécifié dans une copie du tableau. |
 | `removeAt` | `static removeAt(list, index)` | `Array` | Supprime l'élément situé à l'index spécifié dans une copie du tableau. |
 | `removeValue` | `static removeValue(list, valueToRemove, key)` | `Array` | Supprime toutes les occurrences d'une valeur ou d'un objet correspondant à une clé. |
-| `compact` | `static compact(list, removeFalsy = false)` | `Array` | Supprime les valeurs vides d'un tableau (`null`, `undefined`, `NaN`, `''`). |
-| `unique` | `static unique(list, key)` | `Array` | Élimine les doublons d'un tableau, éventuellement selon une clé ou une fonction. |
-| `flatten` | `static flatten(list, depth = Infinity)` | `Array` | Aplatit un tableau imbriqué jusqu'à la profondeur spécifiée. |
-| `pluck` | `static pluck(list, key)` | `Array` | Extrait les valeurs d'une propriété donnée sur chaque objet d'un tableau. |
-| `groupBy` | `static groupBy(list, keyOrFn)` | `Object<string, Array>` | Regroupe les éléments d'un tableau selon une clé ou une fonction. |
-| `keyBy` | `static keyBy(list, key)` | `Object<string, Object>` | Indexe un tableau d'objets dans un dictionnaire selon une clé. |
-| `sortBy` | `static sortBy(list, keyOrFn = null, order = 'asc')` | `Array` | Retourne une copie triée d'un tableau selon une clé ou une fonction. |
-| `chunk` | `static chunk(list, size = 2)` | `Array<Array>` | Découpe un tableau en lots de taille `size`. |
-| `paginate` | `static paginate(list, page = 1, perPage = 10)` | `NPaginatedResult` | Pagine un tableau et retourne les données de la page avec les métadonnées associées. |
+| `sortBy` | `static sortBy(list, order = 'asc')` | `Array` | Retourne une copie triée d'un tableau par ordre croissant ou décroissant. |
 | `shuffle` | `static shuffle(list)` | `Array` | Retourne une copie mélangée aléatoirement d'un tableau. |
-| `sample` | `static sample(list, count = 1)` | `any\|Array` | Tire aléatoirement un ou plusieurs éléments d'un tableau. |
-| `intersection` | `static intersection(listA, listB)` | `Array` | Retourne les éléments communs à `listA` et `listB`. |
-| `difference` | `static difference(listA, listB)` | `Array` | Retourne les éléments présents dans `listA` et absents de `listB`. |
 | `union` | `static union(...lists)` | `Array` | Fusionne plusieurs tableaux en supprimant les doublons. |
-| `range` | `static range(start, end, step = 1)` | `number[]` | Génère une séquence de nombres de `start` à `end` selon un pas `step`. |
+| `forEach` | `static forEach(list, callback)` | `void` | Exécute une fonction sur chaque élément d'un tableau (interruption si retour `false`). |
 
 #### Exemple d'utilisation
 ```js
 import { NArray } from '@nlib/js-backend';
 
-const produits = [
-    { id: 1, cat: 'Boisson', prix: 500 },
-    { id: 2, cat: 'Snack', prix: 1200 },
-    { id: 3, cat: 'Boisson', prix: 800 }
-];
-
-console.log(NArray.groupBy(produits, 'cat'));
-console.log(NArray.sortBy(produits, 'prix', 'desc'));
-console.log(NArray.paginate(produits, 1, 2));
+console.log(NArray.sortBy([30, 10, 20], 'desc'));
+console.log(NArray.union([1, 2], [2, 3]));
+NArray.forEach(['a', 'b'], (item, index) => console.log(index, item));
 ```
 
 
@@ -982,7 +900,7 @@ console.log(NArray.paginate(produits, 1, 2));
 
 ## 7. Dossier `database/`
 
-Ce dossier regroupe les moteurs de persistance locaux : une façade unifiée (`NDatabase`), une base relationnelle SQLite (`NSql`), une base NoSQL orientée objets (`NIndexedDB`) et un gestionnaire clé-valeur synchrone (`NStorage`).
+Ce dossier regroupe les moteurs de persistance locaux : une façade unifiée (`NDatabase`), une base relationnelle SQLite (`NSql`), une base NoSQL orientée objets (`NIndexedDB`), un gestionnaire clé-valeur synchrone (`NStorage`) et un gestionnaire de cookies HTTP (`NCookie`).
 
 ### 7.1. Classe `NDatabase` (`database/NDatabase.js`)
 
@@ -1038,68 +956,77 @@ await NUtil.db.flushAutoSave();
 
 ### 7.2. Classe `NSql` (`database/NSql.js`)
 
-Moteur statique de base de données relationnelle SQLite fonctionnant aussi bien via le pont natif qu'en WebAssembly (`sql.js`) dans le navigateur.
+Gestionnaire de base de données relationnelle SQLite héritant de `NObject`, fonctionnant via le pont natif ou en WebAssembly (`sql.js`) avec sauvegarde automatique événementielle (`save`).
 
 #### Prérequis `sql.js` (mode WebAssembly)
 Pour que `NSql` fonctionne avec `sql.js` (hors pont natif) :
 1. **Exposer `initSqlJs` globalement** (`globalThis.initSqlJs`, `window.initSqlJs` ou `self.initSqlJs`) :
    - Via balise `<script src="/file/sqljs/sql-wasm.js"></script>` dans le navigateur, ou
    - Via import ES / bundler : `import initSqlJs from 'sql.js'; globalThis.initSqlJs = initSqlJs;`.
-2. **Fournir le binaire `sql-wasm.wasm`** et indiquer son emplacement via `NConfig` (`sql.wasmPath`) avant d'appeler `await NSql.init()` :
+2. **Fournir le binaire `sql-wasm.wasm`** et indiquer son emplacement via `await db.init({ wasmPath })` :
    - Chemin direct vers le fichier `.wasm` (ex. `'/assets/sql-wasm.wasm'`),
    - Chemin de dossier contenant `sql-wasm.wasm` (ex. `'/assets/sqljs'`),
    - Ou fonction `locateFile(filename)` personnalisée.
 
-#### Propriétés (Getters statiques)
+#### Constructeur
+- `new NSql()`
+
+#### Propriétés (Getters d'instance)
 | Propriété | Type | Description |
 | :--- | :--- | :--- |
-| `name` | `string` | Nom de la base SQLite. |
+| `name` | `string` | Nom logique de la base SQLite. |
 | `isInitialized` | `boolean` | Indique si le moteur SQLite est initialisé. |
 | `isOpen` | `boolean` | Indique si la base est ouverte et prête à recevoir des requêtes. |
 | `isNative` | `boolean` | Indique si les requêtes sont déléguées au moteur SQLite natif. |
 | `rawDatabase` | `Object\|null` | Instance interne de la base `sql.js` (en mode WebAssembly). |
-| `event` | `NEvent` | Bus d'événements émettant `'change'`, `'insert'`, `'update'`, `'delete'`, `'createTable'`, `'insert:<table>'`, `'<table>:change'`, etc. |
 
-#### Méthodes statiques
+#### Événement (`NObject`)
+- `'save'` (`{ name, data, auto }`) : émis lors de la sauvegarde automatique (`scheduleAutoSave()` / `flushAutoSave()`) avec l'export binaire `Uint8Array`.
+
+#### Méthodes d'instance
 | Méthode | Signature | Retour | Description |
 | :--- | :--- | :--- | :--- |
-| `init` | `init()` | `Promise<boolean>` | Initialise SQLite depuis `NConfig` (`sql.name`, `sql.wasmPath`, `sql.dbBase64Data`, `sql.dbBaseData`, `sql.dbStructure`). |
-| `close` | `close()` | `boolean` | Ferme la base de données SQLite. |
-| `saveToIndexedDB` | `saveToIndexedDB()` | `Promise<{ ok: boolean, error?: string }>` | Sauvegarde l'état binaire courant de la base dans `NIDB`. |
-| `loadFromIndexedDB` | `loadFromIndexedDB()` | `Promise<Uint8Array\|null>` | Charge les données binaires SQLite persistées dans `NIDB`. |
-| `createTable` | `createTable(tableName, sqlCreateTable)` | `Promise<boolean>` | Exécute une instruction `CREATE TABLE IF NOT EXISTS`. |
+| `init` | `init(options = {})` | `Promise<boolean>` | Initialise SQLite à partir de `options` (`name`, `wasmPath`, `dbBinaryData`, `dbBase64Data`, `dbBaseData`, `dbBaseDataUrl`, `dbStructure`, `dbStructureUrl`, `persist`). En mode WebAssembly, la base est automatiquement persistée localement et rechargée à la réouverture (`persist: false` pour désactiver). |
+| `close` | `close()` | `boolean` | Ferme la base de données SQLite et annule la sauvegarde automatique en attente. |
+| `scheduleAutoSave` | `scheduleAutoSave(delayMs = 500)` | `void` | Planifie une sauvegarde automatique différée émettant `'save'`. |
+| `cancelAutoSave` | `cancelAutoSave()` | `boolean` | Annule la sauvegarde automatique planifiée. |
+| `flushAutoSave` | `flushAutoSave()` | `Promise<Uint8Array\|null>` | Exécute immédiatement une sauvegarde automatique en attente et retourne le binaire `Uint8Array`. |
+| `createTable` | `createTable(tableName, sqlCreateTable)` | `Promise<boolean>` | Exécute une instruction `CREATE TABLE`. |
 | `createTables` | `createTables(dbStructure)` | `Promise<boolean>` | Crée plusieurs tables à partir d'un objet `{ tableName: sqlCreate }`. |
-| `query` | `query(sql, params = [])` | `Promise<any>` | Exécute n'importe quelle requête SQL (`SELECT` retourne les lignes, autres retournent un booléen). |
-| `execute` | `execute(sql, params = [])` | `Promise<boolean>` | Exécute une commande SQL d'écriture (`INSERT`, `UPDATE`, `DELETE`, `DDL`). |
+| `query` | `query(sql, params = [])` | `Promise<boolean>` | Exécute une requête SQL d'action (`INSERT`, `UPDATE`, `DELETE`, `DDL`). |
+| `execute` | `execute(sql, params = [])` | `Promise<NSqlExecuteResult\|null>` | Exécute une requête SQL et retourne `{ rows, rowsModified, lastInsertRowId }` ou `null`. |
 | `select` | `select(sql, params = [])` | `Promise<Array<Object>>` | Exécute un `SELECT` et retourne un tableau d'objets `{ colonne: valeur }`. |
 | `selectOne` | `selectOne(sql, params = [])` | `Promise<Object\|null>` | Retourne uniquement la première ligne du résultat ou `null`. |
 | `selectAll` | `selectAll(tableName)` | `Promise<Array<Object>>` | Retourne toutes les lignes de la table spécifiée. |
-| `selectAsList` | `selectAsList(sql, params = [])` | `Promise<Array<Array>>` | Exécute un `SELECT` et retourne les lignes sous forme de tableaux de valeurs. |
+| `selectAsList` | `selectAsList(sql, params = [])` | `Promise<Array\|Object\|null>` | Retourne un tableau de valeurs (1 colonne) ou un objet de vecteurs par colonne. |
 | `countRows` | `countRows(tableName)` | `Promise<number>` | Retourne le nombre total de lignes d'une table (`COUNT(*)`). |
-| `insert` | `insert(tableName, data)` | `Promise<string\|number\|boolean\|null>` | Insère un objet ou un tableau d'objets (génère automatiquement la clé primaire si absente). |
-| `update` | `update(tableName, data, condition, params = [])` | `Promise<boolean>` | Met à jour les lignes correspondant à `condition` avec les champs de `data`. |
-| `delete` | `delete(tableName, condition, params = [])` | `Promise<boolean>` | Supprime les lignes correspondant à `condition`. |
-| `transaction` | `transaction(callback)` | `Promise<boolean>` | Exécute `callback(this)` à l'intérieur d'une transaction atomique (`BEGIN` / `COMMIT` / `ROLLBACK`). |
+| `insert` | `insert(tableName, data)` | `Promise<string\|number\|boolean>` | Insère un enregistrement et retourne l'ID inséré (`last_insert_rowid`), `true` ou `false`. |
+| `update` | `update(tableName, data, condition, params = [])` | `Promise<number>` | Met à jour les lignes correspondant à `condition` et retourne le nombre de lignes modifiées. |
+| `delete` | `delete(tableName, condition, params = [])` | `Promise<number>` | Supprime les lignes correspondant à `condition` et retourne le nombre de lignes supprimées. |
 | `getTableFields` | `getTableFields(tableName)` | `Promise<Array<string>>` | Retourne la liste des noms de colonnes d'une table (`PRAGMA table_info`). |
-| `getPrimaryKey` | `getPrimaryKey(tableName)` | `Promise<Object\|null>` | Retourne les métadonnées de la clé primaire (`{ name, type, isAutoIncrement }`). |
-| `getNextId` | `getNextId(tableName)` | `Promise<number>` | Calcule le prochain identifiant numérique (`MAX(pk) + 1`). |
-| `generatePrimaryKeyValue` | `generatePrimaryKeyValue(tableName)` | `Promise<string\|number\|null>` | Génère une valeur de clé primaire adaptée au type de la colonne (entier ou chaîne). |
-| `getDbStruct` | `getDbStruct()` | `Promise<Object>` | Retourne la structure complète des tables et colonnes de la base. |
-| `export` | `export()` | `Uint8Array\|null` | Exporte la base SQLite en mémoire sous forme de tableau d'octets. |
-| `exportBase64` | `exportBase64()` | `string` | Exporte la base SQLite sous forme de chaîne Base64. |
-| `clear` | `clear()` | `Promise<boolean>` | Vide toutes les tables utilisateur de la base. |
-| `deleteDb` | `deleteDb()` | `Promise<boolean>` | Supprime ou réinitialise complètement la base de données. |
-| `buildSearchClause` | `buildSearchClause(queryText, fields)` | `{ where, order, params }\|null` | Construit une clause SQL `WHERE` / `ORDER BY` paramétrée pour la recherche textuelle pondérée. |
-| `buildLimitClause` | `buildLimitClause(limit, offset = 0)` | `string` | Construit une clause SQL `LIMIT` / `OFFSET` pour la pagination. |
+| `getPrimaryKey` | `getPrimaryKey(tableName)` | `Promise<string\|string[]\|null>` | Retourne le nom de la clé primaire (ou un tableau ordonné si composite). |
+| `getNextId` | `getNextId(tableName)` | `Promise<number>` | Calcule le prochain identifiant numérique (`sqlite_sequence` ou `MAX(pk) + 1`). |
+| `generatePrimaryKeyValue` | `generatePrimaryKeyValue(tableName)` | `Promise<number>` | Génère une valeur de clé primaire (`MAX(pk) + 1`). |
+| `getDbStruct` | `getDbStruct()` | `Promise<Array<NSqlTableStruct>>` | Retourne la structure complète des tables et colonnes de la base. |
+| `export` | `export()` | `Promise<Uint8Array\|null>` | Exporte la base SQLite sous forme de tableau d'octets. |
+| `exportBase64` | `exportBase64()` | `Promise<string>` | Exporte la base SQLite sous forme de chaîne Base64. |
+| `clear` | `clear()` | `Promise<boolean>` | Supprime les données de toutes les tables utilisateur et réinitialise `sqlite_sequence`. |
+| `deleteDb` | `deleteDb()` | `Promise<boolean>` | Supprime toutes les tables utilisateur de la base. |
+| `buildSearchClause` | `buildSearchClause(queryText, fields)` | `{ where, order, params }\|null` | Construit une clause SQL `WHERE` / `ORDER BY` pondérée avec échappement `LIKE`. |
+| `buildLimitClause` | `buildLimitClause(limit, offset = 0)` | `string` | Construit une clause SQL `LIMIT` / `OFFSET`. |
+| `destroy` | `destroy()` | `void` | Ferme la base, réinitialise l'état et nettoie les écouteurs `NObject`. |
 
 #### Exemple
 ```javascript
-import { NUtil } from '@nlib/js-backend';
+import { NSql } from '@nlib/js-backend';
 
-const sql = NUtil.db.sql;
-await sql.init();
+const db = new NSql();
 
-await sql.createTable('products', `
+await db.init({
+    name: 'shop_db',
+    wasmPath: '/assets/sql-wasm.wasm'
+});
+await db.createTable('products', `
     CREATE TABLE IF NOT EXISTS products (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         title TEXT NOT NULL,
@@ -1107,76 +1034,71 @@ await sql.createTable('products', `
     )
 `);
 
-// Écouter les insertions sur la table 'products'
-sql.event.on('insert:products', ({ data }) => {
-    console.log('Produit inséré :', data);
-});
-
-// Insertion simple et en lot
-await sql.insert('products', { title: 'Clavier mécanique', price: 89.99 });
-await sql.insert('products', [
-    { title: 'Souris sans fil', price: 39.50 },
-    { title: 'Écran 27 pouces', price: 249.00 }
-]);
-
-// Sélection avec paramètres préparés
-const chers = await sql.select('SELECT * FROM products WHERE price > ?', [50]);
-const unProduit = await sql.selectOne('SELECT * FROM products WHERE id = ?', [1]);
-
-// Mise à jour et suppression
-await sql.update('products', { price: 79.99 }, 'id = ?', [1]);
-await sql.delete('products', 'price < ?', [40]);
+await db.insert('products', { title: 'Clavier mécanique', price: 89.99 });
+const chers = await db.select('SELECT * FROM products WHERE price > ?', [50]);
+const res = await db.execute('UPDATE products SET price = ? WHERE id = ?', [79.99, 1]);
+console.log('Modifiées :', res?.rowsModified);
+await db.delete('products', 'price < ?', [40]);
 ```
 
 ---
 
-### 7.3. Classe `NIDB` (`database/NIDB.js`)
+### 7.3. Classe `NIndexedDB` (`database/NIndexedDB.js`)
 
-Moteur NoSQL statique asynchrone basé sur IndexedDB avec magasin unique `ntable(id, data)` et chiffrement local optionnel via `NCrypto.encryptLocal()` / `NCrypto.decryptLocal()` (AES-256-GCM).
+Moteur NoSQL asynchrone multi-stores et multi-instances héritant de `NObject`, basé sur IndexedDB avec migrations d'index et chiffrement local optionnel via `NCrypto.encryptLocal()` / `NCrypto.decryptLocal()` (AES-256-GCM).
 
-#### Configuration
-- Via `NConfig` : `NConfig.configure({ idb: { name: 'mon_app_db', version: 1 } })`
+#### Constructeur
+- `new NIndexedDB(options = {})` : options `name` (`'nlib_db'`), `version` (`1`), `stores`, `encryptKey` (`false`), `encryptData` (`false`).
 
-#### Propriétés (Getters statiques)
-| Propriété | Type | Description |
-| :--- | :--- | :--- |
-| `name` | `string` | Nom résolu de la base IndexedDB (`NConfig.getString(['idb', 'name'])`). |
-| `version` | `number` | Version actuelle de la base (`NConfig.getInt(['idb', 'version'], 1)`). |
-| `isAvailable` | `boolean` | Indique si l'API `indexedDB` est disponible dans l'environnement. |
-| `isOpen` | `boolean` | Indique si la connexion à la base IndexedDB est ouverte. |
+#### Propriétés (Getters statiques et d'instance)
+| Propriété | Portée | Type | Description |
+| :--- | :--- | :--- | :--- |
+| `isAvailable` | Statique / Instance | `boolean` | Indique si l'API `indexedDB` est disponible dans l'environnement. |
+| `name` | Instance | `string` | Nom logique de la base IndexedDB. |
+| `version` | Instance | `number` | Version du schéma IndexedDB (`>= 1`). |
+| `isOpen` | Instance | `boolean` | Indique si une connexion native `IDBDatabase` est ouverte. |
+| `storeNames` | Instance | `string[]` | Liste des noms des Object Stores disponibles dans la base ouverte. |
+| `isKeyEncrypted` | Instance | `boolean` | Indique si le chiffrement des clés est activé par défaut. |
+| `isDataEncrypted` | Instance | `boolean` | Indique si le chiffrement des données est activé par défaut. |
 
-#### Méthodes statiques
-Toutes les opérations retournent un objet normalisé `{ ok, data, error, code }`.
-
+#### Méthodes d'instance
 | Méthode | Signature | Retour | Description |
 | :--- | :--- | :--- | :--- |
-| `open` | `open()` | `Promise<NIDBResponse>` | Ouvre la base IndexedDB et crée le magasin `ntable(id, data)`. |
-| `close` | `close()` | `NIDBResponse` | Ferme la connexion IndexedDB active. |
-| `deleteDatabase` | `deleteDatabase()` | `Promise<NIDBResponse>` | Supprime complètement la base IndexedDB du navigateur. |
-| `destroy` | `destroy()` | `void` | Ferme la connexion active de `NIDB`. |
-| `add` | `add(id, data, options = {})` | `Promise<NIDBResponse>` | Insère un nouvel enregistrement `{ id, data }` dans `ntable` (échoue si `id` existe déjà). |
-| `put` | `put(id, data, options = {})` | `Promise<NIDBResponse>` | Insère ou met à jour `{ id, data }` dans `ntable` (`{ encryptKey, encryptData }`). |
-| `putMany` | `putMany(items = [], options = {})` | `Promise<NIDBResponse>` | Insère ou met à jour plusieurs entrées `{ id, data }` en une seule transaction. |
-| `get` | `get(id, options = {})` | `Promise<NIDBResponse>` | Récupère et déchiffre la donnée `data` associée à `id`. |
-| `getAll` | `getAll(query, count)` | `Promise<NIDBResponse>` | Récupère et déchiffre tous les enregistrements `{ id, data }` de `ntable`. |
-| `getAllKeys` | `getAllKeys(query, count)` | `Promise<NIDBResponse>` | Récupère toutes les clés `id` de `ntable`. |
-| `count` | `count(query)` | `Promise<NIDBResponse>` | Retourne le nombre d'enregistrements contenus dans `ntable`. |
-| `delete` | `delete(id, options = {})` | `Promise<NIDBResponse>` | Supprime un enregistrement par sa clé `id`. |
-| `deleteMany` | `deleteMany(keys, options = {})` | `Promise<NIDBResponse>` | Supprime plusieurs clés en une seule transaction. |
-| `clear` | `clear()` | `Promise<NIDBResponse>` | Vide tous les enregistrements de `ntable`. |
-| `cursor` | `cursor(callback, options = {})` | `Promise<NIDBResponse>` | Parcourt `ntable` via curseur (`callback(data, id, cursor)`). |
+| `open` | `open()` | `Promise<boolean>` | Ouvre la base IndexedDB. |
+| `close` | `close()` | `boolean` | Ferme la connexion IndexedDB active et vide le cache interne. |
+| `deleteDatabase` | `deleteDatabase()` | `Promise<boolean>` | Ferme la connexion et supprime la base IndexedDB. |
+| `destroy` | `destroy()` | `void` | Ferme la connexion et nettoie les écouteurs `NObject`. |
+| `add` | `add(storeName, value, keyOrOptions?, options = {})` | `Promise<IDBValidKey\|null>` | Insère un nouvel élément dans `storeName` et retourne sa clé. |
+| `put` | `put(storeName, value, keyOrOptions?, options = {})` | `Promise<IDBValidKey\|null>` | Insère ou met à jour un élément dans `storeName` et retourne sa clé. |
+| `get` | `get(storeName, key, options = {})` | `Promise<any\|null>` | Récupère et déchiffre l'élément associé à `key`. |
+| `getAll` | `getAll(storeName, query?, count?, options = {})` | `Promise<Array<any>>` | Récupère et déchiffre tous les éléments de `storeName`. |
+| `getAllKeys` | `getAllKeys(storeName, query?, count?, options = {})` | `Promise<Array<IDBValidKey>>` | Récupère toutes les clés primaires de `storeName` en clair. |
+| `delete` | `delete(storeName, key, options = {})` | `Promise<boolean>` | Supprime un élément par sa clé primaire. |
+| `clear` | `clear(storeName)` | `Promise<boolean>` | Vide tous les enregistrements de `storeName`. |
+| `count` | `count(storeName, query?, options = {})` | `Promise<number>` | Compte les enregistrements présents dans `storeName`. |
+| `getByIndex` | `getByIndex(storeName, indexName, key, options = {})` | `Promise<any\|null>` | Récupère le premier élément correspondant sur un index secondaire. |
+| `getAllByIndex` | `getAllByIndex(storeName, indexName, query?, count?, options = {})` | `Promise<Array<any>>` | Récupère tous les éléments correspondant sur un index secondaire. |
+| `getAllKeysByIndex` | `getAllKeysByIndex(storeName, indexName, query?, count?, options = {})` | `Promise<Array<IDBValidKey>>` | Récupère les clés primaires correspondant sur un index secondaire. |
+| `countByIndex` | `countByIndex(storeName, indexName, query?)` | `Promise<number>` | Compte les éléments correspondant sur un index secondaire. |
+| `putMany` | `putMany(storeName, items, options = {})` | `Promise<number>` | Insère ou met à jour plusieurs éléments en une seule transaction. |
+| `deleteMany` | `deleteMany(storeName, keys, options = {})` | `Promise<number>` | Supprime plusieurs clés en une seule transaction. |
+| `cursor` | `cursor(storeName, callback, options = {})` | `Promise<number>` | Parcourt `storeName` via curseur et retourne le nombre d'éléments visités. |
 
 #### Exemple
 ```javascript
-import { NIDB, NConfig } from '@nlib/js-backend';
+import { NIndexedDB } from '@nlib/js-backend';
 
-NConfig.configure({
-    idb: { name: 'secure_db', version: 1 }
+const db = new NIndexedDB({
+    name: 'secure_db',
+    version: 1,
+    stores: [
+        { name: 'sessions', keyPath: 'id', indexes: [{ name: 'by_role', keyPath: 'role' }] }
+    ]
 });
 
-await NIDB.put('sess_01', { token: 'xyz-987', role: 'admin' }, { encryptKey: true, encryptData: true });
-const session = await NIDB.get('sess_01', { encryptKey: true });
-console.log(session.data); // { token: 'xyz-987', role: 'admin' }
+await db.put('sessions', { id: 'sess_01', token: 'xyz-987', role: 'admin' }, { encryptKey: true, encryptData: true });
+const session = await db.get('sessions', 'sess_01', { encryptKey: true });
+console.log(session); // { id: 'sess_01', token: 'xyz-987', role: 'admin' }
 ```
 
 ---
@@ -1186,7 +1108,7 @@ console.log(session.data); // { token: 'xyz-987', role: 'admin' }
 Gestionnaire statique de stockage synchrone clé-valeur (`localStorage`, `sessionStorage` ou repli mémoire `'memory'`) supportant l'expiration automatique (TTL), le préfixage des clés et l'isolation par contexte applicatif (`context`, `withContext()`).
 
 #### Configuration
-- Le préfixe et le contexte sont lus dynamiquement depuis `NConfig` (`name` → `prefix`, `context` → `context`).
+- Le contexte applicatif (utilisé comme préfixe `context:`) est configuré via `NStorage.setContext(context)` ou isolé ponctuellement avec `NStorage.withContext(context)`.
 - Le pilote est résolu automatiquement dans l'ordre : `localStorage`, puis `sessionStorage`, puis `memory`.
 - Le TTL est défini au moment de chaque appel à `set(key, value, ttl = 0)`.
 
@@ -1195,13 +1117,13 @@ Gestionnaire statique de stockage synchrone clé-valeur (`localStorage`, `sessio
 | :--- | :--- | :--- |
 | `driver` | `'localStorage'\|'sessionStorage'\|'memory'\|null` | Pilote de stockage actuellement actif. |
 | `isAvailable` | `boolean` | Indique si le stockage est opérationnel. |
-| `prefix` | `string` | Préfixe technique dérivé de `NConfig.getString('name', '')`. |
-| `context` | `string` | Contexte applicatif dérivé de `NConfig.getString('context', '')`. |
-| `length` | `number` | Nombre d'entrées appartenant au préfixe et au contexte actuels. |
+| `context` | `string` | Contexte applicatif actif (préfixe de clé). |
+| `length` | `number` | Nombre d'entrées actives appartenant au contexte actuel. |
 
 #### Méthodes statiques
 | Méthode | Signature | Retour | Description |
 | :--- | :--- | :--- | :--- |
+| `setContext` | `setContext(context = '')` | `typeof NStorage` | Définit le contexte applicatif actif utilisé comme préfixe des clés. |
 | `withContext` | `withContext(context)` | `Object` | Retourne une façade isolée dans le contexte spécifié. |
 | `set` | `set(key, value, ttl = 0)` | `boolean` | Enregistre une valeur avec TTL optionnel en secondes (`0` = sans expiration). |
 | `get` | `get(key, defaultValue = null)` | `any` | Récupère une valeur (retourne `defaultValue` si absente ou expirée). |
@@ -1212,22 +1134,108 @@ Gestionnaire statique de stockage synchrone clé-valeur (`localStorage`, `sessio
 | `getArray` | `getArray(key, defaultValue = [])` | `Array` | Récupère une valeur sous forme de tableau. |
 | `has` | `has(key)` | `boolean` | Vérifie si une clé existe et n'est pas expirée. |
 | `remove` | `remove(key)` | `boolean` | Supprime une clé du stockage. |
-| `keys` | `keys()` | `Array<string>` | Liste toutes les clés du contexte courant. |
-| `clear` | `clear()` | `boolean` | Supprime uniquement les entrées du préfixe et contexte actuels. |
+| `keys` | `keys()` | `Array<string>` | Liste toutes les clés actives du contexte courant. |
+| `clear` | `clear()` | `boolean` | Supprime uniquement les entrées du contexte actuel. |
 | `toObject` | `toObject()` | `Object<string, any>` | Exporte toutes les entrées actives du contexte sous forme d'objet. |
-| `destroy` | `destroy()` | `void` | Réinitialise le pilote et le stockage mémoire. |
+| `destroy` | `destroy()` | `void` | Réinitialise le pilote, le contexte et le stockage mémoire. |
 
 #### Exemple
 ```javascript
-import { NConfig, NStorage } from '@nlib/js-backend';
+import { NStorage } from '@nlib/js-backend';
 
-NConfig.configure({ name: 'my_pos', context: 'admin' });
+NStorage.setContext('admin');
 NStorage.set('user_theme', { mode: 'dark', contrast: 'high' }, 3600);
 
 const theme = NStorage.getJson('user_theme', { mode: 'light' });
 console.log(theme.mode); // 'dark'
 console.log(NStorage.keys()); // ['user_theme']
 NStorage.remove('user_theme');
+```
+
+---
+
+### 7.5. Classe `NCookie` (`database/NCookie.js`)
+
+Gestionnaire statique de cookies HTTP côté client (`document.cookie`) avec repli mémoire (`'memory'`) hors navigateur prenant en charge l'expiration (`maxAge`, `days`, `expires`).
+
+#### Propriétés (Getters statiques)
+| Propriété | Type | Description |
+| :--- | :--- | :--- |
+| `isAvailable` | `boolean` | Indique si l'API `document.cookie` est disponible. |
+| `driver` | `'cookie'\|'memory'` | Moteur de stockage actif. |
+| `length` | `number` | Nombre de cookies accessibles. |
+
+#### Méthodes statiques
+| Méthode | Signature | Retour | Description |
+| :--- | :--- | :--- | :--- |
+| `set` | `set(name, value, options = {})` | `boolean` | Enregistre un cookie avec sa valeur et ses attributs (`maxAge`, `days`, `expires`, `path`, `domain`, `secure`, `sameSite`). |
+| `get` | `get(name, defaultValue = null)` | `any` | Lit et décode la valeur d'un cookie. |
+| `getString` | `getString(name, defaultValue = '')` | `string` | Lit un cookie sous forme de chaîne de caractères. |
+| `getNumber` | `getNumber(name, defaultValue = 0)` | `number` | Lit un cookie sous forme de nombre. |
+| `getBoolean` | `getBoolean(name, defaultValue = false)` | `boolean` | Lit un cookie sous forme de booléen. |
+| `getJson` | `getJson(name, defaultValue = {})` | `Object` | Lit un cookie sous forme d'objet JSON. |
+| `getArray` | `getArray(name, defaultValue = [])` | `Array` | Lit un cookie sous forme de tableau JSON. |
+| `has` | `has(name)` | `boolean` | Vérifie si un cookie existe. |
+| `remove` | `remove(name, options = {})` | `boolean` | Supprime un cookie par son nom (`path`, `domain`). |
+| `clear` | `clear(options = {})` | `boolean` | Supprime tous les cookies accessibles. |
+| `keys` | `keys()` | `Array<string>` | Retourne la liste des noms de cookies accessibles. |
+| `toObject` | `toObject()` | `Object<string, any>` | Exporte tous les cookies décodés sous forme de dictionnaire. |
+| `destroy` | `destroy()` | `void` | Réinitialise le stockage mémoire interne. |
+
+#### Exemple
+```javascript
+import { NCookie } from '@nlib/js-backend';
+
+NCookie.set('prefs', { lang: 'fr', dark: true }, { days: 30, sameSite: 'Lax' });
+console.log(NCookie.getJson('prefs').lang); // 'fr'
+NCookie.remove('prefs');
+```
+
+---
+
+### 7.6. Classe `NIDB` (`database/NIDB.js`)
+
+Façade statique d'accès au magasin IndexedDB global par défaut (`ntable`), s'appuyant sur une instance partagée de `NIndexedDB`.
+
+#### Propriétés statiques
+| Propriété | Accès | Type | Description |
+| :--- | :--- | :--- | :--- |
+| `isAvailable` | Lecture seule | `boolean` | Indique si l'API `indexedDB` est disponible dans l'environnement. |
+| `instance` | Lecture seule | `NIndexedDB` | Instance globale partagée de `NIndexedDB`. |
+| `dbName` | Lecture / Écriture | `string` | Nom de la base IndexedDB globale (défaut `'nlib_db'`). |
+| `version` | Lecture / Écriture | `number` | Version du schéma IndexedDB globale (défaut `1`). |
+| `storeName` | Lecture seule | `string` | Nom du magasin global par défaut (`'ntable'`). |
+| `isOpen` | Lecture seule | `boolean` | Indique si la connexion IndexedDB globale est ouverte. |
+
+#### Méthodes statiques
+| Méthode | Signature | Retour | Description |
+| :--- | :--- | :--- | :--- |
+| `open` | `static async open()` | `Promise<boolean>` | Ouvre la connexion à la base IndexedDB globale. |
+| `close` | `static close()` | `void` | Ferme la connexion à la base IndexedDB globale. |
+| `deleteDatabase` | `static async deleteDatabase()` | `Promise<boolean>` | Supprime intégralement la base IndexedDB globale. |
+| `add` | `static async add(key, data, options = {})` | `Promise<IDBValidKey\|null>` | Ajoute un nouvel enregistrement dans le magasin global. |
+| `put` | `static async put(key, data, options = {})` | `Promise<IDBValidKey\|null>` | Insère ou met à jour un enregistrement dans le magasin global. |
+| `get` | `static async get(key)` | `Promise<any\|null>` | Récupère la donnée associée à une clé dans le magasin global. |
+| `has` | `static async has(key)` | `Promise<boolean>` | Vérifie la présence d'une clé dans le magasin global. |
+| `getAll` | `static async getAll()` | `Promise<Array<any>>` | Récupère toutes les données stockées dans le magasin global. |
+| `getAllKeys` | `static async getAllKeys()` | `Promise<Array<IDBValidKey>>` | Récupère toutes les clés stockées dans le magasin global. |
+| `delete` | `static async delete(key)` | `Promise<boolean>` | Supprime un enregistrement par sa clé dans le magasin global. |
+| `clear` | `static async clear()` | `Promise<boolean>` | Vide intégralement le magasin global. |
+| `count` | `static async count()` | `Promise<number>` | Compte le nombre d'enregistrements dans le magasin global. |
+| `putMany` | `static async putMany(items)` | `Promise<number>` | Enregistre plusieurs entrées en lot (`{ key, data }`). |
+| `deleteMany` | `static async deleteMany(keys)` | `Promise<number>` | Supprime plusieurs clés en lot dans le magasin global. |
+| `cursor` | `static async cursor(callback)` | `Promise<number>` | Parcourt les enregistrements du magasin global via un curseur `(data, key)`. |
+
+#### Exemple
+```javascript
+import { NIDB } from '@nlib/js-backend';
+
+NIDB.dbName = 'mon_app_db';
+NIDB.version = 2;
+
+await NIDB.put('user_1', { name: 'Alice' });
+const user = await NIDB.get('user_1');
+console.log(user?.name); // 'Alice'
 ```
 
 ---
@@ -1366,76 +1374,62 @@ const tailleTotale = await NDir.size('projets');
 
 ### 9.1. Classe `NCache` (`cache/NCache.js`)
 
-Système statique de mise en cache unifié utilisant un seul moteur actif selon la priorité suivante :
-1. `'native'` : pont natif (`type: ['app', 'cache', action]`).
-2. `'caches'` : API `CacheStorage` du navigateur / Service Worker (`caches.open`).
-3. `'idb'` : base `NIndexedDB`.
-4. `'store'` : stockage `NStorage` (`localStorage`).
-5. `'memory'` : cache LRU en mémoire vive.
+Gestionnaire statique de cache pour les réponses réseau basé sur l'API `CacheStorage`.
 
-#### Configuration & Propriétés statiques
-- `NCache.configure({ maxMemoryEntries = 500, defaultTtl = 0, defaultNamespace = 'default', cacheStorageName = 'nlib-cache-v1' })`
-
-| Propriété | Type | Description |
-| :--- | :--- | :--- |
-| `driver` | `string` | Moteur unique utilisé (`'native'`, `'caches'`, `'idb'`, `'store'` ou `'memory'`). |
-| `isNativeAvailable` | `boolean` | Indique si le moteur natif est disponible. |
-| `isCacheStorageAvailable` | `boolean` | Indique si l'API `CacheStorage` est disponible. |
-| `isIdbAvailable` | `boolean` | Indique si `NIndexedDB` est disponible. |
-| `isStoreAvailable` | `boolean` | Indique si `NStorage` est disponible. |
-| `stats` | `Object` | Statistiques d'utilisation (`{ driver, hits, misses, totalRequests, hitRate }`). |
+#### Configuration
+- `NCache.configure({ cacheName = 'nlib-cache-v1', hostDir = '' })`
 
 #### Méthodes statiques
 | Méthode | Signature | Retour | Description |
 | :--- | :--- | :--- | :--- |
-| `configure` | `configure(options = {})` | `void` | Configure les paramètres globaux par défaut de `NCache`. |
-| `set` | `set(key, value, options = {})` | `Promise<boolean>` | Met en cache une valeur (options : `{ ttl, namespace, tags, mimeType, driver }`). |
-| `get` | `get(key, options = {})` | `Promise<any>` | Récupère une valeur en cache (retourne `options.fallback` si absente ou expirée). |
-| `has` | `has(key, options = {})` | `Promise<boolean>` | Vérifie si une entrée valide existe dans le cache. |
-| `remember` / `getOrSet` | `remember(key, ttlOrOptions, factoryFn)` | `Promise<any>` | Retourne la valeur en cache si elle existe, sinon exécute `factoryFn()`, met le résultat en cache et le retourne. |
-| `delete` / `remove` | `delete(key, options = {})` | `Promise<boolean>` | Supprime une entrée du cache. |
-| `clearByTag` | `clearByTag(tag, options = {})` | `Promise<number>` | Supprime toutes les entrées associées à un tag et retourne le nombre d'éléments supprimés. |
-| `prune` | `prune(options = {})` | `Promise<number>` | Supprime toutes les entrées dont le TTL a expiré. |
-| `keys` | `keys(options = {})` | `Promise<Array<string>>` | Liste toutes les clés actives d'un `namespace`. |
-| `clear` | `clear(options = {})` | `Promise<boolean>` | Vide toutes les entrées d'un `namespace` (ou tout le cache si `namespace` est omis). |
-| `putResponse` | `putResponse(url, responseOrData, options = {})` | `Promise<boolean>` | Met en cache une `Response` HTTP ou des données associées à une URL. |
-| `matchUrl` | `matchUrl(url, options = {})` | `Promise<any>` | Recherche une réponse mise en cache pour une URL (`format: 'response'` pour obtenir une `Response`). |
-| `cacheUrl` | `cacheUrl(url, options = {})` | `Promise<any>` | Récupère une URL sur le réseau (ou sert le cache si déjà présent) et l'enregistre. |
-| `deleteUrl` | `deleteUrl(url, options = {})` | `Promise<boolean>` | Supprime une URL mise en cache. |
-| `cacheFile` | `cacheFile(keyOrPath, data, options = {})` | `Promise<boolean>` | Met en cache un fichier binaire, texte ou `Blob` avec son type MIME. |
-| `getFile` | `getFile(keyOrPath, options = {})` | `Promise<any>` | Récupère un fichier du cache au format souhaité (`format: 'bytes' \| 'text' \| 'base64' \| 'dataUrl' \| 'blob'`). |
+| `configure` | `configure(options = {})` | `void` | Configure `cacheName` et `hostDir`. |
+| `hasCacheApi` | `hasCacheApi()` | `boolean` | Indique si l'API `CacheStorage` est disponible. |
+| `getCacheName` | `getCacheName()` | `string` | Retourne le nom du cache configuré. |
+| `getHostDir` | `getHostDir()` | `string` | Retourne le répertoire hôte configuré. |
+| `openCache` | `openCache()` | `Promise<Cache\|null>` | Ouvre le coffre `CacheStorage` actif. |
+| `put` | `put(url, response)` | `Promise<boolean>` | Enregistre une `Response` associée à une URL dans le cache. |
+| `match` | `match(url, options = {})` | `Promise<Response\|null>` | Récupère une réponse mise en cache. |
+| `has` | `has(url)` | `Promise<boolean>` | Vérifie la présence d'une ressource dans le cache. |
+| `delete` | `delete(url)` | `Promise<boolean>` | Supprime une ressource du cache. |
+| `keys` | `keys()` | `Promise<Array<string>>` | Liste les URLs stockées dans le cache actif. |
+| `deleteOldCaches` | `deleteOldCaches()` | `Promise<number>` | Supprime les anciens caches différents du cache courant. |
+| `deleteCache` | `deleteCache()` | `Promise<boolean>` | Supprime le cache `CacheStorage` courant. |
 
 #### Exemple
 ```javascript
 import { NCache } from '@nlib/js-backend';
 
-// Mise en cache avec tags et TTL de 5 minutes (300s)
-await NCache.set('profil_42', { id: 42, nom: 'Jean' }, {
-    ttl: 300,
-    tags: ['utilisateurs', 'equipe_a']
-});
+NCache.configure({ cacheName: 'mon-app-v2', hostDir: '/mon-app' });
 
-// Patron remember (calcule uniquement en cas de cache miss)
-const stats = await NCache.remember('dashboard_stats', 60, async () => {
-    return { ventes: 128, visiteurs: 4500 };
+// Enregistrer une réponse réseau dans CacheStorage
+const response = new Response(JSON.stringify({ ok: true }), {
+    headers: { 'content-type': 'application/json' }
 });
+await NCache.put('/mon-app/api/status.json', response);
 
-// Invalidation par tag
-await NCache.clearByTag('equipe_a');
+// Lire la réponse depuis le cache
+const cached = await NCache.match('/mon-app/api/status.json');
+if (cached) {
+    console.log(await cached.json());
+}
+
+// Nettoyer une entrée ou les anciennes versions du cache
+await NCache.delete('/mon-app/api/status.json');
+await NCache.deleteOldCaches();
 ```
 
 ---
 
 ## 10. Dossier `requests/`
 
-Ce dossier gère les communications réseau HTTP/WebSocket chiffrées (`NNetwork`), la synchronisation entre tables SQLite locales et serveur distant (`NTableRequest`), ainsi que l'orchestration multi-tables (`NRequestManager`).
+Ce dossier gère les communications réseau HTTP/WebSocket chiffrées (`NNetwork`), la synchronisation entre tables SQLite locales et serveur distant (`NTableRequest`), ainsi que l'orchestration multi-tables (`NRequest`).
 
 ### 10.1. Classe `NNetwork` (`requests/NNetwork.js`)
 
-Gestionnaire statique de requêtes HTTP (`fetch`, `XMLHttpRequest` et pont natif OS) intégrant le chiffrement client-serveur via `NCrypto` (hybride asymétrique `RSA-OAEP` + `AES-256-CBC` ou asymétrique `RSA-OAEP`) avec sauvegarde automatique des clés chiffrées localement dans `NIndexedDB`.
+Gestionnaire statique de requêtes HTTP (`fetch`, `XMLHttpRequest` et pont natif OS) intégrant le chiffrement hybride interne (`NCrypto`) avec persistance locale de la paire de clés client via `NIDB` et négociation de la clé publique serveur par session.
 
 #### Configuration & Propriétés statiques
-- `NNetwork.configure({ driver, baseUrl, timeout, headers, encrypt, authUrl, modulusLength, cryptoHash })`
+- `NNetwork.configure({ driver, baseUrl, timeout, headers })`
 
 | Propriété | Type | Description |
 | :--- | :--- | :--- |
@@ -1446,41 +1440,38 @@ Gestionnaire statique de requêtes HTTP (`fetch`, `XMLHttpRequest` et pont natif
 #### Méthodes cryptographiques
 | Méthode | Signature | Retour | Description |
 | :--- | :--- | :--- | :--- |
-| `requestAuthentication` | `requestAuthentication(url = null, options = {})` | `Promise<Object\|boolean>` | Négocie l'échange de clés publiques RSA client ↔ serveur. |
-| `generateClientKeyPair` | `generateClientKeyPair(options = {})` | `Promise<CryptoKeyPair\|null>` | Génère une paire de clés RSA client (`CryptoKey`) et la persiste dans IndexedDB. |
-| `setServerPublicKey` | `setServerPublicKey(publicKey)` | `Promise<boolean>` | Définit la clé publique RSA du serveur (`CryptoKey` ou PEM converti en `CryptoKey`). |
-| `setClientKeyPair` | `setClientKeyPair(publicKey, privateKey)` | `Promise<boolean>` | Configure la paire de clés RSA du client (`privateKey` en `CryptoKey`). |
-| `encryptPayload` | `encryptPayload(data, options = {})` | `Promise<Object>` | Chiffre une charge utile avec la clé publique serveur (`NCrypto.encrypt`). |
-| `decryptPayload` | `decryptPayload(encryptedPayload, options = {})` | `Promise<string>` | Déchiffre une charge utile reçue du serveur (`NCrypto.decrypt`). |
-| `hasServerPublicKey` | `hasServerPublicKey()` | `boolean` | Indique si la clé publique serveur (`CryptoKey`) est chargée. |
-| `getServerPublicKey` | `getServerPublicKey()` | `CryptoKey\|null` | Retourne la clé publique serveur (`CryptoKey`). |
-| `getClientKeyPair` | `getClientKeyPair()` | `Promise<CryptoKeyPair\|null>` | Retourne la paire de clés RSA du client (`CryptoKey`). |
-| `clearCryptoSession` | `clearCryptoSession()` | `Promise<void>` | Efface les clés en mémoire et dans IndexedDB. |
+| `requestAuthentication` | `requestAuthentication(params = {})` | `Promise<Object\|boolean>` | Envoie un `POST` sur `baseUrl` (`type: 'NNETWORK_AUTHENTIFICATION'`) avec la clé publique client et mémorise la clé publique serveur. |
+| `clearCryptoSession` | `clearCryptoSession()` | `Promise<void>` | Efface la clé serveur en mémoire et supprime la paire de clés client dans `NIDB`. |
 
 #### Méthodes HTTP et transferts de fichiers
+Toutes les méthodes reçoivent un unique objet `params` (incluant `url`, `body`, `urls`, `file`, `files`, etc.) et retournent une réponse normalisée `{ status, httpStatus, statusText, headers, data, code, error }`.
+
 | Méthode | Signature | Retour | Description |
 | :--- | :--- | :--- | :--- |
-| `configure` | `configure(options = {})` | `void` | Configure les paramètres globaux par défaut de `NNetwork`. |
-| `request` | `request(url, options = {})` | `Promise<Object>` | Exécute une requête HTTP complète et retourne `{ ok, status, statusText, headers, data }`. |
-| `get` | `get(url, options = {})` | `Promise<Object>` | Exécute une requête `GET`. |
-| `post` | `post(url, body, options = {})` | `Promise<Object>` | Exécute une requête `POST` (chiffre automatiquement si `options.encrypt` est actif). |
-| `put` | `put(url, body, options = {})` | `Promise<Object>` | Exécute une requête `PUT`. |
-| `patch` | `patch(url, body, options = {})` | `Promise<Object>` | Exécute une requête `PATCH`. |
-| `delete` | `delete(url, options = {})` | `Promise<Object>` | Exécute une requête `DELETE`. |
-| `head` | `head(url, options = {})` | `Promise<Object>` | Exécute une requête `HEAD`. |
-| `getFileInfo` / `getFilesInfo` | `getFileInfo(url, options = {})` | `Promise<Object>` | Récupère les métadonnées d'un ou plusieurs fichiers distants. |
-| `downloadFile` / `downloadFiles` | `downloadFile(url, options = {})` | `Promise<Object>` | Télécharge un ou plusieurs fichiers (direct ou par tranches de 1 Mo max). |
-| `uploadFile` / `uploadFiles` | `uploadFile(url, file, options = {})` | `Promise<Object>` | Téléverse un ou plusieurs fichiers (direct ou par tranches de 1 Mo max). |
+| `configure` | `configure(params = {})` | `void` | Configure les paramètres globaux par défaut de `NNetwork`. |
+| `request` | `request(params = {})` | `Promise<NNetworkResponse>` | Exécute une requête HTTP complète (chiffrement/déchiffrement automatiques si `params.encrypt` est actif). |
+| `get` | `get(params = {})` | `Promise<NNetworkResponse>` | Exécute une requête `GET`. |
+| `post` | `post(params = {})` | `Promise<NNetworkResponse>` | Exécute une requête `POST`. |
+| `put` | `put(params = {})` | `Promise<NNetworkResponse>` | Exécute une requête `PUT`. |
+| `patch` | `patch(params = {})` | `Promise<NNetworkResponse>` | Exécute une requête `PATCH`. |
+| `delete` | `delete(params = {})` | `Promise<NNetworkResponse>` | Exécute une requête `DELETE`. |
+| `head` | `head(params = {})` | `Promise<NNetworkResponse>` | Exécute une requête `HEAD`. |
+| `getFileInfo` / `getFilesInfo` | `getFileInfo(params = {})` | `Promise<Object\|Array>` | Récupère les métadonnées d'un ou plusieurs fichiers distants. |
+| `downloadFile` / `downloadFiles` | `downloadFile(params = {})` | `Promise<Object\|Array>` | Télécharge un ou plusieurs fichiers (direct ou par tranches). |
+| `uploadFile` / `uploadFiles` | `uploadFile(params = {})` | `Promise<Object\|Array>` | Téléverse un ou plusieurs fichiers (direct ou par tranches). |
 
 #### Exemple
 ```javascript
 import { NNetwork } from '@nlib/js-backend';
 
 NNetwork.configure({ baseUrl: 'https://api.exemple.com', timeout: 15000 });
-await NNetwork.requestAuthentication('/auth');
 
-const res = await NNetwork.post('/orders', { item: 'Laptop', qty: 1 }, { encrypt: true });
-if (res.ok) {
+const res = await NNetwork.post({
+    url: '/orders',
+    body: { item: 'Laptop', qty: 1 },
+    encrypt: true
+});
+if (res.status) {
     console.log('Réponse déchiffrée :', res.data);
 }
 ```
@@ -1489,20 +1480,18 @@ if (res.ok) {
 
 ### 10.2. Classe `NTableRequest` (`requests/NTableRequest.js`)
 
-Gestionnaire de requêtes de données sur une table SQLite locale (`NSql`) avec appels réseau distants (`NNetwork` / `NRequestManager`) et synchronisation bidirectionnelle optionnelle via `NDataSynchronizer` (`sync` / `enableSync`). Hérite de `NObject`.
+Gestionnaire de requêtes de données sur une table SQLite locale (`NSql`) avec appels réseau distants (`NNetwork`). Hérite de `NActionRequest`.
 
 #### Constructeur
-- `new NTableRequest({ request = null, table = '', primaryKey = 'id', db = null, sync = false, synchronizer = null } = {})`
+- `new NTableRequest({ table = '', primaryKey = 'id', action = table } = {})`
 
 #### Propriétés (Getters / Setters)
 | Propriété | Type | Description |
 | :--- | :--- | :--- |
 | `table` | `string` | Nom de la table SQLite ciblée (lecture/écriture). |
 | `primaryKey` | `string` | Nom de la colonne clé primaire (`'id'` par défaut, lecture/écriture). |
-| `request` | `NRequestManager\|null` | Gestionnaire parent associé (lecture/écriture). |
-| `db` | `any` | Instance de base de données utilisée (`{ sql: NSql, idb: NIDB, store: NStorage }` par défaut). |
-| `syncEnabled` | `boolean` | Indique si la synchronisation via `NDataSynchronizer` est activée. |
-| `synchronizer` | `NDataSynchronizer\|null` | Instance `NDataSynchronizer` associée (partagée avec `request` ou locale). |
+| `action` | `string` | Nom de l'action associée (hérité de `NActionRequest`). |
+| `sql` | `NSql\|null` | Instance SQL associée à la table. |
 
 #### Méthodes
 | Méthode | Signature | Retour | Description |
@@ -1511,19 +1500,16 @@ Gestionnaire de requêtes de données sur une table SQLite locale (`NSql`) avec 
 | `get` / `getData` | `get(req = {})` | `Promise<Object\|null>` | Sélectionne un enregistrement local ou distant. |
 | `getDataByPrimaryKey` | `getDataByPrimaryKey(value)` | `Promise<Object\|null>` | Sélectionne un enregistrement par clé primaire. |
 | `gets` / `getDatas` | `gets(req = {})` | `Promise<Object>` | Sélectionne une liste d'enregistrements (`{ dataList, countAll, totalRows, updated }`). |
-| `insert` / `insertData` | `insert(req = {})` | `Promise<Object\|null>` | Insère localement (`n_local = 2`), enregistre l'opération dans l'outbox si `sync` est actif, puis synchronise. |
-| `update` / `updateData` | `update(req = {})` | `Promise<number>` | Met à jour localement (`n_local = 3`), suit les lignes modifiées si `sync` est actif, puis synchronise. |
-| `delete` / `deleteData` | `delete(req = {})` | `Promise<number>` | Supprime localement, suit les suppressions si `sync` est actif, puis synchronise. |
-| `enableSync` | `enableSync(config = {})` | `this` | Active la synchronisation `NDataSynchronizer` pour cette table et attache les écouteurs `'apply'` et `'confirmed'`. |
-| `disableSync` | `disableSync()` | `this` | Désactive la synchronisation `NDataSynchronizer` et désenregistre la collection. |
-| `syncDatas` | `syncDatas(options = {})` | `Promise<boolean>` | Lance la synchronisation bidirectionnelle de la table (délègue à `NDataSynchronizer` si activé). |
-| `destroy` | `destroy()` | `void` | Désactive la synchronisation et libère les ressources de l'instance. |
+| `insert` / `insertData` | `insert(req = {})` | `Promise<Object\|null>` | Insère un enregistrement localement. |
+| `update` / `updateData` | `update(req = {})` | `Promise<number>` | Met à jour les enregistrements correspondants. |
+| `delete` / `deleteData` | `delete(req = {})` | `Promise<number>` | Supprime les enregistrements correspondants. |
+| `destroy` | `destroy()` | `void` | Libère les ressources de l'instance. |
 
 #### Exemple
 ```javascript
-import { NRequestManager, NTableRequest, NNetwork } from '@nlib/js-backend';
+import { NRequest, NTableRequest, NNetwork } from '@nlib/js-backend';
 
-const manager = new NRequestManager({
+const manager = new NRequest({
     synchronizer: { network: NNetwork }
 });
 
@@ -1544,46 +1530,47 @@ await clientsReq.syncDatas();
 
 ---
 
-### 10.3. Classe `NRequestManager` (`requests/NRequestManager.js`)
+### 10.3. Classe `NRequest` (`requests/NRequest.js`)
 
-Registre centralisant plusieurs instances de `NTableRequest` et portant une instance de `NDataSynchronizer` partagée pour orchestrer et synchroniser les tables d'une application. Hérite de `NObject`.
+Registre de routage et d'instanciation paresseuse de classes `NActionRequest` associant noms d'actions, classes et options de construction. Hérite de `NObject`.
 
 #### Constructeur
-- `new NRequestManager({ tables = {}, synchronizer } = {})`
+- `new NRequest(options = {})` (planifie automatiquement `init()` via `queueMicrotask`)
 
 #### Propriétés (Getters)
 | Propriété | Type | Description |
 | :--- | :--- | :--- |
-| `tableNames` | `string[]` | Liste des noms de tables enregistrées. |
-| `count` | `number` | Nombre total de tables enregistrées. |
-| `synchronizer` | `NDataSynchronizer\|null` | Instance centralisée de `NDataSynchronizer`. |
+| `actionNames` | `string[]` | Liste des noms d'actions enregistrées. |
+| `count` | `number` | Nombre total d'actions enregistrées. |
 
 #### Méthodes
 | Méthode | Signature | Retour | Description |
 | :--- | :--- | :--- | :--- |
-| `addTableRequest` | `addTableRequest(tableName, tableRequest)` | `NTableRequest\|null` | Enregistre ou remplace une instance `NTableRequest` et lui rattache le gestionnaire. |
-| `hasTableRequest` | `hasTableRequest(tableName)` | `boolean` | Vérifie si une table est enregistrée. |
-| `getTableRequest` | `getTableRequest(tableName)` | `NTableRequest\|null` | Récupère l'instance `NTableRequest` d'une table ou la crée automatiquement liée au gestionnaire. |
-| `removeTableRequest` | `removeTableRequest(tableName)` | `boolean` | Retire une table du gestionnaire. |
-| `clear` | `clear()` | `void` | Vide le registre de toutes ses tables. |
-| `execute` | `execute(req = {})` | `Promise<any>` | Route l'exécution d'une requête vers le `NTableRequest` correspondant. |
-| `sync` | `sync(tableName = null, options = {})` | `Promise<Object>` | Lance la synchronisation via `synchronizer.sync(tableName, options)`. |
-| `destroy` | `destroy()` | `void` | Vide le registre des `NTableRequest` et libère les ressources. |
+| `init` | `init()` | `void` | Méthode redéfinissable appelée automatiquement via microtask dans le constructeur. |
+| `registerAction` | `registerAction(actions, ActionClass, options = {})` | `this` | Enregistre une classe `NActionRequest` et ses options pour un ou plusieurs noms d'actions. |
+| `unregisterAction` | `unregisterAction(actionOrClass)` | `boolean` | Retire une action ou une classe du registre. |
+| `hasAction` | `hasAction(actionName)` | `boolean` | Vérifie si une action est enregistrée. |
+| `getAction` | `getAction(actionName)` | `NActionRequest\|null` | Retourne l'instance associée en l'instanciant au premier appel. |
+| `getActionClasses` | `getActionClasses()` | `Function[]` | Retourne la liste des classes d'actions enregistrées. |
+| `clear` | `clear()` | `void` | Vide le registre et détruit les instances créées. |
+| `execute` | `execute(req = {})` | `Promise<any>` | Route l'exécution d'une requête vers l'action correspondante. |
+| `getJournal` | `getJournal(req = {})` | `Promise<Object>` | Récupère le journal serveur et l'enregistre dans `NLog`. |
+| `sync` | `sync(actionName = null, options = {})` | `Promise<Object>` | Exécute la synchronisation sur les instances enregistrées qui l'implémentent. |
+| `destroy` | `destroy()` | `void` | Vide le registre et libère les ressources. |
 
 #### Exemple
 ```javascript
-import { NRequestManager, NTableRequest } from '@nlib/js-backend';
+import { NRequest, NTableRequest } from '@nlib/js-backend';
 
-const manager = new NRequestManager({
-    synchronizer: { autoSync: { enabled: true, onOnline: true } }
-});
+class AppRequest extends NRequest {
+    init() {
+        this.registerAction('users', NTableRequest, { table: 'users', primaryKey: 'id' });
+    }
+}
 
-const usersTable = manager.getTableRequest('users');
-usersTable.enableSync({ endpoint: '/sync/users' });
-
-// Synchroniser toutes les tables actives
-const report = await manager.sync();
-console.log(report.ok, report.results);
+const manager = new AppRequest();
+await Promise.resolve();
+const user = await manager.execute({ action: 'users', Type: 'GET', SQL: 'SELECT * FROM users WHERE id = :id', PARAMS: { id: 1 } });
 ```
 
 ---
@@ -1591,21 +1578,20 @@ console.log(report.ok, report.results);
 ### 10.4. Classe `NService` (`requests/NService.js`)
 
 Gestionnaire statique de communication temps réel et périodique permettant de synchroniser un identifiant d'événement entier (`lastId`, `int`) entre un serveur distant et l'application cliente.
-- **Sélection et exécution d'un moteur d'écoute unique** selon la chaîne de priorité : `'native'` -> `'websocket'` -> `'sse'` -> `'polling'`.
+- **Sélection et exécution d'un moteur d'écoute unique** selon la chaîne de priorité : `'websocket'` -> `'sse'` -> `'polling'`.
 - **Synchronisation d'identifiants entiers (`int`)** : normalise la réponse serveur (entier, chaîne numérique ou structure JSON `{ id, lastId }`), met à jour `lastId` et émet les événements `'id'` et `'change'`.
-- **Persistance locale IndexedDB** : enregistre et restaure l'identifiant entier `lastId` dans `NIndexedDB.instance` sous la clé dédiée au service (`__nservice_last_id__:<serviceId>`).
+- **Persistance locale IndexedDB** : enregistre et restaure l'identifiant entier `lastId` dans `NIDB` sous la clé dédiée au service (`__nservice_last_id__:<serviceId>`).
 
 #### Propriétés Statiques
 | Propriété | Type | Description |
 | :--- | :--- | :--- |
 | `event` | `NEvent` | Bus d'événements associé à `NService`. |
-| `serviceId` | `string` | Identifiant logique du service utilisé pour isoler les événements natifs et l'entrée IndexedDB. |
+| `serviceId` | `string` | Identifiant logique du service utilisé pour isoler l'entrée `NIDB`. |
 | `url` | `string` | URL du point d'entrée serveur configurée pour ce service. |
 | `lastId` | `number` | Dernier identifiant d'événement entier (`int`) reçu du serveur ou transmis par le client. |
 | `isRunning` | `boolean` | Indique si le service maintient actuellement un canal d'écoute actif. |
-| `activeDriver` | `string\|null` | Nom du moteur de transport en cours d'exécution (`'native'`, `'websocket'`, `'sse'`, `'polling'` ou `null` à l'arrêt). |
+| `activeDriver` | `string\|null` | Nom du moteur de transport en cours d'exécution (`'websocket'`, `'sse'`, `'polling'` ou `null` à l'arrêt). |
 | `driver` | `string` | Moteur de transport actif ou moteur résolu selon l'ordre de priorité. |
-| `isNativeAvailable` | `boolean` | Indique si l'environnement expose le conteneur natif (`NEnv.isWebView`). |
 | `isWebSocketAvailable` | `boolean` | Indique si l'API `WebSocket` est disponible dans l'environnement global. |
 | `isSseAvailable` | `boolean` | Indique si l'API `EventSource` (Server-Sent Events) est disponible. |
 | `isPollingAvailable` | `boolean` | Indique si `NNetwork` est disponible pour exécuter des requêtes HTTP. |
@@ -1616,10 +1602,10 @@ Gestionnaire statique de communication temps réel et périodique permettant de 
 | :--- | :--- | :--- | :--- |
 | `configure` | `static configure(options = {})` | `typeof NService` | Met à jour dynamiquement les paramètres (`id`, `url`, `driver`, `lastId`, `persistLastId`, `pollingInterval`, `reconnectDelay`). |
 | `on` / `off` | `static on(eventName, callback)` | `typeof NService` | Gère les abonnements aux événements (`'id'`, `'change'`, `'connected'`, `'disconnected'`, `'error'`). |
-| `loadLastId` | `static async loadLastId()` | `Promise<number>` | Lit `lastId` stocké dans `NIndexedDB.instance` pour ce service. |
-| `saveLastId` | `static async saveLastId(id = NService.lastId)` | `Promise<boolean>` | Met à jour `lastId` en mémoire et l'enregistre dans `NIndexedDB.instance`. |
-| `resetLastId` | `static async resetLastId(newId = 0)` | `Promise<number>` | Réinitialise `lastId` à la valeur entière spécifiée et met à jour `NIndexedDB.instance`. |
-| `start` | `static async start(options = {})` | `Promise<Object>` | Charge `lastId` depuis `NIndexedDB` et démarre un unique moteur d'écoute. Retourne `{ ok, driver, lastId }`. |
+| `loadLastId` | `static async loadLastId()` | `Promise<number>` | Lit `lastId` stocké dans `NIDB` pour ce service. |
+| `saveLastId` | `static async saveLastId(id = NService.lastId)` | `Promise<boolean>` | Met à jour `lastId` en mémoire et l'enregistre dans `NIDB`. |
+| `resetLastId` | `static async resetLastId(newId = 0)` | `Promise<number>` | Réinitialise `lastId` à la valeur entière spécifiée et met à jour `NIDB`. |
+| `start` | `static async start(options = {})` | `Promise<Object>` | Charge `lastId` depuis `NIDB` et démarre un unique moteur d'écoute. Retourne `{ ok, driver, lastId }`. |
 | `stop` | `static async stop()` | `Promise<boolean>` | Arrête le moteur d'écoute actif, ferme la connexion ouverte et émet `'disconnected'`. |
 | `send` | `static async send(id = NService.lastId)` | `Promise<boolean>` | Envoie un identifiant entier (`int`) au serveur via le moteur actif. |
 | `refreshId` / `fetchId` | `static async refreshId(customUrl = '')` | `Promise<number\|null>` | Exécute une requête HTTP `GET` avec `?id=<lastId>` et met à jour `lastId`. |
@@ -1648,47 +1634,9 @@ await NService.resetLastId(0);
 
 ---
 
-### 10.5. Classe `NDataSynchronizer` (`requests/NDataSynchronizer.js`)
-
-Moteur événementiel générique de synchronisation bidirectionnelle (Push / Pull) offline-first entre le client et un serveur distant via `NNetwork`. Hérite de `NObject`.
-
-#### Constructeur
-- `new NDataSynchronizer({ network = NNetwork, metaDb, metaDbName = 'nlib_sync_meta', retry, protocol, autoSync })`
-
-#### Méthodes
-| Méthode | Signature | Retour | Description |
-| :--- | :--- | :--- | :--- |
-| `register` | `register(collectionId, config)` | `boolean` | Enregistre et valide une collection (`endpoint`, `conflictStrategy`, `batchSize`, `pullLimit`). |
-| `unregister` | `unregister(collectionId)` | `boolean` | Retire une collection du registre. |
-| `configureAutoSync` | `configureAutoSync(autoSyncOptions = {})` | `this` | Met à jour la configuration du déclenchement automatique. |
-| `trackChange` | `trackChange(collectionId, action, recordOrKey, options = {})` | `Promise<Object\|null>` | Enregistre une modification locale (`'create'`, `'update'`, `'delete'`) dans la file persistante. |
-| `sync` / `push` / `pull` | `sync(collectionId = null, options = {})` | `Promise<Object>` | Exécute la synchronisation bidirectionnelle, Push ou Pull (sans concurrence sur une même collection). |
-| `pause` / `resume` / `stop` | `pause(collectionId = null)` | `this` / `Promise<Object>` | Met en pause, reprend ou interrompt la synchronisation sans perdre les opérations en attente. |
-| `getStatus` / `getCollectionStatus` | `getStatus()` | `Object` | Retourne les états et compteurs (`pendingCount`, `sentCount`, `receivedCount`, `confirmedCount`, `conflictCount`, `errorCount`). |
-| `resolveConflict` | `resolveConflict(conflictId, resolution)` | `Promise<boolean>` | Résout un conflit manuel (`'serverWins'`, `'clientWins'` ou objet fusionné). |
-| `on` / `off` | `on(eventName, callback)` | `this` | Écoute/détache les événements (`'start'`, `'progress'`, `'push'`, `'confirmed'`, `'pull'`, `'apply'`, `'conflict'`, `'error'`, `'complete'`, `'pause'`, `'resume'`). |
-| `destroy` | `destroy()` | `void` | Arrête les synchronisations, détache les déclencheurs et libère les ressources. |
-
-#### Exemple
-```javascript
-import { NDataSynchronizer } from '@nlib/js-backend';
-
-const sync = new NDataSynchronizer({ network: myNetwork });
-sync.register('clients', { endpoint: 'https://api.exemple.com/sync/clients' });
-
-sync.on('apply', async ({ collection, action, recordId, record }) => {
-    // Persister dans votre base locale (NIndexedDB, NSql, etc.)
-});
-
-await sync.trackChange('clients', 'create', { id: 'c1', nom: 'Dupont', version: 0 });
-await sync.sync();
-```
-
----
-
 ## 11. Dossier `worker/`
 
-Ce dossier regroupe les outils de calcul parallèle et d'interception réseau/hors-ligne : Web Worker bidirectionnel (`NWorker`) et Service Worker / mode hors-ligne (`NSW`).
+Ce dossier regroupe les outils de calcul parallèle et d'interception réseau/hors-ligne : Web Worker bidirectionnel (`NWorker`) et Service Worker / mode hors-ligne (`NServiceWorker`).
 
 ### 11.1. Classe `NWorker` (`worker/NWorker.js`)
 
@@ -1731,7 +1679,7 @@ console.log('Total :', resultat.result);
 
 ---
 
-### 11.2. Classe `NSW` (`worker/NSW.js`)
+### 11.2. Classe `NServiceWorker` (`worker/NServiceWorker.js`)
 
 Utilitaire statique de gestion du mode hors-ligne (Offline), d'interception des requêtes HTTP, de mise en cache (`NCache` / `NFile`), de point d'entrée unique (`entryPoint`) et de repli par **Monkey Patching** (`globalThis.fetch` et `XMLHttpRequest`).
 
@@ -1756,25 +1704,25 @@ Utilitaire statique de gestion du mode hors-ligne (Offline), d'interception des 
 #### Méthodes Statiques
 | Méthode | Signature | Retour | Description |
 | :--- | :--- | :--- | :--- |
-| `configure` | `static configure(options = {})` | `typeof NSW` | Met à jour la configuration (`swUrl`, `scope`, `entryPoint`, `defaultStrategy`, `defaultTtl`, `precache`, `routes`). |
-| `setEntryPoint` | `static setEntryPoint(entryPointUrl)` | `typeof NSW` | Définit le point d'entrée unique des pages (ex: `'/index.html'`) et l'ajoute à la liste de pré-cache. |
-| `addRoute` | `static addRoute(route)` | `typeof NSW` | Ajoute une règle d'interception (`{ match, strategy, ttl, methods, tags }`). |
-| `clearRoutes` | `static clearRoutes()` | `typeof NSW` | Supprime toutes les règles d'interception personnalisées. |
-| `enable` | `static async enable(options = {})` | `Promise<Object>` | Active le Service Worker natif (ou Monkey Patching si indisponible ou `forceMonkeyPatch: true`). Retourne `{ ok, mode, precachedCount, error }`. |
+| `configure` | `static configure(options = {})` | `typeof NServiceWorker` | Met à jour la configuration (`swUrl`, `scope`, `entryPoint`, `defaultStrategy`, `defaultTtl`, `precache`, `routes`). |
+| `setEntryPoint` | `static setEntryPoint(entryPointUrl)` | `typeof NServiceWorker` | Définit le point d'entrée unique des pages (ex: `'/index.html'`) et l'ajoute à la liste de pré-cache. |
+| `addRoute` | `static addRoute(route)` | `typeof NServiceWorker` | Ajoute une règle d'interception (`{ match, strategy, ttl, methods, tags }`). |
+| `clearRoutes` | `static clearRoutes()` | `typeof NServiceWorker` | Supprime toutes les règles d'interception personnalisées. |
+| `enable` | `static async enable(options = {})` | `Promise<Object>` | Active le Service Worker natif (ou le Monkey Patching sauf si `monkeyPatch: false`). Retourne `{ ok, mode, precachedCount, error }`. |
 | `disable` | `static async disable(options = {})` | `Promise<boolean>` | Désactive le Monkey Patching et désenregistre le Service Worker si `unregisterNative: true`. |
 | `enableMonkeyPatch` | `static enableMonkeyPatch()` | `boolean` | Intercepte `globalThis.fetch` et `XMLHttpRequest`. |
 | `disableMonkeyPatch` | `static disableMonkeyPatch()` | `boolean` | Restaure les implémentations natives de `fetch` et `XMLHttpRequest`. |
-| `precache` | `static async precache(urls = [], options = {})` | `Promise<number>` | Télécharge et met en cache une liste d'URLs et retourne le nombre de succès. |
+| `precache` | `static async precache(urls = [], options = {})` | `Promise<number>` | Télécharge et met en cache une liste d'URLs (avec support `ttl` et `forceRefresh`) et retourne le nombre de succès. |
 | `handleRequest` | `static async handleRequest(requestOrUrl, init = {})` | `Promise<Response\|Object\|null>` | Résout une requête selon les routes, `NCache`, `NFile` et `entryPoint`. |
 | `resolveFileUrl` | `static async resolveFileUrl(urlOrPath, options = {})` | `Promise<string>` | Retourne une Data URL depuis `NCache` / `NFile` (ou l'URL d'origine en repli). |
 | `installServiceWorkerListeners` | `static installServiceWorkerListeners()` | `boolean` | Installe les écouteurs `install`, `activate`, `fetch` et `message` dans `sw.js`. |
-| `destroy` | `static destroy()` | `void` | Désactive le Monkey Patching et réinitialise l'état de `NSW`. |
+| `destroy` | `static destroy()` | `void` | Désactive le Monkey Patching et réinitialise l'état de `NServiceWorker`. |
 
 #### Exemple 1 : Activation côté application avec routes et point d'entrée SPA
 ```javascript
-import { NSW } from '@nlib/js-backend';
+import { NServiceWorker } from '@nlib/js-backend';
 
-NSW.configure({
+NServiceWorker.configure({
     swUrl: '/sw.js',
     entryPoint: '/index.html',
     defaultStrategy: 'network-first',
@@ -1786,29 +1734,29 @@ NSW.configure({
     ]
 });
 
-NSW.addRoute({
+NServiceWorker.addRoute({
     match: /\.(png|jpg|jpeg|svg|webp|woff2)$/i,
     strategy: 'cache-first',
     ttl: 7 * 86400
 });
 
-const status = await NSW.enable();
+const status = await NServiceWorker.enable();
 console.log('Mode hors-ligne activé via :', status.mode);
 
-const logoUrl = await NSW.resolveFileUrl('/assets/logo.png');
+const logoUrl = await NServiceWorker.resolveFileUrl('/assets/logo.png');
 ```
 
 #### Exemple 2 : Utilisation à l'intérieur du fichier `sw.js`
 ```javascript
-import { NSW } from '@nlib/js-backend';
+import { NServiceWorker } from '@nlib/js-backend';
 
-NSW.configure({
+NServiceWorker.configure({
     entryPoint: '/index.html',
     defaultStrategy: 'network-first',
     precache: ['/index.html', '/assets/app.js']
 });
 
-NSW.installServiceWorkerListeners();
+NServiceWorker.installServiceWorkerListeners();
 ```
 
 ---

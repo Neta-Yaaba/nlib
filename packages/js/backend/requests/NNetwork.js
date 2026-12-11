@@ -1,7 +1,7 @@
 /**
  * @file NNetwork.js
  * @module @nlib/js-backend/requests/NNetwork
- * @description Gestionnaire réseau HTTP/HTTPS prenant en charge les moteurs `fetch`, `XMLHttpRequest` et natif OS, le chiffrement bout-en-bout et les transferts de fichiers par tranches.
+ * @description Gestionnaire réseau HTTP/HTTPS pour les requêtes, le chiffrement et les transferts de fichiers.
  * @see NCrypto
  * @see NIDB
  * @see NEnv
@@ -9,10 +9,11 @@
  */
 
 import { NLog } from '../log/NLog.js';
-import { NUtil } from '../utils/NUtil.js';
+import { NStr } from '../utils/NStr.js';
 import { NCrypto } from '../utils/NCrypto.js';
 import { NIDB } from '../database/NIDB.js';
 import { NJson } from '../utils/NJson.js';
+import { NArray } from '../utils/NArray.js';
 import { NEnv } from '../environment/NEnv.js';
 import { NSys } from '../system/NSys.js';
 
@@ -22,17 +23,17 @@ import { NSys } from '../system/NSys.js';
  *
  * @example <caption>Exemple 1 : Requête HTTP simple via fetch ou XHR</caption>
  * NNetwork.driver = 'fetch';
- * const res = await NNetwork.get('https://api.example.com/data', { responseType: 'json', timeout: 10000 });
- * console.log(res.status, res.data);
+ * const res = await NNetwork.get({ url: 'https://api.example.com/data', responseType: 'json', timeout: 10000 });
+ * console.log(res.status, res.httpStatus, res.data);
  *
  * @example <caption>Exemple 2 : Requête avec chiffrement asymétrique de bout-en-bout</caption>
  * NNetwork.baseUrl = 'https://api.example.com';
- * const res = await NNetwork.post('/secure/save', { secret: 'Confidential' }, { encrypt: true });
+ * const res = await NNetwork.post({ url: '/secure/save', body: { secret: 'Confidential' }, encrypt: true });
  * console.log('Réponse déchiffrée automatiquement :', res.data);
  *
  * @example <caption>Exemple 3 : Requête native OS pour contourner les restrictions CORS dans une application</caption>
- * const resNative = await NNetwork.post('https://external-api.com/auth', { apiKey: 'secret' }, { driver: 'native' });
- * console.log(resNative.ok, resNative.data);
+ * const resNative = await NNetwork.post({ url: 'https://external-api.com/auth', body: { apiKey: 'secret' }, driver: 'native' });
+ * console.log(resNative.status, resNative.data);
  */
 export class NNetwork {
 
@@ -84,20 +85,6 @@ export class NNetwork {
     static #clientKeyPair = null;
 
     /**
-     * Clé privée RSA du client pour le déchiffrement des réponses serveur.
-     * @type {CryptoKey|null}
-     * @private
-     */
-    static #clientPrivateKey = null;
-
-    /**
-     * Clé publique RSA du client pour l'authentification et l'échange initial.
-     * @type {CryptoKey|null}
-     * @private
-     */
-    static #clientPublicKey = null;
-
-    /**
      * Clé publique RSA du serveur pour le chiffrement des requêtes.
      * @type {CryptoKey|null}
      * @private
@@ -105,46 +92,11 @@ export class NNetwork {
     static #serverPublicKey = null;
 
     /**
-     * Taille du module RSA en bits pour la génération des clés client (`2048` ou `4096`).
-     * @type {number}
+     * Promesse en cours d'authentification cryptographique.
+     * @type {Promise<Object|boolean>|null}
      * @private
      */
-    static #modulusLength = 4096;
-
-    /**
-     * Algorithme de hachage RSA-OAEP (`'SHA-1'` par défaut pour compatibilité PHP OpenSSL, ou `'SHA-256'`).
-     * @type {'SHA-1'|'SHA-256'}
-     * @private
-     */
-    static #cryptoHash = 'SHA-1';
-
-    /**
-     * Active ou non le chiffrement de bout-en-bout par défaut sur toutes les requêtes.
-     * @type {boolean}
-     * @private
-     */
-    static #defaultEncrypt = false;
-
-    /**
-     * URL par défaut pour la négociation d'authentification cryptographique (`requestAuthentication`).
-     * @type {string|null}
-     * @private
-     */
-    static #authUrl = null;
-
-    /**
-     * Indique si un échange d'authentification cryptographique est actuellement en cours.
-     * @type {boolean}
-     * @private
-     */
-    static #isAuthenticating = false;
-
-    /**
-     * File d'attente des promesses en attente de la fin de l'authentification.
-     * @type {Array<{ resolve: Function, reject: Function }>}
-     * @private
-     */
-    static #authWaiters = [];
+    static #authPromise = null;
 
     // =========================================================================
     // Getters & Setters
@@ -234,15 +186,12 @@ export class NNetwork {
      *
      * @static
      * @method configure
-     * @param {Object} [options={}] - Options de configuration globale.
-     * @param {'auto'|'fetch'|'xhr'|'native'} [options.driver] - Pilote réseau par défaut.
-     * @param {string|null} [options.baseUrl] - URL de base pour les requêtes relatives.
-     * @param {number} [options.defaultTimeout] - Délai d'attente par défaut en millisecondes (alias : `timeout`).
-     * @param {Object<string, string>|null} [options.defaultHeaders] - En-têtes HTTP par défaut (alias : `headers`).
-     * @param {boolean} [options.defaultEncrypt] - Active le chiffrement par défaut (alias : `encrypt`).
-     * @param {string|null} [options.authUrl] - URL par défaut pour la négociation cryptographique.
-     * @param {number} [options.modulusLength] - Taille du module RSA en bits (`2048` ou `4096`).
-     * @param {'SHA-1'|'SHA-256'} [options.cryptoHash] - Algorithme de hachage RSA-OAEP (alias : `hash`).
+     * @param {Object} [params={}] - Paramètres de configuration globale.
+     * @param {'auto'|'fetch'|'xhr'|'native'} [params.driver] - Pilote réseau par défaut.
+     * @param {string|null} [params.baseUrl] - URL de base pour les requêtes relatives.
+     * @param {number} [params.defaultTimeout] - Délai d'attente par défaut en millisecondes (alias : `timeout`).
+     * @param {Object<string, string>|null} [params.defaultHeaders] - En-têtes HTTP par défaut (alias : `headers`).
+     * @returns {void}
      *
      * @example <caption>Exemple 1 : Configurer l'URL de base, le timeout et les en-têtes par défaut</caption>
      * NNetwork.configure({
@@ -251,16 +200,13 @@ export class NNetwork {
      *     headers: { 'X-App-Version': '2.0.0' }
      * });
      *
-     * @example <caption>Exemple 2 : Configurer le chiffrement et l'URL d'authentification</caption>
+     * @example <caption>Exemple 2 : Configurer le pilote réseau</caption>
      * NNetwork.configure({
-     *     encrypt: true,
-     *     authUrl: 'https://api.example.com/auth',
-     *     modulusLength: 2048,
-     *     cryptoHash: 'SHA-256'
+     *     driver: 'fetch'
      * });
      */
-    static configure(options = {}) {
-        const opts = NJson.isPlainObject(options) ? options : {};
+    static configure(params = {}) {
+        const opts = NNetwork.#isObject(params) ? params : {};
 
         if (NJson.has(opts, 'driver')) {
             NNetwork.driver = NJson.getString(opts, 'driver', NNetwork.#driver);
@@ -277,30 +223,7 @@ export class NNetwork {
         }
         if (NJson.has(opts, 'defaultHeaders') || NJson.has(opts, 'headers')) {
             const rawHeaders = NJson.has(opts, 'defaultHeaders') ? opts.defaultHeaders : opts.headers;
-            NNetwork.#defaultHeaders = NJson.isPlainObject(rawHeaders) ? { ...rawHeaders } : null;
-        }
-        if (NJson.has(opts, 'defaultEncrypt') || NJson.has(opts, 'encrypt')) {
-            NNetwork.#defaultEncrypt = NJson.has(opts, 'defaultEncrypt')
-                ? NJson.getBoolean(opts, 'defaultEncrypt', NNetwork.#defaultEncrypt)
-                : NJson.getBoolean(opts, 'encrypt', NNetwork.#defaultEncrypt);
-        }
-        if (NJson.has(opts, 'authUrl')) {
-            const rawAuthUrl = NJson.getString(opts, 'authUrl', '').trim();
-            NNetwork.#authUrl = rawAuthUrl || null;
-        }
-        if (NJson.has(opts, 'modulusLength')) {
-            const modLen = NJson.getNumber(opts, 'modulusLength', NNetwork.#modulusLength);
-            if (modLen > 0) {
-                NNetwork.#modulusLength = modLen;
-            }
-        }
-        if (NJson.has(opts, 'cryptoHash') || NJson.has(opts, 'hash')) {
-            const hashVal = NJson.has(opts, 'cryptoHash')
-                ? NJson.getString(opts, 'cryptoHash', NNetwork.#cryptoHash)
-                : NJson.getString(opts, 'hash', NNetwork.#cryptoHash);
-            if (hashVal === 'SHA-1' || hashVal === 'SHA-256') {
-                NNetwork.#cryptoHash = hashVal;
-            }
+            NNetwork.#defaultHeaders = NNetwork.#isObject(rawHeaders) ? { ...rawHeaders } : null;
         }
     }
 
@@ -310,32 +233,30 @@ export class NNetwork {
 
     /**
      * Exécute une requête HTTP avec options complètes.
-     * Prend en charge le chiffrement asymétrique et hybride bout-en-bout (`options.encrypt = true`),
-     * la sélection du moteur (`fetch`, `xhr`, `native`), les annulations (`signal`), et les progressions.
      *
      * @async
      * @static
      * @method request
-     * @param {string} url - URL cible.
-     * @param {Object} [options={}] - Options de la requête.
-     * @param {'GET'|'POST'|'PUT'|'PATCH'|'DELETE'|'HEAD'|'OPTIONS'} [options.method='GET'] - Méthode HTTP.
-     * @param {Object<string, string>} [options.headers={}] - En-têtes HTTP.
-     * @param {any} [options.body] - Corps de la requête.
-     * @param {Object} [options.params] - Paramètres d'URL (Query strings).
-     * @param {'auto'|'fetch'|'xhr'|'native'} [options.driver] - Moteur spécifique à cette requête.
-     * @param {'json'|'text'|'blob'|'arrayBuffer'|'raw'} [options.responseType='json'] - Format de réponse attendu.
-     * @param {number} [options.timeout] - Timeout en millisecondes pour cette requête.
-     * @param {AbortSignal} [options.signal] - Signal d'annulation standard.
-     * @param {boolean} [options.encrypt=false] - Chiffre le corps et déchiffre automatiquement la réponse avec RSA/AES.
-     * @param {boolean} [options.encrypted=false] - Alias de `options.encrypt`.
-     * @param {string} [options.authUrl] - URL d'authentification cryptographique si différente.
-     * @param {string|CryptoKey} [options.serverPublicKey] - Clé publique PEM du serveur pour cette requête.
-     * @param {Function} [options.onUploadProgress] - Callback de progression d'upload `{ loaded, total, percent }`.
-     * @param {Function} [options.onDownloadProgress] - Callback de progression de download `{ loaded, total, percent }`.
-     * @returns {Promise<{ status: number, statusText: string, headers: Object<string, string>, data: any, ok: boolean }>}
+     * @param {Object} [params={}] - Paramètres de la requête.
+     * @param {string} params.url - URL cible.
+     * @param {'GET'|'POST'|'PUT'|'PATCH'|'DELETE'|'HEAD'|'OPTIONS'} [params.method='GET'] - Méthode HTTP.
+     * @param {Object<string, string>} [params.headers={}] - En-têtes HTTP.
+     * @param {any} [params.body] - Corps de la requête.
+     * @param {Object} [params.params] - Paramètres d'URL (Query strings).
+     * @param {'auto'|'fetch'|'xhr'|'native'} [params.driver] - Moteur spécifique à cette requête.
+     * @param {'json'|'text'|'blob'|'arrayBuffer'|'raw'} [params.responseType='json'] - Format de réponse attendu.
+     * @param {number} [params.timeout] - Timeout en millisecondes pour cette requête.
+     * @param {AbortSignal} [params.signal] - Signal d'annulation standard.
+     * @param {boolean} [params.encrypt=false] - Chiffre le corps et déchiffre automatiquement la réponse.
+     * @param {boolean} [params.encrypted=false] - Alias de `params.encrypt`.
+     * @param {string|CryptoKey} [params.serverPublicKey] - Clé publique PEM du serveur pour cette requête.
+     * @param {Function} [params.onUploadProgress] - Callback de progression d'upload `{ loaded, total, percent }`.
+     * @param {Function} [params.onDownloadProgress] - Callback de progression de download `{ loaded, total, percent }`.
+     * @returns {Promise<{ status: boolean, httpStatus: number, statusText: string, headers: Object<string, string>, data: any, code: string, error: string|null }>}
      *
      * @example <caption>Exemple 1 : Requête POST avec corps JSON</caption>
-     * const res = await NNetwork.request('https://api.example.com/users', {
+     * const res = await NNetwork.request({
+     *     url: 'https://api.example.com/users',
      *     method: 'POST',
      *     body: { username: 'alice', role: 'admin' },
      *     responseType: 'json'
@@ -343,7 +264,8 @@ export class NNetwork {
      * console.log(res.status, res.data);
      *
      * @example <caption>Exemple 2 : Requête chiffrée de bout-en-bout (encrypt: true)</caption>
-     * const res = await NNetwork.request('https://api.example.com/api', {
+     * const res = await NNetwork.request({
+     *     url: 'https://api.example.com/api',
      *     method: 'POST',
      *     body: { action: 'SAVE_PROFILE', data: { pin: '1234' } },
      *     encrypt: true
@@ -351,15 +273,17 @@ export class NNetwork {
      * console.log('Réponse déchiffrée :', res.data);
      *
      * @example <caption>Exemple 3 : Requête avec pilote natif OS pour contourner le CORS</caption>
-     * const res = await NNetwork.request('https://api.external.com/profile', {
+     * const res = await NNetwork.request({
+     *     url: 'https://api.external.com/profile',
      *     driver: 'native',
      *     responseType: 'json'
      * });
      */
-    static async request(url, options = {}) {
-        const opts = NJson.isPlainObject(options) ? options : {};
-        const params = NJson.getObject(opts, 'params', null);
-        const fullUrl = NNetwork.#buildUrl(url, params);
+    static async request(params = {}) {
+        const opts = NNetwork.#isObject(params) ? params : {};
+        const url = NJson.getString(opts, 'url', '');
+        const queryParams = NJson.getObject(opts, 'params', null) || NJson.getObject(opts, 'query', null);
+        const fullUrl = NNetwork.#buildUrl(url, queryParams);
         const method = NJson.getString(opts, 'method', 'GET').toUpperCase();
         const driverOption = NJson.getString(opts, 'driver', '');
         const onUploadProgress = NJson.getFunction(opts, 'onUploadProgress', null);
@@ -369,8 +293,8 @@ export class NNetwork {
         const responseType = NJson.getString(opts, 'responseType', 'json');
 
         const isEncrypted = NJson.has(opts, 'encrypt')
-            ? NJson.getBoolean(opts, 'encrypt', NNetwork.#defaultEncrypt)
-            : NJson.getBoolean(opts, 'encrypted', NNetwork.#defaultEncrypt);
+            ? NJson.getBoolean(opts, 'encrypt', false)
+            : NJson.getBoolean(opts, 'encrypted', false);
         let requestBody = opts.body;
         const optHeaders = NJson.getObject(opts, 'headers', {});
         const requestHeaders = { ...(NNetwork.#defaultHeaders || {}), ...optHeaders };
@@ -378,35 +302,29 @@ export class NNetwork {
 
         if (signal?.aborted) {
             NLog.warn('NNetwork.request: Requête annulée avant envoi par AbortSignal.', { url: fullUrl });
-            return {
-                status: 0,
+            return NNetwork.#buildResponse({
+                status: false,
+                httpStatus: 0,
                 statusText: 'Aborted',
-                headers: {},
-                data: null,
-                ok: false,
-                error: 'Requête annulée avant envoi.',
-                code: 'REQUEST_ABORTED'
-            };
+                code: 'REQUEST_ABORTED',
+                error: 'Requête annulée avant envoi.'
+            });
         }
 
         // 1. Chiffrement préalable du corps via NCrypto si options.encrypt / encrypted est actif
         if (isEncrypted) {
-            const authUrl = NJson.getString(opts, 'authUrl', '') || NNetwork.#authUrl || fullUrl;
             const ready = await NNetwork.#ensureEncryptionReady(
-                authUrl,
                 opts.serverPublicKey,
                 opts
             );
             if (!ready) {
-                return {
-                    status: 0,
+                return NNetwork.#buildResponse({
+                    status: false,
+                    httpStatus: 0,
                     statusText: 'Authentication Failed',
-                    headers: {},
-                    data: null,
-                    ok: false,
-                    error: 'Échec de l\'authentification cryptographique avec le serveur.',
-                    code: 'CRYPTO_AUTH_FAILED'
-                };
+                    code: 'CRYPTO_AUTH_FAILED',
+                    error: 'Échec de l\'authentification cryptographique avec le serveur.'
+                });
             }
 
             if (requestBody !== undefined && requestBody !== null && method !== 'GET' && method !== 'HEAD') {
@@ -420,15 +338,16 @@ export class NNetwork {
                             plainFields[key] = val;
                         }
                     });
-                    const encryptedEnvelope = await NNetwork.encryptPayload(plainFields, opts);
+                    const encryptedEnvelope = await NNetwork.#encryptPayload(plainFields, opts);
                     const fd = new FormData();
                     fd.append('ENCRYPTED', typeof encryptedEnvelope === 'object' ? NJson.stringify(encryptedEnvelope) : String(encryptedEnvelope));
                     for (const [k, blobVal] of binaryEntries) {
                         fd.append(k, blobVal);
                     }
                     requestBody = fd;
+                    requestHeaders['X-Encrypted'] = '1';
                 } else {
-                    requestBody = await NNetwork.encryptPayload(requestBody, opts);
+                    requestBody = await NNetwork.#encryptPayload(requestBody, opts);
                     requestHeaders['X-Encrypted'] = '1';
                 }
             }
@@ -488,20 +407,20 @@ export class NNetwork {
      * @async
      * @static
      * @method get
-     * @param {string} url - URL cible.
-     * @param {Object} [options={}] - Options complémentaires (headers, responseType, params, timeout, etc.).
-     * @returns {Promise<{ status: number, statusText: string, headers: Object<string, string>, data: any, ok: boolean }>}
+     * @param {Object} [params={}] - Paramètres de la requête (`url`, `headers`, `responseType`, `params`, `timeout`, etc.).
+     * @returns {Promise<{ status: boolean, httpStatus: number, statusText: string, headers: Object<string, string>, data: any, code: string, error: string|null }>}
      *
      * @example <caption>Exemple 1 : Requête GET basique</caption>
-     * const res = await NNetwork.get('https://jsonplaceholder.typicode.com/todos/1');
+     * const res = await NNetwork.get({ url: 'https://jsonplaceholder.typicode.com/todos/1' });
      * console.log(res.data.title);
      *
      * @example <caption>Exemple 2 : Requête GET avec format de réponse texte</caption>
-     * const res = await NNetwork.get('/status.txt', { responseType: 'text' });
+     * const res = await NNetwork.get({ url: '/status.txt', responseType: 'text' });
      * console.log('Statut :', res.data);
      */
-    static async get(url, options = {}) {
-        return NNetwork.request(url, { ...options, method: 'GET' });
+    static async get(params = {}) {
+        const opts = NNetwork.#isObject(params) ? params : {};
+        return NNetwork.request({ ...opts, method: 'GET' });
     }
 
     /**
@@ -510,21 +429,20 @@ export class NNetwork {
      * @async
      * @static
      * @method post
-     * @param {string} url - URL cible.
-     * @param {any} [body] - Données à envoyer dans le corps.
-     * @param {Object} [options={}] - Options complémentaires.
-     * @returns {Promise<{ status: number, statusText: string, headers: Object<string, string>, data: any, ok: boolean }>}
+     * @param {Object} [params={}] - Paramètres de la requête (`url`, `body`, `headers`, etc.).
+     * @returns {Promise<{ status: boolean, httpStatus: number, statusText: string, headers: Object<string, string>, data: any, code: string, error: string|null }>}
      *
      * @example <caption>Exemple 1 : Requête POST avec objet JSON</caption>
-     * const res = await NNetwork.post('/api/auth/login', { email: 'user@test.com', pass: 'secret' });
+     * const res = await NNetwork.post({ url: '/api/auth/login', body: { email: 'user@test.com', pass: 'secret' } });
      *
      * @example <caption>Exemple 2 : Requête POST avec FormData</caption>
      * const fd = new FormData();
      * fd.append('message', 'Bonjour');
-     * const res = await NNetwork.post('/api/messages', fd);
+     * const res = await NNetwork.post({ url: '/api/messages', body: fd });
      */
-    static async post(url, body, options = {}) {
-        return NNetwork.request(url, { ...options, method: 'POST', body });
+    static async post(params = {}) {
+        const opts = NNetwork.#isObject(params) ? params : {};
+        return NNetwork.request({ ...opts, method: 'POST' });
     }
 
     /**
@@ -533,19 +451,18 @@ export class NNetwork {
      * @async
      * @static
      * @method put
-     * @param {string} url - URL cible.
-     * @param {any} [body] - Données de remplacement.
-     * @param {Object} [options={}] - Options complémentaires.
-     * @returns {Promise<{ status: number, statusText: string, headers: Object<string, string>, data: any, ok: boolean }>}
+     * @param {Object} [params={}] - Paramètres de la requête (`url`, `body`, `headers`, etc.).
+     * @returns {Promise<{ status: boolean, httpStatus: number, statusText: string, headers: Object<string, string>, data: any, code: string, error: string|null }>}
      *
      * @example <caption>Exemple 1 : Mettre à jour une ressource complète</caption>
-     * const res = await NNetwork.put('/api/products/42', { name: 'Nouveau Produit', price: 99 });
+     * const res = await NNetwork.put({ url: '/api/products/42', body: { name: 'Nouveau Produit', price: 99 } });
      *
      * @example <caption>Exemple 2 : Requête PUT avec driver forcé</caption>
-     * const res = await NNetwork.put('/api/config', { active: true }, { driver: 'fetch' });
+     * const res = await NNetwork.put({ url: '/api/config', body: { active: true }, driver: 'fetch' });
      */
-    static async put(url, body, options = {}) {
-        return NNetwork.request(url, { ...options, method: 'PUT', body });
+    static async put(params = {}) {
+        const opts = NNetwork.#isObject(params) ? params : {};
+        return NNetwork.request({ ...opts, method: 'PUT' });
     }
 
     /**
@@ -554,19 +471,18 @@ export class NNetwork {
      * @async
      * @static
      * @method patch
-     * @param {string} url - URL cible.
-     * @param {any} [body] - Données partielles de mise à jour.
-     * @param {Object} [options={}] - Options complémentaires.
-     * @returns {Promise<{ status: number, statusText: string, headers: Object<string, string>, data: any, ok: boolean }>}
+     * @param {Object} [params={}] - Paramètres de la requête (`url`, `body`, `headers`, etc.).
+     * @returns {Promise<{ status: boolean, httpStatus: number, statusText: string, headers: Object<string, string>, data: any, code: string, error: string|null }>}
      *
      * @example <caption>Exemple 1 : Modifier un seul champ d'un utilisateur</caption>
-     * const res = await NNetwork.patch('/api/users/12', { status: 'verified' });
+     * const res = await NNetwork.patch({ url: '/api/users/12', body: { status: 'verified' } });
      *
      * @example <caption>Exemple 2 : Requête PATCH avec timeout</caption>
-     * const res = await NNetwork.patch('/api/items/1', { qty: 5 }, { timeout: 5000 });
+     * const res = await NNetwork.patch({ url: '/api/items/1', body: { qty: 5 }, timeout: 5000 });
      */
-    static async patch(url, body, options = {}) {
-        return NNetwork.request(url, { ...options, method: 'PATCH', body });
+    static async patch(params = {}) {
+        const opts = NNetwork.#isObject(params) ? params : {};
+        return NNetwork.request({ ...opts, method: 'PATCH' });
     }
 
     /**
@@ -575,47 +491,50 @@ export class NNetwork {
      * @async
      * @static
      * @method delete
-     * @param {string} url - URL cible.
-     * @param {Object} [options={}] - Options complémentaires.
-     * @returns {Promise<{ status: number, statusText: string, headers: Object<string, string>, data: any, ok: boolean }>}
+     * @param {Object} [params={}] - Paramètres de la requête (`url`, `headers`, etc.).
+     * @returns {Promise<{ status: boolean, httpStatus: number, statusText: string, headers: Object<string, string>, data: any, code: string, error: string|null }>}
      *
      * @example <caption>Exemple 1 : Supprimer une entité</caption>
-     * const res = await NNetwork.delete('/api/users/99');
-     * console.log(res.ok ? 'Supprimé' : 'Erreur');
+     * const res = await NNetwork.delete({ url: '/api/users/99' });
+     * console.log(res.status ? 'Supprimé' : 'Erreur');
      *
      * @example <caption>Exemple 2 : Requête DELETE avec headers personnalisés</caption>
-     * const res = await NNetwork.delete('/api/cache', { headers: { 'X-Purge-All': 'true' } });
+     * const res = await NNetwork.delete({ url: '/api/cache', headers: { 'X-Purge-All': 'true' } });
      */
-    static async delete(url, options = {}) {
-        return NNetwork.request(url, { ...options, method: 'DELETE' });
+    static async delete(params = {}) {
+        const opts = NNetwork.#isObject(params) ? params : {};
+        return NNetwork.request({ ...opts, method: 'DELETE' });
     }
 
     /**
-     * Effectue une requête HTTP HEAD pour obtenir les en-têtes sans charger le corps.
+     * Effectue une requête HTTP HEAD pour obtenir les en-têtes d'une ressource.
      *
      * @async
      * @static
      * @method head
-     * @param {string} url - URL cible.
-     * @param {Object} [options={}] - Options complémentaires.
-     * @returns {Promise<{ status: number, statusText: string, headers: Object<string, string>, ok: boolean }>}
+     * @param {Object} [params={}] - Paramètres de la requête (`url`, `headers`, etc.).
+     * @returns {Promise<{ status: boolean, httpStatus: number, statusText: string, headers: Object<string, string>, data: null, code: string, error: string|null }>}
      *
      * @example <caption>Exemple 1 : Vérifier l'existence d'une ressource</caption>
-     * const res = await NNetwork.head('https://example.com/asset.png');
-     * console.log('Existe :', res.ok, 'Type :', res.headers['content-type']);
+     * const res = await NNetwork.head({ url: 'https://example.com/asset.png' });
+     * console.log('Existe :', res.status, 'Type :', res.headers['content-type']);
      *
      * @example <caption>Exemple 2 : Lire la date de dernière modification</caption>
-     * const res = await NNetwork.head('/api/feed');
+     * const res = await NNetwork.head({ url: '/api/feed' });
      * console.log('Modifié le :', res.headers['last-modified']);
      */
-    static async head(url, options = {}) {
-        const res = await NNetwork.request(url, { ...options, method: 'HEAD', responseType: 'raw' });
-        return {
+    static async head(params = {}) {
+        const opts = NNetwork.#isObject(params) ? params : {};
+        const res = await NNetwork.request({ ...opts, method: 'HEAD', responseType: 'raw' });
+        return NNetwork.#buildResponse({
             status: res.status,
+            httpStatus: res.httpStatus,
             statusText: res.statusText,
             headers: res.headers,
-            ok: res.ok
-        };
+            data: null,
+            code: res.code,
+            error: res.error
+        });
     }
 
     // =========================================================================
@@ -623,350 +542,81 @@ export class NNetwork {
     // =========================================================================
 
     /**
-     * Effectue la négociation d'authentification asymétrique avec le serveur distant via `NCrypto` :
-     * 1. Vérifie si la clé publique du serveur est déjà présente en mémoire ou dans le stockage persistant.
-     * 2. Génère ou récupère la paire de clés RSA du client (`generateKeyPair` / `importPublicKeyFromPem`).
-     * 3. Transmet la clé publique PEM du client au serveur (`client_public_key`) via le champ `'AUTHENTIFICATION'`.
-     * 4. Déchiffre la réponse du serveur avec la clé privée du client via `NCrypto.decrypt` pour extraire `server_public_key`.
-     * 5. Importe (`NCrypto.importPublicKeyFromPem`) et sauvegarde la clé publique du serveur pour les requêtes chiffrées suivantes.
+     * Effectue la négociation d'authentification asymétrique avec le serveur distant.
      *
      * @async
      * @static
      * @method requestAuthentication
-     * @param {string} [url=null] - URL de négociation d'authentification (par défaut `authUrl` ou `baseUrl + '/'`).
-     * @param {Object} [options={}] - Options optionnelles (`{ force: false, hash }`).
+     * @param {Object} [options={}] - Options optionnelles (`{ force: false }`).
      * @returns {Promise<Object|boolean>} Données de négociation déchiffrées ou `false` en cas d'échec.
      *
      * @example <caption>Exemple 1 : Négocier l'authentification cryptographique avec le serveur</caption>
      * const auth = await NNetwork.requestAuthentication();
      * console.log('Authentifié avec succès :', Boolean(auth));
      *
-     * @example <caption>Exemple 2 : Négociation vers un endpoint personnalisé</caption>
-     * const auth = await NNetwork.requestAuthentication('https://api.example.com/auth');
+     * @example <caption>Exemple 2 : Forcer une nouvelle négociation</caption>
+     * const auth = await NNetwork.requestAuthentication({ force: true });
      * if (auth) { console.log('Clé serveur reçue :', auth.server_public_key); }
      */
-    static async requestAuthentication(url = null, options = {}) {
-        const opts = NJson.isPlainObject(options) ? options : {};
-        if (!NJson.getBoolean(opts, 'force', false) && await NNetwork.#ensureServerPublicKey()) {
+    static async requestAuthentication(params = {}) {
+        const opts = NNetwork.#isObject(params) ? params : {};
+        if (!NJson.getBoolean(opts, 'force', false) && NNetwork.#serverPublicKey) {
             return true;
         }
 
-        if (NNetwork.#isAuthenticating) {
-            return await new Promise((resolve, reject) => {
-                NNetwork.#authWaiters.push({ resolve, reject });
-            });
+        if (NNetwork.#authPromise) {
+            return await NNetwork.#authPromise;
         }
 
-        NNetwork.#isAuthenticating = true;
+        NNetwork.#authPromise = (async () => {
+            try {
+                // 1. Initialiser la paire de clés client RSA via NCrypto
+                await NNetwork.#ensureClientKeyPair();
 
-        try {
-            // 1. Initialiser la paire de clés client RSA via NCrypto
-            await NNetwork.#ensureClientKeyPair(opts);
+                const clientPublicKeyPem = NNetwork.#clientKeyPair?.publicKey
+                    ? await NCrypto.exportPublicKeyToPem(NNetwork.#clientKeyPair.publicKey)
+                    : '';
+                const targetUrl = NNetwork.#baseUrl ? `${NNetwork.#baseUrl}/` : '/';
 
-            const clientPublicKeyPem = NNetwork.#clientPublicKey
-                ? await NCrypto.exportPublicKeyToPem(NNetwork.#clientPublicKey)
-                : '';
-            const authRequest = { client_public_key: clientPublicKeyPem };
-            const targetUrl = url || NNetwork.#authUrl || (NNetwork.#baseUrl ? `${NNetwork.#baseUrl}/` : '/');
+                // 2. Appel réseau en POST sur baseUrl avec type: 'NNETWORK_AUTHENTIFICATION'
+                const result = await NNetwork.post({
+                    url: targetUrl,
+                    body: {
+                        type: 'NNETWORK_AUTHENTIFICATION',
+                        client_public_key: clientPublicKeyPem
+                    },
+                    responseType: 'text',
+                    encrypt: false
+                });
 
-            // 2. Préparation du payload sous la clé 'AUTHENTIFICATION'
-            let authBody;
-            const serializedAuth = NJson.stringify(authRequest);
-            if (typeof FormData !== 'undefined') {
-                authBody = new FormData();
-                authBody.append('AUTHENTIFICATION', serializedAuth);
-            } else {
-                authBody = { AUTHENTIFICATION: serializedAuth };
-            }
+                if (result && result.data) {
+                    const decryptedVal = await NNetwork.#decryptPayload(result.data, opts);
+                    let val = decryptedVal;
+                    if (typeof val === 'string' && val.trim()) {
+                        val = NJson.parse(val, val);
+                    }
 
-            // 3. Appel réseau en POST (sans sur-chiffrement car il s'agit du handshake initial)
-            const result = await NNetwork.request(targetUrl, {
-                method: 'POST',
-                body: authBody,
-                responseType: 'text',
-                encrypt: false
-            });
+                    const serverKeyPem = typeof val === 'object' && val !== null
+                        ? (val.server_public_key || val.serverPublicKey || val.publicKey)
+                        : (typeof val === 'string' && val.includes('BEGIN PUBLIC KEY') ? val : null);
 
-            if (result && result.data) {
-                const decryptedVal = await NNetwork.decryptPayload(result.data, opts);
-                let val = decryptedVal;
-                if (typeof val === 'string' && val.trim()) {
-                    val = NJson.parse(val, val);
+                    if (serverKeyPem && typeof serverKeyPem === 'string') {
+                        await NNetwork.#setServerPublicKey(serverKeyPem);
+                        return val;
+                    }
                 }
 
-                const serverKeyPem = typeof val === 'object' && val !== null
-                    ? (val.server_public_key || val.serverPublicKey || val.publicKey)
-                    : (typeof val === 'string' && val.includes('BEGIN PUBLIC KEY') ? val : null);
-
-                if (serverKeyPem && typeof serverKeyPem === 'string') {
-                    await NNetwork.setServerPublicKey(serverKeyPem);
-                    NNetwork.#isAuthenticating = false;
-                    const waiters = NNetwork.#authWaiters.splice(0);
-                    waiters.forEach(({ resolve }) => resolve(val));
-                    return val;
-                }
+                NLog.warn('NNetwork.requestAuthentication : échec lors du déchiffrement ou clé serveur absente.');
+                return false;
+            } catch (err) {
+                NLog.error('NNetwork.requestAuthentication : erreur lors de l\'authentification.', { error: err?.message || String(err) });
+                return false;
+            } finally {
+                NNetwork.#authPromise = null;
             }
+        })();
 
-            NNetwork.#isAuthenticating = false;
-            const waiters = NNetwork.#authWaiters.splice(0);
-            waiters.forEach(({ resolve }) => resolve(false));
-            NLog.warn('NNetwork.requestAuthentication : échec lors du déchiffrement ou clé serveur absente.');
-            return false;
-        } catch (err) {
-            NNetwork.#isAuthenticating = false;
-            const waiters = NNetwork.#authWaiters.splice(0);
-            waiters.forEach(({ resolve }) => resolve(false));
-            NLog.error('NNetwork.requestAuthentication : erreur lors de l\'authentification.', { error: err?.message || String(err) });
-            return false;
-        }
-    }
-
-    /**
-     * Génère une nouvelle paire de clés RSA client via `NCrypto.generateKeyPair`
-     * et persiste les objets `CryptoKey` dans IndexedDB.
-     *
-     * @async
-     * @static
-     * @method generateClientKeyPair
-     * @param {Object} [options={}] - Options RSA (`{ modulusLength: 4096, hash: 'SHA-1' }`).
-     * @returns {Promise<{ publicKey: CryptoKey, privateKey: CryptoKey }|null>}
-     *
-     * @example <caption>Exemple 1 : Générer une paire de clés RSA 4096 bits client</caption>
-     * const kp = await NNetwork.generateClientKeyPair();
-     * console.log(kp?.publicKey);
-     *
-     * @example <caption>Exemple 2 : Générer une paire RSA 2048 bits avec SHA-256</caption>
-     * const kp = await NNetwork.generateClientKeyPair({ modulusLength: 2048, hash: 'SHA-256' });
-     */
-    static async generateClientKeyPair(options = {}) {
-        const opts = NJson.isPlainObject(options) ? options : {};
-        const modulusLength = NJson.getNumber(opts, 'modulusLength', NNetwork.#modulusLength);
-        const hash = NJson.has(opts, 'hash')
-            ? NJson.getString(opts, 'hash', NNetwork.#cryptoHash)
-            : NJson.getString(opts, 'cryptoHash', NNetwork.#cryptoHash);
-
-        const newKp = await NCrypto.generateKeyPair({ modulusLength, hash });
-        if (!newKp || !newKp.publicKey || !newKp.privateKey) {
-            return null;
-        }
-
-        NNetwork.#clientPublicKey = newKp.publicKey;
-        NNetwork.#clientPrivateKey = newKp.privateKey;
-        NNetwork.#clientKeyPair = {
-            publicKey: newKp.publicKey,
-            privateKey: newKp.privateKey
-        };
-
-        await NNetwork.#idbPut('kp_client', {
-            publicKey: newKp.publicKey,
-            privateKey: newKp.privateKey
-        });
-
-        return NNetwork.#clientKeyPair;
-    }
-
-    /**
-     * Configure manuellement la paire de clés RSA du client.
-     * La clé publique peut être fournie en PEM (`importPublicKeyFromPem`) ou en `CryptoKey`.
-     * La clé privée doit être un `CryptoKey`.
-     *
-     * @async
-     * @static
-     * @method setClientKeyPair
-     * @param {string|CryptoKey} publicKey - Clé publique du client (PEM ou CryptoKey).
-     * @param {CryptoKey} privateKey - Clé privée `CryptoKey` du client.
-     * @returns {Promise<boolean>} `true` si la paire de clés est configurée avec succès.
-     *
-     * @example <caption>Exemple 1 : Configurer une paire CryptoKey générée</caption>
-     * const kp = await NCrypto.generateKeyPair();
-     * if (kp) await NNetwork.setClientKeyPair(kp.publicKey, kp.privateKey);
-     *
-     * @example <caption>Exemple 2 : Configurer avec clé publique PEM et clé privée CryptoKey</caption>
-     * await NNetwork.setClientKeyPair(clientPublicPem, kp.privateKey);
-     */
-    static async setClientKeyPair(publicKey, privateKey) {
-        if (!publicKey || !privateKey) return false;
-
-        let pubCrypto = null;
-        if (typeof publicKey === 'string') {
-            pubCrypto = await NCrypto.importPublicKeyFromPem(publicKey.trim());
-        } else if (typeof publicKey === 'object') {
-            pubCrypto = publicKey;
-        }
-
-        if (typeof privateKey !== 'object') {
-            NLog.warn('NNetwork.setClientKeyPair : la clé privée doit être un CryptoKey.');
-            return false;
-        }
-
-        const privCrypto = privateKey;
-
-        NNetwork.#clientPublicKey = pubCrypto;
-        NNetwork.#clientPrivateKey = privCrypto;
-        NNetwork.#clientKeyPair = (pubCrypto && privCrypto)
-            ? { publicKey: pubCrypto, privateKey: privCrypto }
-            : null;
-
-        if (NNetwork.#clientKeyPair) {
-            await NNetwork.#idbPut('kp_client', NNetwork.#clientKeyPair);
-        }
-
-        return Boolean(NNetwork.#clientKeyPair);
-    }
-
-    /**
-     * Assigne la clé publique du serveur (au format PEM converti via `NCrypto.importPublicKeyFromPem`, ou directement en `CryptoKey`).
-     *
-     * @async
-     * @static
-     * @method setServerPublicKey
-     * @param {string|CryptoKey} publicKey - Clé publique PEM ou CryptoKey du serveur.
-     * @returns {Promise<boolean>} `true` si la clé a été configurée avec succès, `false` sinon.
-     *
-     * @example <caption>Exemple 1 : Assigner une clé publique PEM reçue hors-bande</caption>
-     * await NNetwork.setServerPublicKey('-----BEGIN PUBLIC KEY-----\n...');
-     *
-     * @example <caption>Exemple 2 : Définition préalable avant requêtes chiffrées</caption>
-     * const ok = await NNetwork.setServerPublicKey(serverCryptoKey);
-     * if (ok) { console.log('Clé serveur active'); }
-     */
-    static async setServerPublicKey(publicKey) {
-        if (!publicKey) return false;
-        if (typeof publicKey === 'string') {
-            NNetwork.#serverPublicKey = await NCrypto.importPublicKeyFromPem(publicKey.trim());
-            if (NNetwork.#serverPublicKey) {
-                await NNetwork.#idbPut('server_public_key', NNetwork.#serverPublicKey);
-            }
-            return Boolean(NNetwork.#serverPublicKey);
-        }
-        if (typeof publicKey === 'object') {
-            NNetwork.#serverPublicKey = publicKey;
-            await NNetwork.#idbPut('server_public_key', publicKey);
-            return true;
-        }
-        return false;
-    }
-
-    /**
-     * Chiffre un payload à destination du serveur en utilisant `NCrypto.encrypt`
-     * (asymétrique RSA-OAEP <= 190 octets, hybride RSA-OAEP + AES-256-CBC > 190 octets).
-     *
-     * @async
-     * @static
-     * @method encryptPayload
-     * @param {any} data - Données à chiffrer pour le serveur.
-     * @param {Object} [options={}] - Options cryptographiques (`serverPublicKey`).
-     * @returns {Promise<{ type: string, data: string, key?: string, iv?: string }|Object>} Enveloppe chiffrée prête à transmettre.
-     *
-     * @example <caption>Exemple 1 : Chiffrer un objet pour le serveur avec la clé publique active</caption>
-     * const envelope = await NNetwork.encryptPayload({ action: 'TRANSFER', amount: 5000 });
-     *
-     * @example <caption>Exemple 2 : Chiffrer avec une clé publique serveur explicite</caption>
-     * const envelope = await NNetwork.encryptPayload('Message', { serverPublicKey });
-     */
-    static async encryptPayload(data, options = {}) {
-        const opts = NJson.isPlainObject(options) ? options : {};
-        let serverKey = opts.serverPublicKey || null;
-        if (typeof serverKey === 'string') {
-            serverKey = await NCrypto.importPublicKeyFromPem(serverKey);
-        }
-        if (!serverKey) {
-            serverKey = await NNetwork.#ensureServerPublicKey();
-        }
-
-        return await NCrypto.encrypt(data, serverKey);
-    }
-
-    /**
-     * Déchiffre une enveloppe reçue du serveur en utilisant `NCrypto.decrypt`
-     * (`'hybrid'` ou `'asymmetric'`).
-     *
-     * @async
-     * @static
-     * @method decryptPayload
-     * @param {Object|string} encryptedPayload - Enveloppe chiffrée ou chaîne JSON reçue du serveur.
-     * @param {Object} [options={}] - Options cryptographiques (`clientPrivateKey`).
-     * @returns {Promise<string>} Chaîne déchiffrée en clair (ou `''` en cas d'échec).
-     *
-     * @example <caption>Exemple 1 : Déchiffrer une réponse serveur</caption>
-     * const clearText = await NNetwork.decryptPayload(response.data);
-     *
-     * @example <caption>Exemple 2 : Déchiffrer avec une clé privée explicite</caption>
-     * const clearText = await NNetwork.decryptPayload(response.data, { clientPrivateKey });
-     */
-    static async decryptPayload(encryptedPayload, options = {}) {
-        if (!encryptedPayload) return '';
-
-        const opts = NJson.isPlainObject(options) ? options : {};
-        const parsed = typeof encryptedPayload === 'string'
-            ? NJson.parse(encryptedPayload, null)
-            : encryptedPayload;
-        if (!parsed) {
-            return '';
-        }
-
-        if (!NNetwork.#clientPrivateKey) {
-            await NNetwork.#ensureClientKeyPair(opts);
-        }
-
-        const privateKey = opts.clientPrivateKey || NNetwork.#clientPrivateKey;
-        return await NCrypto.decrypt(parsed, privateKey);
-    }
-
-    /**
-     * Indique si la clé publique du serveur est configurée et prête pour le chiffrement.
-     *
-     * @static
-     * @method hasServerPublicKey
-     * @returns {boolean} `true` si la clé est présente.
-     *
-     * @example <caption>Exemple 1 : Vérifier la présence de la clé serveur</caption>
-     * if (!NNetwork.hasServerPublicKey()) { await NNetwork.requestAuthentication(); }
-     *
-     * @example <caption>Exemple 2 : Conditionnement</caption>
-     * console.log('Prêt pour chiffrer :', NNetwork.hasServerPublicKey());
-     */
-    static hasServerPublicKey() {
-        return Boolean(NNetwork.#serverPublicKey);
-    }
-
-    /**
-     * Retourne la clé publique du serveur (`CryptoKey`) ou `null` si non définie.
-     *
-     * @static
-     * @method getServerPublicKey
-     * @returns {CryptoKey|null} Clé publique `CryptoKey` du serveur.
-     *
-     * @example <caption>Exemple 1 : Consulter la clé serveur active</caption>
-     * console.log(NNetwork.getServerPublicKey());
-     *
-     * @example <caption>Exemple 2 : Export PEM à la demande depuis la clé serveur</caption>
-     * const key = NNetwork.getServerPublicKey();
-     * if (key) { console.log(await NCrypto.exportPublicKeyToPem(key)); }
-     */
-    static getServerPublicKey() {
-        return NNetwork.#serverPublicKey;
-    }
-
-    /**
-     * Retourne la paire de clés client RSA (`{ publicKey, privateKey }`).
-     *
-     * @async
-     * @static
-     * @method getClientKeyPair
-     * @returns {Promise<{ publicKey: CryptoKey, privateKey: CryptoKey }|null>}
-     *
-     * @example <caption>Exemple 1 : Récupérer la paire de clés client</caption>
-     * const kp = await NNetwork.getClientKeyPair();
-     * console.log(kp?.publicKey);
-     *
-     * @example <caption>Exemple 2 : Export PEM à la demande de la clé publique client</caption>
-     * const kp = await NNetwork.getClientKeyPair();
-     * const publicPem = kp ? await NCrypto.exportPublicKeyToPem(kp.publicKey) : '';
-     */
-    static async getClientKeyPair() {
-        await NNetwork.#ensureClientKeyPair();
-        return NNetwork.#clientKeyPair;
+        return await NNetwork.#authPromise;
     }
 
     /**
@@ -986,11 +636,7 @@ export class NNetwork {
     static async clearCryptoSession() {
         NNetwork.#serverPublicKey = null;
         NNetwork.#clientKeyPair = null;
-        NNetwork.#clientPrivateKey = null;
-        NNetwork.#clientPublicKey = null;
-        NNetwork.#isAuthenticating = false;
-        NNetwork.#authWaiters = [];
-        await NNetwork.#idbDelete('server_public_key');
+        NNetwork.#authPromise = null;
         await NNetwork.#idbDelete('kp_client');
     }
 
@@ -999,27 +645,27 @@ export class NNetwork {
     // =========================================================================
 
     /**
-     * Récupère les métadonnées détaillées d'un fichier distant via une requête HEAD
-     * (taille en octets, type MIME, nom déduit, support de Range, date de modification, ETag).
+     * Récupère les métadonnées détaillées d'un fichier distant via une requête HEAD.
      *
      * @async
      * @static
      * @method getFileInfo
-     * @param {string} url - URL du fichier distant.
-     * @param {Object} [options={}] - Options de requête optionnelles (headers, timeout, etc.).
-     * @returns {Promise<{ url: string, name: string, size: number, type: string, acceptsRanges: boolean, lastModified: string|null, etag: string|null, headers: Object<string, string> }>}
+     * @param {Object} [params={}] - Paramètres de la requête (`url`, `headers`, `timeout`, etc.).
+     * @returns {Promise<{ status: boolean, httpStatus: number, url: string, name: string, size: number, type: string, acceptsRanges: boolean, lastModified: string|null, etag: string|null, headers: Object<string, string>, code: string, error: string|null }>}
      *
      * @example <caption>Exemple 1 : Obtenir les informations d'une archive distante</caption>
-     * const info = await NNetwork.getFileInfo('https://example.com/downloads/setup.exe');
+     * const info = await NNetwork.getFileInfo({ url: 'https://example.com/downloads/setup.exe' });
      * console.log(`Nom: ${info.name}, Taille: ${info.size} octets, Support Range: ${info.acceptsRanges}`);
      *
      * @example <caption>Exemple 2 : Déterminer si un fichier dépasse le seuil de 1 Mo</caption>
-     * const info = await NNetwork.getFileInfo('https://example.com/data.csv');
+     * const info = await NNetwork.getFileInfo({ url: 'https://example.com/data.csv' });
      * const isLarge = info.size > NNetwork.CHUNK_SIZE;
      * console.log('Découpage par chunk requis :', isLarge);
      */
-    static async getFileInfo(url, options = {}) {
-        const headRes = await NNetwork.head(url, options);
+    static async getFileInfo(params = {}) {
+        const opts = NNetwork.#isObject(params) ? params : {};
+        const url = NJson.getString(opts, 'url', '');
+        const headRes = await NNetwork.head(opts);
         const headers = headRes.headers || {};
 
         const contentLengthHeader = headers['content-length'];
@@ -1036,6 +682,8 @@ export class NNetwork {
         }
 
         return {
+            status: headRes.status,
+            httpStatus: headRes.httpStatus,
             url: NNetwork.#buildUrl(url),
             name: name || 'file.bin',
             size: Number.isNaN(size) ? -1 : size,
@@ -1043,7 +691,9 @@ export class NNetwork {
             acceptsRanges,
             lastModified,
             etag,
-            headers
+            headers,
+            code: headRes.code,
+            error: headRes.error
         };
     }
 
@@ -1053,29 +703,27 @@ export class NNetwork {
      * @async
      * @static
      * @method getFilesInfo
-     * @param {string[]} urls - Liste des URLs des fichiers.
-     * @param {Object} [options={}] - Options de configuration.
-     * @param {number} [options.concurrency=4] - Nombre maximal de requêtes HEAD simultanées.
+     * @param {Object} [params={}] - Paramètres de configuration (`urls`, `concurrency`, etc.).
      * @returns {Promise<Array<{ url: string, name: string, size: number, type: string, acceptsRanges: boolean, lastModified: string|null, etag: string|null, headers: Object<string, string>, error?: string }>>}
      *
      * @example <caption>Exemple 1 : Consulter les métadonnées de plusieurs fichiers</caption>
-     * const list = ['https://site.com/doc1.pdf', 'https://site.com/doc2.pdf'];
-     * const infos = await NNetwork.getFilesInfo(list);
+     * const infos = await NNetwork.getFilesInfo({ urls: ['https://site.com/doc1.pdf', 'https://site.com/doc2.pdf'] });
      * infos.forEach(i => console.log(i.name, i.size));
      *
      * @example <caption>Exemple 2 : Avec limitation de concurrence à 2 requêtes simultanées</caption>
-     * const infos = await NNetwork.getFilesInfo(urls, { concurrency: 2 });
+     * const infos = await NNetwork.getFilesInfo({ urls, concurrency: 2 });
      */
-    static async getFilesInfo(urls, options = {}) {
-        if (!Array.isArray(urls)) {
-            NLog.error('NNetwork.getFilesInfo : le paramètre urls doit être un tableau.', {
+    static async getFilesInfo(params = {}) {
+        const opts = NNetwork.#isObject(params) ? params : {};
+        const urls = opts.urls;
+        if (!NArray.isArray(urls)) {
+            NLog.error('NNetwork.getFilesInfo : le paramètre params.urls doit être un tableau.', {
                 code: 'INVALID_PARAMETER',
                 urls
             });
             return [];
         }
 
-        const opts = NJson.isPlainObject(options) ? options : {};
         const concurrency = Math.max(1, NJson.getNumber(opts, 'concurrency', 4));
         const results = new Array(urls.length);
         let currentIndex = 0;
@@ -1085,7 +733,7 @@ export class NNetwork {
                 const index = currentIndex++;
                 const fileUrl = urls[index];
                 try {
-                    results[index] = await NNetwork.getFileInfo(fileUrl, options);
+                    results[index] = await NNetwork.getFileInfo({ ...opts, url: fileUrl });
                 } catch (err) {
                     results[index] = {
                         url: fileUrl,
@@ -1113,26 +761,17 @@ export class NNetwork {
     // =========================================================================
 
     /**
-     * Télécharge un fichier distant. Si la taille dépasse 1 Mo (1 048 576 octets) et que le serveur
-     * supporte les en-têtes Range, le téléchargement s'effectue automatiquement par tranches
-     * de 1 Mo max assemblées au final en Blob. Dans le cas contraire ou si le serveur ne supporte pas Range,
-     * il se télécharge en un flux unique avec progression.
+     * Télécharge un fichier distant avec gestion automatique des tranches.
      *
      * @async
      * @static
      * @method downloadFile
-     * @param {string} url - URL du fichier à télécharger.
-     * @param {Object} [options={}] - Options de téléchargement.
-     * @param {number} [options.chunkSize=1048576] - Taille max par tranche (1 Mo par défaut).
-     * @param {boolean} [options.forceChunks=false] - Forcer la segmentation même si < 1 Mo.
-     * @param {Function} [options.onProgress] - Callback de progression unifiée.
-     *   Reçoit : `{ loaded, total, percent, chunkIndex, totalChunks, isChunked, currentChunkLoaded, currentChunkSize }`
-     * @param {AbortSignal} [options.signal] - Signal d'interruption.
-     * @param {Object<string, string>} [options.headers={}] - En-têtes additionnels.
-     * @returns {Promise<{ blob: Blob, arrayBuffer: ArrayBuffer, name: string, size: number, type: string, isChunked: boolean, chunksCount: number }>}
+     * @param {Object} [params={}] - Paramètres de téléchargement (`url`, `chunkSize`, `forceChunks`, `onProgress`, `signal`, `headers`, etc.).
+     * @returns {Promise<{ status: boolean, httpStatus: number, blob: Blob|null, arrayBuffer: ArrayBuffer|null, name: string, size: number, type: string, isChunked: boolean, chunksCount: number, code: string, error: string|null }>}
      *
      * @example <caption>Exemple 1 : Téléchargement simple avec suivi d'avancement</caption>
-     * const res = await NNetwork.downloadFile('https://example.com/app.zip', {
+     * const res = await NNetwork.downloadFile({
+     *     url: 'https://example.com/app.zip',
      *     onProgress: ({ percent, loaded, total }) => {
      *         console.log(`Progression : ${percent.toFixed(2)}% (${loaded}/${total} octets)`);
      *     }
@@ -1140,18 +779,18 @@ export class NNetwork {
      * console.log('Téléchargé avec succès :', res.name, res.blob.size);
      *
      * @example <caption>Exemple 2 : Téléchargement forcé par tranches de 512 Ko</caption>
-     * const res = await NNetwork.downloadFile('https://example.com/data.bin', {
+     * const res = await NNetwork.downloadFile({
+     *     url: 'https://example.com/data.bin',
      *     chunkSize: 512 * 1024,
      *     forceChunks: true,
      *     onProgress: ({ chunkIndex, totalChunks }) => console.log(`Tranche ${chunkIndex + 1} sur ${totalChunks}`)
      * });
      */
-    static async downloadFile(url, options = {}) {
-        const opts = NJson.isPlainObject(options) ? options : {};
+    static async downloadFile(params = {}) {
+        const opts = NNetwork.#isObject(params) ? params : {};
+        const url = NJson.getString(opts, 'url', '');
         const rawChunkSize = NJson.getNumber(opts, 'chunkSize', 0);
-        const chunkSize = rawChunkSize > 0
-            ? Math.min(rawChunkSize, NNetwork.DEFAULT_CHUNK_SIZE)
-            : NNetwork.DEFAULT_CHUNK_SIZE;
+        const chunkSize = rawChunkSize > 0 ? rawChunkSize : NNetwork.DEFAULT_CHUNK_SIZE;
 
         const forceChunks = NJson.getBoolean(opts, 'forceChunks', false);
         const onProgress = NJson.getFunction(opts, 'onProgress', null);
@@ -1161,7 +800,13 @@ export class NNetwork {
         // 1. Récupérer les informations de la ressource distante
         let info = null;
         try {
-            info = await NNetwork.getFileInfo(url, { headers, signal });
+            info = await NNetwork.getFileInfo({
+                url,
+                headers,
+                signal,
+                timeout: opts.timeout,
+                driver: opts.driver
+            });
         } catch {
             // Si la requête HEAD échoue (ex: CORS strict), on bascule sur téléchargement direct
             info = {
@@ -1191,37 +836,35 @@ export class NNetwork {
      * @async
      * @static
      * @method downloadFiles
-     * @param {string[]} urls - Liste des URLs à télécharger.
-     * @param {Object} [options={}] - Options de téléchargement.
-     * @param {number} [options.concurrency=2] - Nombre de téléchargements de fichiers en parallèle.
-     * @param {Function} [options.onFileProgress] - Callback par fichier `{ fileIndex, totalFiles, currentUrl, percent, loaded, total }`.
-     * @param {Function} [options.onTotalProgress] - Callback global `{ loadedFiles, totalFiles, overallPercent }`.
-     * @param {AbortSignal} [options.signal] - Signal d'annulation global.
-     * @returns {Promise<Array<{ url: string, blob: Blob, name: string, size: number, type: string, error?: string }>>}
+     * @param {Object} [params={}] - Paramètres de téléchargement (`urls`, `concurrency`, `onFileProgress`, `onTotalProgress`, `signal`, etc.).
+     * @returns {Promise<Array<{ url: string, blob: Blob|null, name: string, size: number, type: string, error?: string }>>}
      *
      * @example <caption>Exemple 1 : Télécharger deux fichiers séquentiellement</caption>
-     * const files = await NNetwork.downloadFiles(['https://site.com/f1.pdf', 'https://site.com/f2.pdf'], {
+     * const files = await NNetwork.downloadFiles({
+     *     urls: ['https://site.com/f1.pdf', 'https://site.com/f2.pdf'],
      *     concurrency: 1,
      *     onFileProgress: ({ fileIndex, percent }) => console.log(`Fichier ${fileIndex + 1} : ${percent}%`)
      * });
      *
      * @example <caption>Exemple 2 : Téléchargement avec progression totale</caption>
-     * const files = await NNetwork.downloadFiles(urls, {
+     * const files = await NNetwork.downloadFiles({
+     *     urls,
      *     onTotalProgress: ({ loadedFiles, totalFiles, overallPercent }) => {
      *         console.log(`Global : ${loadedFiles}/${totalFiles} (${overallPercent}%)`);
      *     }
      * });
      */
-    static async downloadFiles(urls, options = {}) {
-        if (!Array.isArray(urls)) {
-            NLog.error('NNetwork.downloadFiles : urls doit être un tableau.', {
+    static async downloadFiles(params = {}) {
+        const opts = NNetwork.#isObject(params) ? params : {};
+        const urls = opts.urls;
+        if (!NArray.isArray(urls)) {
+            NLog.error('NNetwork.downloadFiles : params.urls doit être un tableau.', {
                 code: 'INVALID_PARAMETER',
                 urls
             });
             return [];
         }
 
-        const opts = NJson.isPlainObject(options) ? options : {};
         const concurrency = Math.max(1, NJson.getNumber(opts, 'concurrency', 2));
         const onFileProgress = NJson.getFunction(opts, 'onFileProgress', null);
         const onTotalProgress = NJson.getFunction(opts, 'onTotalProgress', null);
@@ -1236,8 +879,9 @@ export class NNetwork {
                 const fileUrl = urls[index];
 
                 try {
-                    const downloadRes = await NNetwork.downloadFile(fileUrl, {
-                        ...options,
+                    const downloadRes = await NNetwork.downloadFile({
+                        ...opts,
+                        url: fileUrl,
                         onProgress: (p) => {
                             if (onFileProgress) {
                                 onFileProgress({
@@ -1292,76 +936,60 @@ export class NNetwork {
     // =========================================================================
 
     /**
-     * Téléverse un fichier (File ou Blob) vers une URL de destination.
-     * Si la taille du fichier est supérieure à 1 Mo (1 048 576 octets), il est automatiquement
-     * découpé et envoyé par chunks successifs selon le mode choisi (`formData` ou `binary`).
-     *
-     * Format des chunks :
-     * - Mode `'formData'` : Envoie un FormData contenant `file` (le blob découpé), `chunkIndex`,
-     *   `totalChunks`, `fileName`, `fileSize`, `uploadId`.
-     * - Mode `'binary'` : Envoie le blob découpé dans le corps brut avec les en-têtes HTTP
-     *   `Content-Range: bytes start-end/total`, `X-Chunk-Index`, `X-Total-Chunks`, `X-File-Name`, `X-Upload-Id`.
+     * Téléverse un fichier vers une URL de destination avec découpage automatique par tranches.
      *
      * @async
      * @static
      * @method uploadFile
-     * @param {string} url - URL du serveur recevant l'upload.
-     * @param {Blob|File} file - Fichier ou Blob à téléverser.
-     * @param {Object} [options={}] - Options de téléversement.
-     * @param {'formData'|'binary'} [options.chunkMode='formData'] - Format d'envoi des chunks ('formData' ou 'binary').
-     * @param {string} [options.fieldName='file'] - Nom du champ pour FormData.
-     * @param {string} [options.fileName] - Nom personnalisé du fichier.
-     * @param {number} [options.chunkSize=1048576] - Taille max par tranche (1 Mo max).
-     * @param {boolean} [options.forceChunks=false] - Forcer le chunking même si le fichier fait moins de 1 Mo.
-     * @param {string} [options.uploadId] - Identifiant de session d'upload (généré automatiquement si omis).
-     * @param {Object} [options.extraData={}] - Données additionnelles transmises avec les requêtes.
-     * @param {Object<string, string>} [options.headers={}] - En-têtes HTTP supplémentaires.
-     * @param {Function} [options.onProgress] - Suivi de progression `{ loaded, total, percent, chunkIndex, totalChunks, isChunked }`.
-     * @param {AbortSignal} [options.signal] - Signal d'annulation.
-     * @returns {Promise<{ ok: boolean, status: number, data: any, uploadId: string, isChunked: boolean, totalChunks: number }>}
+     * @param {Object} [params={}] - Paramètres de téléversement (`url`, `file`, `chunkMode`, `fieldName`, `fileName`, `chunkSize`, `forceChunks`, `uploadId`, `extraData`, `headers`, `onProgress`, `signal`).
+     * @returns {Promise<{ status: boolean, httpStatus: number, data: any, uploadId?: string, isChunked?: boolean, totalChunks?: number, code: string, error: string|null }>}
      *
      * @example <caption>Exemple 1 : Téléversement d'un fichier en mode FormData (par défaut)</caption>
      * const fileInput = document.querySelector('input[type="file"]');
      * const file = fileInput.files[0];
-     * const res = await NNetwork.uploadFile('https://api.example.com/upload', file, {
+     * const res = await NNetwork.uploadFile({
+     *     url: 'https://api.example.com/upload',
+     *     file,
      *     onProgress: ({ percent, chunkIndex, totalChunks }) => {
      *         console.log(`Upload : ${percent}% (tranche ${chunkIndex + 1}/${totalChunks})`);
      *     }
      * });
      *
      * @example <caption>Exemple 2 : Téléversement en mode binaire brut avec headers Content-Range</caption>
-     * const res = await NNetwork.uploadFile('/api/upload-stream', file, {
+     * const res = await NNetwork.uploadFile({
+     *     url: '/api/upload-stream',
+     *     file,
      *     chunkMode: 'binary',
      *     headers: { 'Authorization': 'Bearer my_token' }
      * });
      */
-    static async uploadFile(url, file, options = {}) {
+    static async uploadFile(params = {}) {
+        const opts = NNetwork.#isObject(params) ? params : {};
+        const url = NJson.getString(opts, 'url', '');
+        const file = opts.file;
         if (!file || typeof file.size !== 'number') {
-            NLog.error('NNetwork.uploadFile : le paramètre file doit être un Blob ou un File valide.', {
+            NLog.error('NNetwork.uploadFile : le paramètre params.file doit être un Blob ou un File valide.', {
                 code: 'INVALID_FILE',
                 file
             });
             return {
-                ok: false,
-                status: 0,
+                status: false,
+                httpStatus: 0,
                 statusText: 'Invalid File',
                 headers: {},
                 data: null,
-                error: 'Le paramètre file doit être un Blob ou un File valide.',
-                code: 'INVALID_FILE'
+                code: 'INVALID_FILE',
+                error: 'Le paramètre file doit être un Blob ou un File valide.'
             };
         }
 
-        const opts = NJson.isPlainObject(options) ? options : {};
         const fileSize = file.size;
         const rawChunkSize = NJson.getNumber(opts, 'chunkSize', 0);
-        const chunkSize = rawChunkSize > 0
-            ? Math.min(rawChunkSize, NNetwork.DEFAULT_CHUNK_SIZE)
-            : NNetwork.DEFAULT_CHUNK_SIZE;
+        const chunkSize = rawChunkSize > 0 ? rawChunkSize : NNetwork.DEFAULT_CHUNK_SIZE;
 
         const mustChunk = fileSize > chunkSize || NJson.getBoolean(opts, 'forceChunks', false);
         const fileName = NJson.getString(opts, 'fileName', '') || file.name || 'uploaded_file.bin';
-        const uploadId = NJson.getString(opts, 'uploadId', '') || NUtil.uid('upl_');
+        const uploadId = NJson.getString(opts, 'uploadId', '') || NStr.uid('upl_');
         const chunkMode = NJson.getString(opts, 'chunkMode', 'formData') === 'binary' ? 'binary' : 'formData';
         const onProgress = NJson.getFunction(opts, 'onProgress', null);
 
@@ -1393,41 +1021,41 @@ export class NNetwork {
      * @async
      * @static
      * @method uploadFiles
-     * @param {string} url - URL du serveur récepteur.
-     * @param {Array<Blob|File>} files - Liste des fichiers à envoyer.
-     * @param {Object} [options={}] - Options d'upload.
-     * @param {number} [options.concurrency=1] - Nombre de fichiers uploadés simultanément.
-     * @param {Function} [options.onFileProgress] - Callback par fichier `{ fileIndex, totalFiles, currentFile, percent, loaded, total }`.
-     * @param {Function} [options.onTotalProgress] - Callback global `{ uploadedFiles, totalFiles, overallPercent }`.
-     * @param {AbortSignal} [options.signal] - Signal d'interruption global.
-     * @returns {Promise<Array<{ ok: boolean, fileName: string, uploadId: string, status: number, data: any, error?: string }>>}
+     * @param {Object} [params={}] - Paramètres d'upload (`url`, `files`, `concurrency`, `onFileProgress`, `onTotalProgress`, `signal`, etc.).
+     * @returns {Promise<Array<{ status: boolean, httpStatus: number, fileName: string, uploadId: string|null, data: any, code?: string, error: string|null }>>}
      *
      * @example <caption>Exemple 1 : Téléversement de plusieurs images par formulaire</caption>
      * const files = Array.from(input.files);
-     * const results = await NNetwork.uploadFiles('/api/gallery', files, {
+     * const results = await NNetwork.uploadFiles({
+     *     url: '/api/gallery',
+     *     files,
      *     onFileProgress: ({ fileIndex, percent, currentFile }) => {
      *         console.log(`[${fileIndex + 1}/${files.length}] ${currentFile.name} : ${percent}%`);
      *     }
      * });
      *
      * @example <caption>Exemple 2 : Téléversement avec barre de progression globale</caption>
-     * const results = await NNetwork.uploadFiles('/api/uploads', files, {
+     * const results = await NNetwork.uploadFiles({
+     *     url: '/api/uploads',
+     *     files,
      *     concurrency: 2,
      *     onTotalProgress: ({ uploadedFiles, totalFiles, overallPercent }) => {
      *         console.log(`Avancement général : ${uploadedFiles}/${totalFiles} (${overallPercent}%)`);
      *     }
      * });
      */
-    static async uploadFiles(url, files, options = {}) {
-        if (!Array.isArray(files)) {
-            NLog.error('NNetwork.uploadFiles : le paramètre files doit être un tableau.', {
+    static async uploadFiles(params = {}) {
+        const opts = NNetwork.#isObject(params) ? params : {};
+        const url = NJson.getString(opts, 'url', '');
+        const files = opts.files;
+        if (!NArray.isArray(files)) {
+            NLog.error('NNetwork.uploadFiles : le paramètre params.files doit être un tableau.', {
                 code: 'INVALID_PARAMETER',
                 files
             });
             return [];
         }
 
-        const opts = NJson.isPlainObject(options) ? options : {};
         const concurrency = Math.max(1, NJson.getNumber(opts, 'concurrency', 1));
         const onFileProgress = NJson.getFunction(opts, 'onFileProgress', null);
         const onTotalProgress = NJson.getFunction(opts, 'onTotalProgress', null);
@@ -1442,8 +1070,10 @@ export class NNetwork {
                 const currentFile = files[index];
 
                 try {
-                    const uploadRes = await NNetwork.uploadFile(url, currentFile, {
-                        ...options,
+                    const uploadRes = await NNetwork.uploadFile({
+                        ...opts,
+                        url,
+                        file: currentFile,
                         onProgress: (p) => {
                             if (onFileProgress) {
                                 onFileProgress({
@@ -1457,19 +1087,22 @@ export class NNetwork {
                     });
 
                     results[index] = {
-                        ok: uploadRes.ok,
+                        status: uploadRes.status,
+                        httpStatus: uploadRes.httpStatus,
                         fileName: currentFile.name || `file_${index}`,
                         uploadId: uploadRes.uploadId,
-                        status: uploadRes.status,
-                        data: uploadRes.data
+                        data: uploadRes.data,
+                        code: uploadRes.code,
+                        error: uploadRes.error ?? null
                     };
                 } catch (err) {
                     results[index] = {
-                        ok: false,
+                        status: false,
+                        httpStatus: 0,
                         fileName: currentFile?.name || `file_${index}`,
                         uploadId: null,
-                        status: 0,
                         data: null,
+                        code: 'UPLOAD_FAILED',
                         error: err?.message || String(err)
                     };
                 } finally {
@@ -1546,8 +1179,7 @@ export class NNetwork {
     }
 
     /**
-     * Exécute une requête réseau via le pont applicatif natif de l'OS (Android, iOS, Windows, macOS)
-     * permettant de contourner les restrictions CORS et d'utiliser la pile réseau du système.
+     * Exécute une requête réseau via le pont applicatif natif de l'OS.
      *
      * @async
      * @static
@@ -1568,15 +1200,13 @@ export class NNetwork {
 
         if (signal?.aborted) {
             NLog.warn('NNetwork (native) : requête annulée avant envoi.', { url, method });
-            return {
-                status: 0,
+            return NNetwork.#buildResponse({
+                status: false,
+                httpStatus: 0,
                 statusText: 'Aborted',
-                headers: {},
-                data: null,
-                ok: false,
-                error: 'Requête annulée avant envoi.',
-                code: 'REQUEST_ABORTED'
-            };
+                code: 'REQUEST_ABORTED',
+                error: 'Requête annulée avant envoi.'
+            });
         }
 
         // Préparation du corps de la requête
@@ -1612,30 +1242,38 @@ export class NNetwork {
                 }
             });
 
-            if (nativeRes && nativeRes.error && nativeRes.status === undefined) {
-                NLog.error(nativeRes.message || `NNetwork (native) : échec de la requête native vers "${url}".`, {
-                    code: nativeRes.error || 'NATIVE_REQUEST_FAILED',
+            if (!nativeRes || !nativeRes.status) {
+                const errCode = nativeRes?.code || 'NATIVE_REQUEST_FAILED';
+                const errMsg = nativeRes?.error || `Échec de la requête native vers "${url}".`;
+                NLog.error(`NNetwork (native) : ${errMsg}`, {
+                    code: errCode,
                     url,
                     method,
                     nativeRes
                 });
-                return {
-                    status: 0,
+                return NNetwork.#buildResponse({
+                    status: false,
+                    httpStatus: 0,
                     statusText: 'Native Error',
-                    headers: {},
-                    data: null,
-                    ok: false,
-                    error: nativeRes.message || 'Échec de la requête native.',
-                    code: nativeRes.error || 'NATIVE_REQUEST_FAILED'
-                };
+                    code: errCode,
+                    error: errMsg
+                });
             }
 
-            const status = typeof nativeRes?.status === 'number' ? nativeRes.status : (nativeRes?.ok ? 200 : 500);
-            const statusText = nativeRes?.statusText || (status >= 200 && status < 300 ? 'OK' : 'Error');
-            const ok = nativeRes?.ok ?? (status >= 200 && status < 300);
-            const resHeaders = nativeRes?.headers && typeof nativeRes.headers === 'object' ? nativeRes.headers : {};
+            const payload = NNetwork.#isObject(nativeRes.data) ? nativeRes.data : {};
+            const hasHttpWrapper = NJson.has(payload, 'status') || NJson.has(payload, 'ok') || NJson.has(payload, 'headers');
+            const httpStatus = typeof payload.httpStatus === 'number'
+                ? payload.httpStatus
+                : (typeof payload.status === 'number' ? payload.status : (payload.ok === false ? 500 : 200));
+            const statusText = NJson.getString(payload, 'statusText', httpStatus >= 200 && httpStatus < 300 ? 'OK' : 'Error');
+            const status = NJson.has(payload, 'ok')
+                ? NJson.getBoolean(payload, 'ok', false)
+                : (typeof payload.status === 'boolean' ? payload.status : (httpStatus >= 200 && httpStatus < 300));
+            const resHeaders = NNetwork.#isObject(payload.headers) ? payload.headers : {};
 
-            let data = nativeRes?.data !== undefined ? nativeRes.data : null;
+            let data = hasHttpWrapper
+                ? (payload.data !== undefined ? payload.data : null)
+                : (nativeRes.data !== undefined ? nativeRes.data : null);
             if (responseType !== 'raw' && method !== 'HEAD') {
                 if (responseType === 'json' && typeof data === 'string' && data.trim()) {
                     data = NJson.parse(data, data);
@@ -1644,7 +1282,15 @@ export class NNetwork {
                 data = null;
             }
 
-            return { status, statusText, headers: resHeaders, data, ok };
+            return NNetwork.#buildResponse({
+                status,
+                httpStatus,
+                statusText,
+                headers: resHeaders,
+                data,
+                code: status ? 'OK' : `HTTP_${httpStatus || 'ERROR'}`,
+                error: status ? null : (NJson.getString(payload, 'error', '') || statusText)
+            });
         } catch (err) {
             NLog.error(`NNetwork (native) : échec de la requête vers "${url}".`, {
                 code: 'REQUEST_FAILED',
@@ -1652,15 +1298,13 @@ export class NNetwork {
                 method,
                 error: err?.message || String(err)
             });
-            return {
-                status: 0,
+            return NNetwork.#buildResponse({
+                status: false,
+                httpStatus: 0,
                 statusText: 'Request Failed',
-                headers: {},
-                data: null,
-                ok: false,
-                error: err?.message || String(err),
-                code: 'REQUEST_FAILED'
-            };
+                code: 'REQUEST_FAILED',
+                error: err?.message || String(err)
+            });
         }
     }
 
@@ -1733,12 +1377,20 @@ export class NNetwork {
             if (timer) clearTimeout(timer);
 
             const parsedHeaders = NNetwork.#parseFetchHeaders(response.headers);
-            const status = response.status;
+            const httpStatus = response.status;
             const statusText = response.statusText;
-            const ok = response.ok;
+            const status = response.ok;
 
             if (responseType === 'raw' || method === 'HEAD') {
-                return { status, statusText, headers: parsedHeaders, data: null, ok };
+                return NNetwork.#buildResponse({
+                    status,
+                    httpStatus,
+                    statusText,
+                    headers: parsedHeaders,
+                    data: null,
+                    code: status ? 'OK' : `HTTP_${httpStatus || 'ERROR'}`,
+                    error: status ? null : (statusText || `Erreur HTTP ${httpStatus}`)
+                });
             }
 
             // Suivi de progression du téléchargement si demandé et body en stream
@@ -1749,7 +1401,15 @@ export class NNetwork {
                 data = await NNetwork.#parseFetchResponseData(response, responseType);
             }
 
-            return { status, statusText, headers: parsedHeaders, data, ok };
+            return NNetwork.#buildResponse({
+                status,
+                httpStatus,
+                statusText,
+                headers: parsedHeaders,
+                data,
+                code: status ? 'OK' : `HTTP_${httpStatus || 'ERROR'}`,
+                error: status ? null : (statusText || `Erreur HTTP ${httpStatus}`)
+            });
         } catch (err) {
             if (timer) clearTimeout(timer);
             const isAborted = Boolean(activeSignal?.aborted);
@@ -1760,15 +1420,13 @@ export class NNetwork {
                 method,
                 error: err?.message || String(err)
             });
-            return {
-                status: isTimeout ? 408 : 0,
+            return NNetwork.#buildResponse({
+                status: false,
+                httpStatus: isTimeout ? 408 : 0,
                 statusText: isAborted ? 'Aborted' : 'Fetch Error',
-                headers: {},
-                data: null,
-                ok: false,
-                error: err?.message || String(err),
-                code
-            };
+                code,
+                error: err?.message || String(err)
+            });
         } finally {
             if (signal && onAbort) {
                 signal.removeEventListener('abort', onAbort);
@@ -1793,11 +1451,33 @@ export class NNetwork {
      * const res = await NNetwork.#requestWithXhr('https://api.example.com/status', { method: 'GET', headers: {}, responseType: 'text', timeout: 5000 });
      */
     static #requestWithXhr(url, options) {
-        return new Promise((resolve, reject) => {
+        return new Promise((resolve) => {
             const { method, headers, body, responseType, timeout, signal, onUploadProgress, onDownloadProgress } = options;
 
+            if (signal?.aborted) {
+                NLog.warn('NNetwork (xhr) : requête annulée avant envoi.', { url, method });
+                return resolve(NNetwork.#buildResponse({
+                    status: false,
+                    httpStatus: 0,
+                    statusText: 'Aborted',
+                    code: 'REQUEST_ABORTED',
+                    error: 'Requête annulée avant envoi.'
+                }));
+            }
+
             const xhr = new XMLHttpRequest();
-            xhr.open(method, url, true);
+            try {
+                xhr.open(method, url, true);
+            } catch (err) {
+                NLog.error(`NNetwork (xhr) : impossible d'ouvrir "${url}".`, { url, method, error: err?.message || String(err) });
+                return resolve(NNetwork.#buildResponse({
+                    status: false,
+                    httpStatus: 0,
+                    statusText: 'Request Failed',
+                    code: 'XHR_REQUEST_FAILED',
+                    error: err?.message || String(err)
+                }));
+            }
 
             if (timeout > 0) {
                 xhr.timeout = timeout;
@@ -1867,19 +1547,6 @@ export class NNetwork {
             };
 
             if (signal) {
-                if (signal.aborted) {
-                    xhr.abort();
-                    NLog.warn('NNetwork (xhr) : requête annulée avant envoi.', { url, method });
-                    return resolve({
-                        status: 0,
-                        statusText: 'Aborted',
-                        headers: {},
-                        data: null,
-                        ok: false,
-                        error: 'Requête annulée avant envoi.',
-                        code: 'REQUEST_ABORTED'
-                    });
-                }
                 onAbort = () => xhr.abort();
                 signal.addEventListener('abort', onAbort, { once: true });
             }
@@ -1887,9 +1554,9 @@ export class NNetwork {
             xhr.onload = () => {
                 cleanup();
                 const headersObj = NNetwork.#parseXhrHeaders(xhr.getAllResponseHeaders());
-                const status = xhr.status;
+                const httpStatus = xhr.status;
                 const statusText = xhr.statusText;
-                const ok = status >= 200 && status < 300;
+                const status = httpStatus >= 200 && httpStatus < 300;
 
                 let data = null;
                 if (responseType !== 'raw' && method !== 'HEAD') {
@@ -1904,52 +1571,66 @@ export class NNetwork {
                     }
                 }
 
-                resolve({ status, statusText, headers: headersObj, data, ok });
+                resolve(NNetwork.#buildResponse({
+                    status,
+                    httpStatus,
+                    statusText,
+                    headers: headersObj,
+                    data,
+                    code: status ? 'OK' : `HTTP_${httpStatus || 'ERROR'}`,
+                    error: status ? null : (statusText || `Erreur HTTP ${httpStatus}`)
+                }));
             };
 
             xhr.onerror = () => {
                 cleanup();
                 NLog.error(`NNetwork (xhr) : échec réseau sur "${url}".`, { url, method });
-                resolve({
-                    status: 0,
+                resolve(NNetwork.#buildResponse({
+                    status: false,
+                    httpStatus: 0,
                     statusText: 'Network Error',
-                    headers: {},
-                    data: null,
-                    ok: false,
-                    error: `NNetwork (xhr) : échec réseau sur "${url}".`,
-                    code: 'XHR_NETWORK_ERROR'
-                });
+                    code: 'XHR_NETWORK_ERROR',
+                    error: `NNetwork (xhr) : échec réseau sur "${url}".`
+                }));
             };
 
             xhr.ontimeout = () => {
                 cleanup();
                 NLog.error(`NNetwork (xhr) : timeout de ${timeout}ms dépassé pour "${url}".`, { url, timeout });
-                resolve({
-                    status: 408,
+                resolve(NNetwork.#buildResponse({
+                    status: false,
+                    httpStatus: 408,
                     statusText: 'Request Timeout',
-                    headers: {},
-                    data: null,
-                    ok: false,
-                    error: `NNetwork (xhr) : timeout de ${timeout}ms dépassé pour "${url}".`,
-                    code: 'XHR_TIMEOUT'
-                });
+                    code: 'XHR_TIMEOUT',
+                    error: `NNetwork (xhr) : timeout de ${timeout}ms dépassé pour "${url}".`
+                }));
             };
 
             xhr.onabort = () => {
                 cleanup();
                 NLog.warn(`NNetwork (xhr) : requête annulée pour "${url}".`, { url });
-                resolve({
-                    status: 0,
+                resolve(NNetwork.#buildResponse({
+                    status: false,
+                    httpStatus: 0,
                     statusText: 'Aborted',
-                    headers: {},
-                    data: null,
-                    ok: false,
-                    error: `NNetwork (xhr) : requête annulée pour "${url}".`,
-                    code: 'XHR_ABORTED'
-                });
+                    code: 'XHR_ABORTED',
+                    error: `NNetwork (xhr) : requête annulée pour "${url}".`
+                }));
             };
 
-            xhr.send(formattedBody);
+            try {
+                xhr.send(formattedBody);
+            } catch (err) {
+                cleanup();
+                NLog.error(`NNetwork (xhr) : échec d'envoi vers "${url}".`, { url, method, error: err?.message || String(err) });
+                resolve(NNetwork.#buildResponse({
+                    status: false,
+                    httpStatus: 0,
+                    statusText: 'Request Failed',
+                    code: 'XHR_REQUEST_FAILED',
+                    error: err?.message || String(err)
+                }));
+            }
         });
     }
 
@@ -1970,7 +1651,7 @@ export class NNetwork {
      * @param {Object} options - Options de requête.
      * @param {Function|null} onProgress - Callback de progression.
      * @param {AbortSignal|null} signal - Signal d'annulation.
-     * @returns {Promise<{ blob: Blob|null, arrayBuffer: ArrayBuffer|null, name: string, size: number, type: string, isChunked: boolean, chunksCount: number, error?: string, code?: string }>}
+     * @returns {Promise<{ status: boolean, httpStatus: number, blob: Blob|null, arrayBuffer: ArrayBuffer|null, name: string, size: number, type: string, isChunked: boolean, chunksCount: number, code: string, error: string|null }>}
      *
      * @example <caption>Exemple 1 : Téléchargement par tranches de 1 Mo</caption>
      * const res = await NNetwork.#downloadByChunks(url, info, 1048576, {}, null, null);
@@ -1988,6 +1669,8 @@ export class NNetwork {
             if (signal?.aborted) {
                 NLog.warn('NNetwork.#downloadByChunks : téléchargement par chunks interrompu par AbortSignal.', { url });
                 return {
+                    status: false,
+                    httpStatus: 0,
                     blob: null,
                     arrayBuffer: null,
                     name: info.name,
@@ -2009,8 +1692,9 @@ export class NNetwork {
                 'Range': `bytes=${start}-${end}`
             };
 
-            const chunkRes = await NNetwork.request(url, {
-                ...options,
+            const chunkRes = await NNetwork.request({
+                ...NNetwork.#extractRequestOptions(options),
+                url,
                 method: 'GET',
                 headers: chunkHeaders,
                 responseType: 'blob',
@@ -2033,14 +1717,16 @@ export class NNetwork {
                 }
             });
 
-            if (!chunkRes.ok) {
+            if (!chunkRes.status) {
                 NLog.error('NNetwork.#downloadByChunks : échec du téléchargement d\'un chunk.', {
                     url,
                     chunkIndex: i,
-                    status: chunkRes.status,
+                    status: chunkRes.httpStatus,
                     error: chunkRes.error
                 });
                 return {
+                    status: false,
+                    httpStatus: chunkRes.httpStatus,
                     blob: null,
                     arrayBuffer: null,
                     name: info.name,
@@ -2055,7 +1741,8 @@ export class NNetwork {
 
             const blobPart = chunkRes.data;
             chunkBlobs.push(blobPart);
-            totalLoaded += currentChunkExpected;
+            const chunkActualSize = blobPart && typeof blobPart.size === 'number' ? blobPart.size : currentChunkExpected;
+            totalLoaded += chunkActualSize;
 
             if (onProgress) {
                 const percent = Math.min(100, (totalLoaded / totalSize) * 100);
@@ -2076,13 +1763,17 @@ export class NNetwork {
         const arrayBuffer = await finalBlob.arrayBuffer();
 
         return {
+            status: true,
+            httpStatus: 200,
             blob: finalBlob,
             arrayBuffer,
             name: info.name,
             size: finalBlob.size,
             type: info.type,
             isChunked: true,
-            chunksCount: totalChunks
+            chunksCount: totalChunks,
+            code: 'OK',
+            error: null
         };
     }
 
@@ -2098,7 +1789,7 @@ export class NNetwork {
      * @param {Object} options - Options de requête.
      * @param {Function|null} onProgress - Callback de progression.
      * @param {AbortSignal|null} signal - Signal d'annulation.
-     * @returns {Promise<{ blob: Blob|null, arrayBuffer: ArrayBuffer|null, name: string, size: number, type: string, isChunked: boolean, chunksCount: number, error?: string, code?: string }>}
+     * @returns {Promise<{ status: boolean, httpStatus: number, blob: Blob|null, arrayBuffer: ArrayBuffer|null, name: string, size: number, type: string, isChunked: boolean, chunksCount: number, code: string, error: string|null }>}
      *
      * @example <caption>Exemple 1 : Téléchargement direct simple</caption>
      * const res = await NNetwork.#downloadMonobloc(url, info, {}, null, null);
@@ -2107,8 +1798,9 @@ export class NNetwork {
      * const res = await NNetwork.#downloadMonobloc(url, info, {}, (p) => console.log(p.loaded), controller.signal);
      */
     static async #downloadMonobloc(url, info, options, onProgress, signal) {
-        const res = await NNetwork.request(url, {
-            ...options,
+        const res = await NNetwork.request({
+            ...NNetwork.#extractRequestOptions(options),
+            url,
             method: 'GET',
             responseType: 'blob',
             signal,
@@ -2128,13 +1820,15 @@ export class NNetwork {
             }
         });
 
-        if (!res.ok) {
+        if (!res.status) {
             NLog.error('NNetwork.#downloadMonobloc : échec du téléchargement.', {
                 url,
-                status: res.status,
+                status: res.httpStatus,
                 error: res.error
             });
             return {
+                status: false,
+                httpStatus: res.httpStatus,
                 blob: null,
                 arrayBuffer: null,
                 name: info.name,
@@ -2151,13 +1845,17 @@ export class NNetwork {
         const arrayBuffer = await blob.arrayBuffer();
 
         return {
+            status: true,
+            httpStatus: res.httpStatus,
             blob,
             arrayBuffer,
             name: info.name,
             size: blob.size,
             type: info.type,
             isChunked: false,
-            chunksCount: 1
+            chunksCount: 1,
+            code: 'OK',
+            error: null
         };
     }
 
@@ -2176,7 +1874,7 @@ export class NNetwork {
      * @param {string} url - URL du serveur récepteur.
      * @param {Blob|File} file - Fichier ou Blob à téléverser.
      * @param {Object} options - Options d'upload normalisées.
-     * @returns {Promise<{ ok: boolean, status: number, data: any, uploadId: string, isChunked: boolean, totalChunks: number, error?: string, code?: string }>}
+     * @returns {Promise<{ status: boolean, httpStatus: number, data: any, uploadId: string, isChunked: boolean, totalChunks: number, code: string, error: string|null }>}
      *
      * @example <caption>Exemple 1 : Upload par tranches en mode FormData</caption>
      * const res = await NNetwork.#uploadByChunks('/upload', file, { fileName: 'doc.pdf', uploadId: 'u1', chunkSize: 1048576, chunkMode: 'formData' });
@@ -2196,8 +1894,8 @@ export class NNetwork {
             if (signal?.aborted) {
                 NLog.warn('NNetwork.#uploadByChunks : téléversement par chunks interrompu par AbortSignal.', { url });
                 return {
-                    ok: false,
-                    status: 0,
+                    status: false,
+                    httpStatus: 0,
                     data: null,
                     uploadId,
                     isChunked: true,
@@ -2248,8 +1946,9 @@ export class NNetwork {
                 requestBody = chunkSlice;
             }
 
-            const res = await NNetwork.request(url, {
-                ...options,
+            const res = await NNetwork.request({
+                ...NNetwork.#extractRequestOptions(options),
+                url,
                 method: 'POST',
                 headers: chunkHeaders,
                 body: requestBody,
@@ -2272,16 +1971,16 @@ export class NNetwork {
                 }
             });
 
-            if (!res.ok) {
+            if (!res.status) {
                 NLog.error('NNetwork.#uploadByChunks : échec du téléversement d\'un chunk.', {
                     url,
                     chunkIndex: i,
-                    status: res.status,
+                    status: res.httpStatus,
                     error: res.error
                 });
                 return {
-                    ok: false,
-                    status: res.status,
+                    status: false,
+                    httpStatus: res.httpStatus,
                     data: res.data,
                     uploadId,
                     isChunked: true,
@@ -2310,12 +2009,14 @@ export class NNetwork {
         }
 
         return {
-            ok: lastServerResponse?.ok ?? true,
-            status: lastServerResponse?.status ?? 200,
+            status: lastServerResponse?.status ?? true,
+            httpStatus: lastServerResponse?.httpStatus ?? 200,
             data: lastServerResponse?.data ?? null,
             uploadId,
             isChunked: true,
-            totalChunks
+            totalChunks,
+            code: lastServerResponse?.code ?? 'OK',
+            error: lastServerResponse?.error ?? null
         };
     }
 
@@ -2329,7 +2030,7 @@ export class NNetwork {
      * @param {string} url - URL du serveur récepteur.
      * @param {Blob|File} file - Fichier ou Blob à téléverser.
      * @param {Object} options - Options d'upload normalisées.
-     * @returns {Promise<{ ok: boolean, status: number, data: any, uploadId: string, isChunked: boolean, totalChunks: number }>}
+     * @returns {Promise<{ status: boolean, httpStatus: number, data: any, uploadId: string, isChunked: boolean, totalChunks: number, code: string, error: string|null }>}
      *
      * @example <caption>Exemple 1 : Upload monobloc en mode FormData</caption>
      * const res = await NNetwork.#uploadMonobloc('/upload', file, { fileName: 'img.png', uploadId: 'u1', chunkMode: 'formData' });
@@ -2367,8 +2068,9 @@ export class NNetwork {
             requestBody = file;
         }
 
-        const res = await NNetwork.request(url, {
-            ...options,
+        const res = await NNetwork.request({
+            ...NNetwork.#extractRequestOptions(options),
+            url,
             method: 'POST',
             headers,
             body: requestBody,
@@ -2390,12 +2092,14 @@ export class NNetwork {
         });
 
         return {
-            ok: res.ok,
             status: res.status,
+            httpStatus: res.httpStatus,
             data: res.data,
             uploadId,
             isChunked: false,
-            totalChunks: 1
+            totalChunks: 1,
+            code: res.code,
+            error: res.error
         };
     }
 
@@ -2442,7 +2146,7 @@ export class NNetwork {
     }
 
     /**
-     * Vérifie si le corps est un objet binaire ou natif transmis directement sans `NJson.stringify`.
+     * Vérifie si le corps est un objet binaire ou natif transmis directement.
      *
      * @static
      * @private
@@ -2689,38 +2393,33 @@ export class NNetwork {
     // =========================================================================
 
     /**
-     * S'assure que la clé publique du serveur et la paire client sont prêtes avant une requête chiffrée.
-     * Si la clé publique du serveur n'est pas encore connue, déclenche automatiquement `requestAuthentication()`.
+     * S'assure que la clé publique du serveur est prête avant une requête chiffrée.
      *
      * @async
      * @static
      * @private
      * @method #ensureEncryptionReady
-     * @param {string} authUrl - URL d'authentification cryptographique.
      * @param {string|CryptoKey} [serverPublicKeyParam] - Clé publique serveur optionnelle.
      * @param {Object} [options={}] - Options cryptographiques.
      * @returns {Promise<boolean>} `true` si la session cryptographique est prête.
      *
      * @example <caption>Exemple 1 : Préparer le chiffrement avec négociation automatique</caption>
-     * const ready = await NNetwork.#ensureEncryptionReady('https://api.example.com/auth');
+     * const ready = await NNetwork.#ensureEncryptionReady();
      *
      * @example <caption>Exemple 2 : Préparer avec une clé publique PEM explicite</caption>
-     * const ready = await NNetwork.#ensureEncryptionReady('https://api.example.com/auth', serverPem);
+     * const ready = await NNetwork.#ensureEncryptionReady(serverPem);
      */
-    static async #ensureEncryptionReady(authUrl, serverPublicKeyParam, options = {}) {
+    static async #ensureEncryptionReady(serverPublicKeyParam, options = {}) {
         if (serverPublicKeyParam) {
-            await NNetwork.setServerPublicKey(serverPublicKeyParam);
+            await NNetwork.#setServerPublicKey(serverPublicKeyParam);
         }
 
-        await NNetwork.#ensureClientKeyPair(options);
-
-        const hasKey = await NNetwork.#ensureServerPublicKey();
+        const hasKey = Boolean(NNetwork.#serverPublicKey);
         if (!hasKey) {
-            const authOk = await NNetwork.requestAuthentication(authUrl, options);
+            const authOk = await NNetwork.requestAuthentication(options);
             if (!authOk) {
                 NLog.error('NNetwork : échec de l\'authentification et de l\'échange de clés asymétriques avec le serveur.', {
-                    code: 'CRYPTO_AUTH_FAILED',
-                    authUrl
+                    code: 'CRYPTO_AUTH_FAILED'
                 });
                 return false;
             }
@@ -2729,33 +2428,22 @@ export class NNetwork {
     }
 
     /**
-     * Charge ou génère la paire de clés client RSA via `NCrypto` (`generateKeyPair`,
-     * `exportPublicKeyToPem`, `importPublicKeyFromPem`), avec persistance dans IndexedDB `'ntable'`.
+     * Charge ou génère la paire de clés client RSA.
      *
      * @async
      * @static
      * @private
      * @method #ensureClientKeyPair
-     * @param {Object} [options={}] - Options de génération RSA.
      * @returns {Promise<{ publicKey: CryptoKey, privateKey: CryptoKey }|null>} Paire de clés RSA du client.
      *
      * @example <caption>Exemple 1 : Charger ou générer la paire client par défaut</caption>
      * const kp = await NNetwork.#ensureClientKeyPair();
      *
-     * @example <caption>Exemple 2 : Générer avec des options personnalisées</caption>
-     * const kp = await NNetwork.#ensureClientKeyPair({ modulusLength: 2048, hash: 'SHA-256' });
+     * @example <caption>Exemple 2 : Vérifier le chargement</caption>
+     * if (await NNetwork.#ensureClientKeyPair()) { console.log('Clés prêtes'); }
      */
-    static async #ensureClientKeyPair(options = {}) {
-        if (NNetwork.#clientKeyPair && NNetwork.#clientPrivateKey && NNetwork.#clientPublicKey) {
-            return NNetwork.#clientKeyPair;
-        }
-
-        // 0. Si les clés CryptoKey ont déjà été assignées séparément en mémoire, assembler la paire
-        if (NNetwork.#clientPublicKey && NNetwork.#clientPrivateKey) {
-            NNetwork.#clientKeyPair = {
-                publicKey: NNetwork.#clientPublicKey,
-                privateKey: NNetwork.#clientPrivateKey
-            };
+    static async #ensureClientKeyPair() {
+        if (NNetwork.#clientKeyPair?.publicKey && NNetwork.#clientKeyPair?.privateKey) {
             return NNetwork.#clientKeyPair;
         }
 
@@ -2763,8 +2451,6 @@ export class NNetwork {
         const savedKp = await NNetwork.#idbGet('kp_client');
 
         if (savedKp && savedKp.publicKey && typeof savedKp.publicKey === 'object' && savedKp.privateKey && typeof savedKp.privateKey === 'object') {
-            NNetwork.#clientPublicKey = savedKp.publicKey;
-            NNetwork.#clientPrivateKey = savedKp.privateKey;
             NNetwork.#clientKeyPair = {
                 publicKey: savedKp.publicKey,
                 privateKey: savedKp.privateKey
@@ -2773,40 +2459,19 @@ export class NNetwork {
         }
 
         // 2. Générer une nouvelle paire de clés RSA via NCrypto.generateKeyPair
-        return await NNetwork.generateClientKeyPair(options);
-    }
-
-    /**
-     * Charge la clé publique du serveur (`CryptoKey`) depuis la mémoire ou le stockage persistant IndexedDB.
-     *
-     * @async
-     * @static
-     * @private
-     * @method #ensureServerPublicKey
-     * @returns {Promise<CryptoKey|null>} Clé publique du serveur ou `null`.
-     *
-     * @example <caption>Exemple 1 : Récupérer la clé serveur en mémoire ou depuis IndexedDB</caption>
-     * const serverKey = await NNetwork.#ensureServerPublicKey();
-     *
-     * @example <caption>Exemple 2 : Vérifier si une clé serveur est disponible</caption>
-     * if (await NNetwork.#ensureServerPublicKey()) { console.log('Clé chargée'); }
-     */
-    static async #ensureServerPublicKey() {
-        if (NNetwork.#serverPublicKey) {
-            return NNetwork.#serverPublicKey;
+        const newKp = await NCrypto.generateKeyPair();
+        if (!newKp || !newKp.publicKey || !newKp.privateKey) {
+            return null;
         }
 
-        const savedServer = await NNetwork.#idbGet('server_public_key');
+        NNetwork.#clientKeyPair = {
+            publicKey: newKp.publicKey,
+            privateKey: newKp.privateKey
+        };
 
-        if (savedServer && typeof savedServer === 'object') {
-            const keyObj = savedServer.value || savedServer.key || savedServer;
-            if (keyObj && typeof keyObj === 'object') {
-                NNetwork.#serverPublicKey = keyObj;
-                return NNetwork.#serverPublicKey;
-            }
-        }
+        await NNetwork.#idbPut('kp_client', NNetwork.#clientKeyPair);
 
-        return null;
+        return NNetwork.#clientKeyPair;
     }
 
     /**
@@ -2822,7 +2487,7 @@ export class NNetwork {
      * console.log(NNetwork.#isEncryptedEnvelope({ type: 'hybrid', data: '...' })); // true
      *
      * @example <caption>Exemple 2 : Vérifier une chaîne JSON</caption>
-     * console.log(NNetwork.#isEncryptedEnvelope('{"type":"asymmetric","data":"abc"}')); // true
+     * console.log(NNetwork.#isEncryptedEnvelope('{"type":"hybrid","data":"abc"}')); // true
      */
     static #isEncryptedEnvelope(data) {
         if (!data) return false;
@@ -2838,14 +2503,12 @@ export class NNetwork {
             obj &&
             typeof obj === 'object' &&
             typeof obj.data === 'string' &&
-            (obj.type === 'hybrid' ||
-                obj.type === 'asymmetric')
+            obj.type === 'hybrid'
         );
     }
 
     /**
-     * Lit un enregistrement depuis le magasin partagé IndexedDB `'ntable'` (`{ id, data }`)
-     * avec déchiffrement local automatique (`NIndexedDB` -> `NCrypto.decryptLocal`).
+     * Lit un enregistrement depuis le stockage persistant local.
      *
      * @async
      * @static
@@ -2857,21 +2520,14 @@ export class NNetwork {
      * @example <caption>Exemple 1 : Lire la paire de clés client</caption>
      * const kp = await NNetwork.#idbGet('kp_client');
      *
-     * @example <caption>Exemple 2 : Lire la clé publique serveur</caption>
-     * const serverKey = await NNetwork.#idbGet('server_public_key');
+     * @example <caption>Exemple 2 : Vérifier la présence de la paire de clés</caption>
+     * const hasKp = Boolean(await NNetwork.#idbGet('kp_client'));
      */
     static async #idbGet(key) {
         try {
             if (NIDB.isAvailable) {
-                const res = await NIDB.get(key, { encryptKey: true, encryptData: true });
-                if (res && res.ok && res.data !== undefined && res.data !== null) {
-                    return res.data;
-                }
-                // Rétrocompatibilité si l'entrée avait été enregistrée en clair auparavant
-                const fallbackRes = await NIDB.get(key, { encryptKey: false, encryptData: false });
-                if (fallbackRes && fallbackRes.ok && fallbackRes.data !== undefined && fallbackRes.data !== null) {
-                    return fallbackRes.data;
-                }
+                const res = await NIDB.get(key);
+                return res ?? null;
             }
         } catch (err) {
             NLog.warn(`NNetwork (idb) : échec de lecture pour "${key}".`, { error: err?.message || String(err) });
@@ -2880,8 +2536,7 @@ export class NNetwork {
     }
 
     /**
-     * Enregistre un enregistrement dans le magasin partagé IndexedDB `'ntable'` (`{ id, data }`)
-     * avec chiffrement local automatique (`NIDB` -> `NCrypto.encryptLocal`).
+     * Enregistre une donnée dans le stockage persistant local.
      *
      * @async
      * @static
@@ -2891,8 +2546,8 @@ export class NNetwork {
      * @param {any} value - Valeur à persister.
      * @returns {Promise<boolean>} `true` si la sauvegarde a réussi.
      *
-     * @example <caption>Exemple 1 : Sauvegarder la clé publique serveur</caption>
-     * await NNetwork.#idbPut('server_public_key', serverKey);
+     * @example <caption>Exemple 1 : Sauvegarder une entrée de clés</caption>
+     * await NNetwork.#idbPut('kp_client', keyPair);
      *
      * @example <caption>Exemple 2 : Sauvegarder la paire de clés client</caption>
      * await NNetwork.#idbPut('kp_client', keyPair);
@@ -2900,8 +2555,8 @@ export class NNetwork {
     static async #idbPut(key, value) {
         try {
             if (NIDB.isAvailable) {
-                const res = await NIDB.put(key, value, { encryptKey: true, encryptData: true });
-                return Boolean(res?.ok);
+                const savedKey = await NIDB.put(key, value);
+                return savedKey !== null && savedKey !== undefined;
             }
         } catch (err) {
             NLog.warn(`NNetwork (idb) : échec d'enregistrement pour "${key}".`, { error: err?.message || String(err) });
@@ -2919,8 +2574,8 @@ export class NNetwork {
      * @param {string} key - Clé de l'enregistrement à supprimer.
      * @returns {Promise<boolean>} `true` si la suppression a été exécutée.
      *
-     * @example <caption>Exemple 1 : Supprimer la clé serveur</caption>
-     * await NNetwork.#idbDelete('server_public_key');
+     * @example <caption>Exemple 1 : Supprimer une entrée de clés</caption>
+     * await NNetwork.#idbDelete('kp_client');
      *
      * @example <caption>Exemple 2 : Supprimer la paire de clés client</caption>
      * await NNetwork.#idbDelete('kp_client');
@@ -2928,9 +2583,7 @@ export class NNetwork {
     static async #idbDelete(key) {
         try {
             if (NIDB.isAvailable) {
-                await NIDB.delete(key, { encryptKey: true });
-                await NIDB.delete(key, { encryptKey: false });
-                return true;
+                return Boolean(await NIDB.delete(key));
             }
         } catch (err) {
             NLog.warn(`NNetwork (idb) : échec de suppression pour "${key}".`, { error: err?.message || String(err) });
@@ -2939,8 +2592,184 @@ export class NNetwork {
     }
 
     /**
-     * Déchiffre les données reçues d'une réponse chiffrée via `decryptPayload` (`NCrypto.decrypt`)
-     * et parse le résultat JSON si applicable.
+     * Construit une réponse réseau standardisée.
+     *
+     * @static
+     * @private
+     * @method #buildResponse
+     * @param {Object} [fields={}] - Champs de la réponse.
+     * @returns {{ status: boolean, httpStatus: number, statusText: string, headers: Object<string, string>, data: any, code: string, error: string|null }} Réponse normalisée.
+     *
+     * @example <caption>Exemple 1 : Réponse de succès</caption>
+     * const res = NNetwork.#buildResponse({ status: true, httpStatus: 200, data: { id: 1 } });
+     *
+     * @example <caption>Exemple 2 : Réponse d'erreur</caption>
+     * const err = NNetwork.#buildResponse({ status: false, code: 'REQUEST_ABORTED', error: 'Annulée' });
+     */
+    static #buildResponse({
+        status = false,
+        httpStatus = 0,
+        statusText = status ? 'OK' : 'Error',
+        headers = {},
+        data = null,
+        code = status ? 'OK' : 'REQUEST_FAILED',
+        error = null
+    } = {}) {
+        return {
+            status: Boolean(status),
+            httpStatus: typeof httpStatus === 'number' ? httpStatus : 0,
+            statusText: typeof statusText === 'string' ? statusText : '',
+            headers: NNetwork.#isObject(headers) ? headers : {},
+            data: data !== undefined ? data : null,
+            code: typeof code === 'string' && code ? code : (status ? 'OK' : 'REQUEST_FAILED'),
+            error: error !== undefined && error !== null ? String(error) : null
+        };
+    }
+
+    /**
+     * Extrait uniquement les options HTTP transportables vers `NNetwork.request()`.
+     *
+     * @static
+     * @private
+     * @method #extractRequestOptions
+     * @param {Object} [options={}] - Options source.
+     * @returns {Object} Options HTTP filtrées.
+     *
+     * @example <caption>Exemple 1 : Filtrer des options d'upload</caption>
+     * const reqOpts = NNetwork.#extractRequestOptions({ timeout: 5000, file: blob });
+     *
+     * @example <caption>Exemple 2 : Entrée vide</caption>
+     * const empty = NNetwork.#extractRequestOptions(null); // {}
+     */
+    static #extractRequestOptions(options = {}) {
+        const src = NNetwork.#isObject(options) ? options : {};
+        const allowed = {};
+        const keys = ['driver', 'timeout', 'headers', 'params', 'query', 'encrypt', 'encrypted', 'serverPublicKey'];
+        for (const k of keys) {
+            if (src[k] !== undefined) {
+                allowed[k] = src[k];
+            }
+        }
+        return allowed;
+    }
+
+    /**
+     * Vérifie si une valeur est un objet JSON simple.
+     *
+     * @static
+     * @private
+     * @method #isObject
+     * @param {any} value - Valeur à inspecter.
+     * @returns {boolean} `true` si la valeur est un objet JSON.
+     *
+     * @example <caption>Exemple 1 : Objet valide</caption>
+     * console.log(NNetwork.#isObject({ a: 1 })); // true
+     *
+     * @example <caption>Exemple 2 : Tableau</caption>
+     * console.log(NNetwork.#isObject([1, 2])); // false
+     */
+    static #isObject(value) {
+        return NJson.isNJson(value) && !NArray.isArray(value);
+    }
+
+    /**
+     * Assigne la clé publique du serveur en mémoire.
+     *
+     * @async
+     * @static
+     * @private
+     * @method #setServerPublicKey
+     * @param {string|CryptoKey} publicKey - Clé publique PEM ou `CryptoKey` du serveur.
+     * @returns {Promise<boolean>} `true` si la clé a été configurée avec succès.
+     *
+     * @example <caption>Exemple 1 : Assigner une clé publique PEM</caption>
+     * await NNetwork.#setServerPublicKey('-----BEGIN PUBLIC KEY-----\n...');
+     *
+     * @example <caption>Exemple 2 : Assigner un objet CryptoKey</caption>
+     * await NNetwork.#setServerPublicKey(serverCryptoKey);
+     */
+    static async #setServerPublicKey(publicKey) {
+        if (!publicKey) return false;
+        if (typeof publicKey === 'string') {
+            NNetwork.#serverPublicKey = await NCrypto.importPublicKeyFromPem(publicKey.trim());
+            return Boolean(NNetwork.#serverPublicKey);
+        }
+        if (typeof publicKey === 'object') {
+            NNetwork.#serverPublicKey = publicKey;
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Chiffre un payload à destination du serveur.
+     *
+     * @async
+     * @static
+     * @private
+     * @method #encryptPayload
+     * @param {any} data - Données à chiffrer pour le serveur.
+     * @param {Object} [options={}] - Options cryptographiques.
+     * @returns {Promise<string>} Chaîne JSON chiffrée.
+     *
+     * @example <caption>Exemple 1 : Chiffrer un objet</caption>
+     * const envelope = await NNetwork.#encryptPayload({ action: 'SAVE' });
+     *
+     * @example <caption>Exemple 2 : Chiffrer une chaîne</caption>
+     * const envelope = await NNetwork.#encryptPayload('Message');
+     */
+    static async #encryptPayload(data, options = {}) {
+        const opts = NNetwork.#isObject(options) ? options : {};
+        let serverKey = opts.serverPublicKey || null;
+        if (typeof serverKey === 'string') {
+            serverKey = await NCrypto.importPublicKeyFromPem(serverKey);
+        }
+        if (!serverKey) {
+            serverKey = NNetwork.#serverPublicKey;
+        }
+
+        const plainText = typeof data === 'string' ? data : NJson.stringify(data);
+        return await NCrypto.encrypt(plainText, serverKey);
+    }
+
+    /**
+     * Déchiffre une enveloppe reçue du serveur.
+     *
+     * @async
+     * @static
+     * @private
+     * @method #decryptPayload
+     * @param {Object|string} encryptedPayload - Enveloppe chiffrée reçue du serveur.
+     * @param {Object} [options={}] - Options cryptographiques.
+     * @returns {Promise<string>} Chaîne déchiffrée.
+     *
+     * @example <caption>Exemple 1 : Déchiffrer une réponse serveur</caption>
+     * const clearText = await NNetwork.#decryptPayload(response.data);
+     *
+     * @example <caption>Exemple 2 : Déchiffrer avec clé explicite</caption>
+     * const clearText = await NNetwork.#decryptPayload(response.data, { clientPrivateKey });
+     */
+    static async #decryptPayload(encryptedPayload, options = {}) {
+        if (!encryptedPayload) return '';
+
+        const opts = NNetwork.#isObject(options) ? options : {};
+        const payloadStr = typeof encryptedPayload === 'string'
+            ? encryptedPayload
+            : NJson.stringify(encryptedPayload);
+        if (!payloadStr) {
+            return '';
+        }
+
+        if (!opts.clientPrivateKey && !NNetwork.#clientKeyPair?.privateKey) {
+            await NNetwork.#ensureClientKeyPair();
+        }
+
+        const privateKey = opts.clientPrivateKey || NNetwork.#clientKeyPair?.privateKey || null;
+        return await NCrypto.decrypt(payloadStr, privateKey);
+    }
+
+    /**
+     * Déchiffre les données reçues d'une réponse chiffrée.
      *
      * @async
      * @static
@@ -2958,8 +2787,12 @@ export class NNetwork {
      */
     static async #decryptResponseData(data, options = {}) {
         try {
-            const decryptedString = await NNetwork.decryptPayload(data, options);
+            const decryptedString = await NNetwork.#decryptPayload(data, options);
             if (decryptedString) {
+                if (NNetwork.#isEncryptedEnvelope(decryptedString)) {
+                    NLog.warn('NNetwork : impossible de déchiffrer la réponse reçue.');
+                    return data;
+                }
                 return NJson.parse(decryptedString, decryptedString);
             }
         } catch (err) {

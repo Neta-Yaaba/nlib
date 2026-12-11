@@ -28,6 +28,12 @@ describe('NPhone (utils/NPhone.js)', () => {
         assert.equal(NPhone.toNational('+22670123456', '226'), '70123456');
         assert.equal(NPhone.toNational('+33612345678', '33', '0'), '0612345678');
 
+        assert.equal(NPhone.getCountryCode('+226 70 12 34 56'), '226');
+        assert.equal(NPhone.getCountryCode('0033 6 12 34 56 78'), '33');
+        assert.equal(NPhone.getCountryCode('+1 212 555 0199'), '1');
+        assert.equal(NPhone.getCountryCode('70 12 34 56'), '');
+        assert.equal(NPhone.clean(-70123456), '');
+
         assert.equal(NPhone.equals('00226 70 12 34 56', '+226-70-12-34-56'), true);
         assert.equal(NPhone.equals('70123456', '+226 70 12 34 56', '226'), true);
         assert.equal(NPhone.equals('abc', '+22670123456'), false);

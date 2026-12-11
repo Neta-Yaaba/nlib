@@ -73,10 +73,8 @@ export class NAdminLoginFrame extends NFrame {
         });
 
         const submitBtn = new NButton({
-            textId: 'login.submit',
-            variant: 'primary',
-            onClick: () => this.submit()
-        });
+            textId: 'login.submit'
+        }).on('click', () => this.submit());
 
         card.append(this.#usernameInput, this.#passwordInput, submitBtn);
         this.append(card);
@@ -97,8 +95,8 @@ export class NAdminLoginFrame extends NFrame {
         if (NProgress.isShow()) {
             return;
         }
-        const username = this.#usernameInput.value || '';
-        const password = this.#passwordInput.value || '';
+        const username = this.#usernameInput.getStringValue();
+        const password = this.#passwordInput.getStringValue();
 
         NProgress.show(NLang.get('login.progress'));
         const res = await NWorker.request('request', {

@@ -1,16 +1,15 @@
 /**
  * @file NObject.js
  * @module @nlib/js-backend/core/NObject
- * @description Classe de base des objets NLib assurant la gestion du cycle de vie et des événements.
+ * @description Classe de base des objets NLib assurant la gestion des événements et du cycle de vie.
  * @see NEvent
  */
 
 import { NEvent } from './NEvent.js';
-import { NLog } from '../log/NLog.js';
 
 /**
  * @class NObject
- * @classdesc Classe de base universelle des entités et composants logiques de NLib.
+ * @classdesc Classe de base des entités et composants logiques de NLib assurant la gestion des événements et du cycle de vie.
  *
  * @see NEvent
  * @fires NObject#beforeDestroy
@@ -22,7 +21,7 @@ import { NLog } from '../log/NLog.js';
  * });
  * obj.emit('updated', { value: 10 });
  *
- * @example <caption>Exemple 2 : Sous-classe avec événements</caption>
+ * @example <caption>Exemple 2 : Sous-classe avec émission d'événements</caption>
  * class UserService extends NObject {
  *     connect(name) {
  *         this.emit('connected', { name });
@@ -32,9 +31,9 @@ import { NLog } from '../log/NLog.js';
  * service.on('connected', ({ name }) => console.log(`Bienvenue ${name}`));
  * service.connect('Neta');
  *
- * @example <caption>Exemple 3 : Nettoyage du cycle de vie avec destroy()</caption>
+ * @example <caption>Exemple 3 : Nettoyage lors de la destruction</caption>
  * const obj = new NObject();
- * obj.on('beforeDestroy', ({ target }) => console.log('Nettoyage de', target.className));
+ * obj.on('beforeDestroy', ({ target }) => console.log('Nettoyage de', target));
  * obj.destroy();
  */
 export class NObject {
@@ -44,19 +43,11 @@ export class NObject {
     // =========================================================================
 
     /**
-     * Instance interne de `NEvent` gérant les événements de cet objet.
-     * Initialisée lors du premier appel à `this.event`.
+     * Instance interne de `NEvent` gérant les écouteurs d'événements de l'objet.
      * @type {NEvent|null}
      * @private
      */
     #event = null;
-
-    /**
-     * Indique si la méthode `destroy()` a été appelée et que l'instance est détruite.
-     * @type {boolean}
-     * @private
-     */
-    #destroyed = false;
 
     // =========================================================================
     // Constructeur
@@ -66,84 +57,18 @@ export class NObject {
      * Crée une nouvelle instance de `NObject`.
      *
      * @constructor
-     * @param {Object} [options={}] - Options facultatives pour les sous-classes.
      *
-     * @example <caption>Exemple 1 : Instanciation simple</caption>
+     * @example <caption>Exemple 1 : Instanciation directe</caption>
      * const obj = new NObject();
-     * console.log(obj.isDestroyed); // false
+     * console.log(NObject.isNObject(obj)); // true
      *
      * @example <caption>Exemple 2 : Instanciation d'une sous-classe</caption>
      * class MonComposant extends NObject {}
      * const comp = new MonComposant();
-     * console.log(comp.className); // 'MonComposant'
+     * console.log(comp instanceof NObject); // true
      */
-    constructor(options = null) {
+    constructor() {
 
-    }
-
-    // =========================================================================
-    // Getters (Accesseurs en lecture)
-    // =========================================================================
-
-    /**
-     * Retourne l'instance `NEvent` associée à cet objet.
-     *
-     * @readonly
-     * @type {NEvent}
-     *
-     * @example <caption>Exemple 1 : Écouter et émettre un événement via event</caption>
-     * const obj = new NObject();
-     * obj.event.on('message', (txt) => console.log('Reçu :', txt));
-     * obj.event.emit('message', 'Bonjour');
-     *
-     * @example <caption>Exemple 2 : Écouter la destruction de l'objet</caption>
-     * const obj = new NObject();
-     * obj.event.on('beforeDestroy', ({ target }) => console.log('Destruction :', target.className));
-     * obj.destroy();
-     */
-    get event() {
-        if (!this.#event) {
-            this.#event = new NEvent(this);
-        }
-        return this.#event;
-    }
-
-    /**
-     * Retourne le nom de la classe de l'instance.
-     *
-     * @readonly
-     * @type {string}
-     *
-     * @example <caption>Exemple 1 : Sur une instance directe de NObject</caption>
-     * const obj = new NObject();
-     * console.log(obj.className); // 'NObject'
-     *
-     * @example <caption>Exemple 2 : Sur une instance de sous-classe</caption>
-     * class MonMoteur extends NObject {}
-     * const moteur = new MonMoteur();
-     * console.log(moteur.className); // 'MonMoteur'
-     */
-    get className() {
-        return this.constructor.name;
-    }
-
-    /**
-     * Indique si l'instance a été détruite.
-     *
-     * @readonly
-     * @type {boolean}
-     *
-     * @example <caption>Exemple 1 : Instance active</caption>
-     * const obj = new NObject();
-     * console.log(obj.isDestroyed); // false
-     *
-     * @example <caption>Exemple 2 : Après appel à destroy()</caption>
-     * const obj = new NObject();
-     * obj.destroy();
-     * console.log(obj.isDestroyed); // true
-     */
-    get isDestroyed() {
-        return this.#destroyed;
     }
 
     // =========================================================================
@@ -154,9 +79,9 @@ export class NObject {
      * Enregistre un écouteur pour l'événement spécifié.
      *
      * @method on
-     * @param {string} event - Nom de l'événement.
-     * @param {Function} callback - Fonction de rappel.
-     * @returns {this} L'instance courante.
+     * @param {string} event - Nom de l'événement à écouter.
+     * @param {Function} callback - Fonction de rappel invoquée lors de l'émission.
+     * @returns {this} L'instance courante pour le chaînage.
      *
      * @example <caption>Exemple 1 : Écouter un événement personnalisé</caption>
      * const obj = new NObject();
@@ -168,7 +93,10 @@ export class NObject {
      * obj.on('start', () => console.log('Démarré')).emit('start');
      */
     on(event, callback) {
-        this.event.on(event, callback);
+        if (!this.#event) {
+            this.#event = new NEvent();
+        }
+        this.#event.on(event, callback);
         return this;
     }
 
@@ -194,12 +122,12 @@ export class NObject {
     }
 
     /**
-     * Émet un événement avec une donnée associée.
+     * Émet l'événement spécifié vers les écouteurs enregistrés avec une donnée associée.
      *
      * @method emit
-     * @param {string} event - Nom de l'événement.
+     * @param {string} event - Nom de l'événement à émettre.
      * @param {any} [data=null] - Donnée transmise aux écouteurs.
-     * @returns {this} L'instance courante.
+     * @returns {this} L'instance courante pour le chaînage.
      *
      * @example <caption>Exemple 1 : Émettre un événement avec donnée</caption>
      * obj.emit('saved', { id: 42 });
@@ -231,7 +159,7 @@ export class NObject {
      * console.log(obj.hasListener('ping', fn)); // false
      */
     hasListener(event, callback) {
-        return this.#event ? this.#event.hasListener(event, callback) : false;
+        return this.#event ? this.#event.has(event, callback) : false;
     }
 
     /**
@@ -289,11 +217,99 @@ export class NObject {
     }
 
     // =========================================================================
+    // Méthodes publiques — Temporisation (Timers)
+    // =========================================================================
+
+    /**
+     * Planifie l'exécution d'un callback après `delay` millisecondes sur l'horloge réelle (`Date.now()`).
+     *
+     * @method setTimeout
+     * @param {Function} callback - Fonction à exécuter lorsque le délai est écoulé.
+     * @param {number} [delay=0] - Délai en millisecondes.
+     * @param {...any} args - Arguments transmis au callback lors de son exécution.
+     * @returns {Object} Descripteur de timer doté des méthodes `.cancel()` et `.clear()`.
+     *
+     * @example <caption>Exemple 1 : Délai en millisecondes</caption>
+     * const obj = new NObject();
+     * const timer = obj.setTimeout(() => console.log('Exécuté'), 1000);
+     *
+     * @example <caption>Exemple 2 : Annulation du timer</caption>
+     * const timer = obj.setTimeout((user) => console.log(user), 5000, 'Alice');
+     * timer.cancel();
+     */
+    setTimeout(callback, delay = 0, ...args) {
+        if (typeof callback !== 'function') {
+            return {
+                targetTime: 0,
+                delay: 0,
+                active: false,
+                cancel: () => { },
+                clear: () => { }
+            };
+        }
+
+        const now = Date.now();
+        const requestedDelay = (typeof delay === 'number' && Number.isFinite(delay)) ? Math.max(0, delay) : 0;
+        const targetTime = now + requestedDelay;
+
+        let nativeTimeoutId = null;
+        let isActive = true;
+
+        const cleanup = () => {
+            isActive = false;
+            if (nativeTimeoutId !== null) {
+                globalThis.clearTimeout(nativeTimeoutId);
+                nativeTimeoutId = null;
+            }
+        };
+
+        const tick = () => {
+            if (!isActive) return;
+
+            const current = Date.now();
+            const remaining = targetTime - current;
+
+            if (remaining <= 0) {
+                cleanup();
+                try {
+                    callback(...args);
+                } catch {
+                    // Ignorer les erreurs levées par le callback utilisateur
+                }
+                return;
+            }
+
+            const nextStep = remaining > 1000 ? Math.min(1000, remaining) : remaining;
+            nativeTimeoutId = globalThis.setTimeout(tick, nextStep);
+        };
+
+        const timerHandle = {
+            targetTime,
+            delay: requestedDelay,
+            get active() {
+                return isActive;
+            },
+            cancel: () => cleanup(),
+            clear: () => cleanup()
+        };
+
+        const initialRemaining = targetTime - now;
+        if (initialRemaining <= 0) {
+            nativeTimeoutId = globalThis.setTimeout(tick, 0);
+        } else {
+            const firstStep = initialRemaining > 1000 ? Math.min(1000, initialRemaining) : initialRemaining;
+            nativeTimeoutId = globalThis.setTimeout(tick, firstStep);
+        }
+
+        return timerHandle;
+    }
+
+    // =========================================================================
     // Méthodes publiques — Cycle de vie (Lifecycle)
     // =========================================================================
 
     /**
-     * Détruit l'instance et supprime ses écouteurs d'événements.
+     * Détruit l'instance.
      *
      * @method destroy
      * @fires NObject#beforeDestroy
@@ -301,59 +317,23 @@ export class NObject {
      *
      * @example <caption>Exemple 1 : Destruction simple</caption>
      * const obj = new NObject();
+     * obj.on('ready', () => {});
      * obj.destroy();
-     * console.log(obj.isDestroyed); // true
+     * console.log(obj.listenerCount()); // 0
      *
      * @example <caption>Exemple 2 : Nettoyage avant destruction</caption>
      * const obj = new NObject();
      * obj.on('beforeDestroy', ({ target }) => {
-     *     console.log('Nettoyage de :', target.className);
+     *     console.log('Nettoyage de :', target);
      * });
      * obj.destroy();
      */
     destroy() {
-        if (this.#destroyed) {
-            return;
+        if (this.#event) {
+            this.#event.emit('beforeDestroy', { target: this });
+            this.clearEvents();
+            this.#event = null;
         }
-        try {
-            if (this.#event) {
-                this.#event.emit('beforeDestroy', { target: this });
-                this.clearEvents();
-                this.#event = null;
-            }
-        } catch (error) {
-            NLog.error(`NObject: Erreur lors de la destruction de ${this.className}.`, {
-                code: 'ERR_DESTROY_FAILED',
-                error,
-                stack: error?.stack,
-                target: this
-            });
-        } finally {
-            this.#destroyed = true;
-        }
-    }
-
-    // =========================================================================
-    // Méthodes publiques — Utilitaires
-    // =========================================================================
-
-    /**
-     * Retourne une représentation textuelle de l'instance.
-     *
-     * @method toString
-     * @returns {string} Chaîne décrivant la classe de l'objet (ex. `"[NObject]"`).
-     *
-     * @example <caption>Exemple 1 : Appel explicite</caption>
-     * const obj = new NObject();
-     * console.log(obj.toString()); // '[NObject]'
-     *
-     * @example <caption>Exemple 2 : Interpolation dans une chaîne</caption>
-     * class Gestionnaire extends NObject {}
-     * const g = new Gestionnaire();
-     * console.log(`Actif : ${g}`); // 'Actif : [Gestionnaire]'
-     */
-    toString() {
-        return `[${this.className}]`;
     }
 
     // =========================================================================
@@ -361,34 +341,23 @@ export class NObject {
     // =========================================================================
 
     /**
-     * Méthode de fabrique créant une instance de la classe sans `new`.
+     * Crée et retourne une nouvelle instance de la classe courante.
      *
      * @static
      * @method create
-     * @param {Object} [options={}] - Options transmises au constructeur.
-     * @returns {NObject|null} Instance créée, ou `null` en cas d'erreur.
+     * @returns {NObject} Nouvelle instance créée.
      *
      * @example <caption>Exemple 1 : Création directe</caption>
      * const obj = NObject.create();
+     * console.log(NObject.isNObject(obj)); // true
      *
      * @example <caption>Exemple 2 : Création depuis une sous-classe</caption>
      * class Service extends NObject {}
      * const srv = Service.create();
      * console.log(srv instanceof Service); // true
      */
-    static create(options = null) {
-        try {
-            return new this(options);
-        } catch (error) {
-            const meta = {
-                code: 'ERR_CREATE_FAILED',
-                error,
-                stack: error?.stack,
-                options
-            };
-            NLog.error(`NObject: Échec de l'instanciation via la fabrique create() pour ${this.name}.`, meta);
-            return null;
-        }
+    static create() {
+        return new this();
     }
 
     /**
@@ -414,7 +383,6 @@ export class NObject {
             return false;
         }
     }
-
 }
 
 export default NObject;

@@ -4,9 +4,6 @@
  * @description Classe utilitaire statique pour la validation, la normalisation, le formatage et le masquage des numéros de téléphone.
  */
 
-
-import { NJson } from './NJson.js';
-
 /**
  * @class NPhone
  * @classdesc Utilitaire statique de validation, normalisation et formatage des numéros de téléphone.
@@ -25,6 +22,81 @@ import { NJson } from './NJson.js';
  * console.log(NPhone.toWhatsAppUrl('+226 70 12 34 56', 'Bonjour'));
  */
 export class NPhone {
+
+    /**
+     * Indicatifs pays E.164 à 1 chiffre.
+     * @type {Set<string>}
+     * @private
+     */
+    static #COUNTRY_CODES_1 = new Set(['1', '7']);
+
+    /**
+     * Indicatifs pays E.164 à 2 chiffres.
+     * @type {Set<string>}
+     * @private
+     */
+    static #COUNTRY_CODES_2 = new Set([
+        '20', '27', '30', '31', '32', '33', '34', '36', '39', '40', '41', '43',
+        '44', '45', '46', '47', '48', '49', '51', '52', '53', '54', '55', '56',
+        '57', '58', '60', '61', '62', '63', '64', '65', '66', '81', '82', '84',
+        '86', '90', '91', '92', '93', '94', '95', '98'
+    ]);
+
+    /**
+     * Indicatifs pays E.164 à 3 chiffres.
+     * @type {Set<string>}
+     * @private
+     */
+    static #COUNTRY_CODES_3 = new Set([
+        '211', '212', '213', '216', '218', '220', '221', '222', '223', '224',
+        '225', '226', '227', '228', '229', '230', '231', '232', '233', '234',
+        '235', '236', '237', '238', '239', '240', '241', '242', '243', '244',
+        '245', '246', '247', '248', '249', '250', '251', '252', '253', '254',
+        '255', '256', '257', '258', '260', '261', '262', '263', '264', '265',
+        '266', '267', '268', '269', '290', '291', '297', '298', '299', '350',
+        '351', '352', '353', '354', '355', '356', '357', '358', '359', '370',
+        '371', '372', '373', '374', '375', '376', '377', '378', '380', '381',
+        '382', '383', '385', '386', '387', '389', '420', '421', '423', '500',
+        '501', '502', '503', '504', '505', '506', '507', '508', '509', '590',
+        '591', '592', '593', '594', '595', '596', '597', '598', '599', '670',
+        '672', '673', '674', '675', '676', '677', '678', '679', '680', '681',
+        '682', '683', '685', '686', '687', '688', '689', '690', '691', '692',
+        '800', '808', '850', '852', '853', '855', '856', '870', '878', '880',
+        '881', '882', '883', '886', '888', '960', '961', '962', '963', '964',
+        '965', '966', '967', '968', '970', '971', '972', '973', '974', '975',
+        '976', '977', '979', '992', '993', '994', '995', '996', '998'
+    ]);
+
+    // =========================================================================
+    // Méthodes privées internes
+    // =========================================================================
+
+    /**
+     * Normalise un objet ou une chaîne JSON d'options.
+     *
+     * @static
+     * @private
+     * @method #parseOptions
+     * @param {Object|string} [options={}] - Options à analyser.
+     * @returns {Object} Objet d'options.
+     *
+     * @example <caption>Exemple 1 : Objet d'options</caption>
+     * // Interne : #parseOptions({ groupSize: 2 }) -> { groupSize: 2 }
+     *
+     * @example <caption>Exemple 2 : Chaîne JSON</caption>
+     * // Interne : #parseOptions('{"maskChar":"#"}') -> { maskChar: '#' }
+     */
+    static #parseOptions(options = {}) {
+        if (typeof options === 'string') {
+            try {
+                const parsed = JSON.parse(options);
+                return parsed && typeof parsed === 'object' ? parsed : {};
+            } catch {
+                return {};
+            }
+        }
+        return options && typeof options === 'object' ? options : {};
+    }
 
     // =========================================================================
     // Méthodes publiques — Nettoyage & Validation
@@ -47,7 +119,7 @@ export class NPhone {
      */
     static clean(phone, keepPlus = true) {
         if (typeof phone === 'number' && Number.isFinite(phone)) {
-            return String(Math.trunc(Math.abs(phone)));
+            return phone >= 0 ? String(Math.trunc(phone)) : '';
         }
         if (typeof phone !== 'string') {
             return '';
@@ -77,7 +149,7 @@ export class NPhone {
      * @param {number} [options.minLength=7] - Nombre minimal de chiffres.
      * @param {number} [options.maxLength=15] - Nombre maximal de chiffres.
      * @param {boolean} [options.requireCountryCode=false] - Exige un indicatif international si `true`.
-     * @param {string} [options.countryCode] - Indicatif pays attendu.
+     * @param {string|number} [options.countryCode] - Indicatif pays attendu.
      * @returns {boolean} `true` si le numéro est valide, sinon `false`.
      *
      * @example <caption>Exemple 1 : Validation standard</caption>
@@ -103,21 +175,25 @@ export class NPhone {
             return false;
         }
 
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
-        const requireCountryCode = NJson.get(opts, 'requireCountryCode', false) === true;
+        const opts = NPhone.#parseOptions(options);
+        const requireCountryCode = opts?.requireCountryCode === true;
         if (requireCountryCode && !cleaned.startsWith('+')) {
             return false;
         }
 
         const digits = cleaned.replace(/\D/g, '');
-        const minLength = Math.max(3, NJson.getInt(opts, 'minLength', 7));
-        const maxLength = Math.max(minLength, NJson.getInt(opts, 'maxLength', 15));
+        const rawMin = Number(opts?.minLength);
+        const rawMax = Number(opts?.maxLength);
+        const minLength = Math.max(3, Number.isFinite(rawMin) ? Math.trunc(rawMin) : 7);
+        const maxLength = Math.max(minLength, Number.isFinite(rawMax) ? Math.trunc(rawMax) : 15);
 
         if (digits.length < minLength || digits.length > maxLength) {
             return false;
         }
 
-        const rawCountryCode = NJson.getString(opts, 'countryCode', '').trim();
+        const rawCountryCode = (typeof opts?.countryCode === 'string' || typeof opts?.countryCode === 'number')
+            ? String(opts.countryCode).trim()
+            : '';
         if (rawCountryCode.length > 0) {
             const cc = rawCountryCode.replace(/\D/g, '');
             if (cc && !digits.startsWith(cc)) {
@@ -230,6 +306,42 @@ export class NPhone {
     }
 
     /**
+     * Extrait l'indicatif pays E.164 d'un numéro de téléphone international (`+` ou `00`).
+     *
+     * @static
+     * @method getCountryCode
+     * @param {string|number} phone - Numéro international à analyser.
+     * @returns {string} Indicatif pays sans `'+'` (ex: `'226'`, `'33'`, `'1'`), ou `''` si introuvable.
+     *
+     * @example <caption>Exemple 1 : Extraire un indicatif à 2 ou 3 chiffres</caption>
+     * console.log(NPhone.getCountryCode('+226 70 12 34 56')); // '226'
+     * console.log(NPhone.getCountryCode('0033 6 12 34 56 78')); // '33'
+     *
+     * @example <caption>Exemple 2 : Numéro sans indicatif international</caption>
+     * console.log(NPhone.getCountryCode('70 12 34 56')); // ''
+     */
+    static getCountryCode(phone) {
+        const cleaned = this.clean(phone, true);
+        if (!this.isE164(cleaned)) {
+            return '';
+        }
+        const digits = cleaned.slice(1);
+        const c1 = digits.slice(0, 1);
+        if (NPhone.#COUNTRY_CODES_1.has(c1)) {
+            return c1;
+        }
+        const c2 = digits.slice(0, 2);
+        if (NPhone.#COUNTRY_CODES_2.has(c2)) {
+            return c2;
+        }
+        const c3 = digits.slice(0, 3);
+        if (NPhone.#COUNTRY_CODES_3.has(c3)) {
+            return c3;
+        }
+        return '';
+    }
+
+    /**
      * Compare deux numéros de téléphone après normalisation.
      *
      * @static
@@ -289,10 +401,13 @@ export class NPhone {
             return '';
         }
 
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
-        const groupSize = Math.max(1, NJson.getInt(opts, 'groupSize', 2));
-        const separator = NJson.getString(opts, 'separator', ' ');
-        const rawCountryCode = NJson.getString(opts, 'countryCode', '');
+        const opts = NPhone.#parseOptions(options);
+        const rawGroup = Number(opts?.groupSize);
+        const groupSize = Math.max(1, Number.isFinite(rawGroup) ? Math.trunc(rawGroup) : 2);
+        const separator = typeof opts?.separator === 'string' ? opts.separator : ' ';
+        const rawCountryCode = (typeof opts?.countryCode === 'string' || typeof opts?.countryCode === 'number')
+            ? String(opts.countryCode)
+            : '';
         const cc = rawCountryCode ? rawCountryCode.replace(/\D/g, '') : '';
 
         let prefix = '';
@@ -338,11 +453,13 @@ export class NPhone {
             return '';
         }
 
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
-        const rawMaskChar = NJson.getString(opts, 'maskChar', '*');
+        const opts = NPhone.#parseOptions(options);
+        const rawMaskChar = typeof opts?.maskChar === 'string' ? opts.maskChar : '*';
         const maskChar = rawMaskChar.length > 0 ? rawMaskChar[0] : '*';
-        const visibleStart = Math.max(0, NJson.getInt(opts, 'visibleStart', 4));
-        const visibleEnd = Math.max(0, NJson.getInt(opts, 'visibleEnd', 2));
+        const rawStart = Number(opts?.visibleStart);
+        const rawEnd = Number(opts?.visibleEnd);
+        const visibleStart = Math.max(0, Number.isFinite(rawStart) ? Math.trunc(rawStart) : 4);
+        const visibleEnd = Math.max(0, Number.isFinite(rawEnd) ? Math.trunc(rawEnd) : 2);
 
         if (cleaned.length <= visibleStart + visibleEnd) {
             return maskChar.repeat(cleaned.length);

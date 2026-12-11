@@ -2,7 +2,7 @@ import { describe, it, assert } from '../index.js';
 import { NStr } from '../../index.js';
 
 describe('NStr (utils/NStr.js)', () => {
-    it('valide les chaînes, e-mails et caractères alphanumériques', () => {
+    it('valide les chaînes et caractères alphanumériques', () => {
         assert.equal(NStr.isString('abc'), true);
         assert.equal(NStr.isString(new String('abc')), true);
         assert.equal(NStr.isString(123), false);
@@ -10,8 +10,6 @@ describe('NStr (utils/NStr.js)', () => {
         assert.equal(NStr.isEmpty('   '), true);
         assert.equal(NStr.isEmpty(null), true);
         assert.equal(NStr.isEmpty(' a '), false);
-        assert.equal(NStr.isEmail('contact@nlib.dev'), true);
-        assert.equal(NStr.isEmail('contact@nlib'), false);
         assert.equal(NStr.isAlphanumeric('NLib2026'), true);
         assert.equal(NStr.isAlphanumeric('NLib 2026!'), false);
     });
@@ -63,6 +61,8 @@ describe('NStr (utils/NStr.js)', () => {
         assert.equal(NStr.padEnd('A', 3, '_'), 'A__');
         assert.equal(NStr.repeat('ab', 3), 'ababab');
         assert.equal(NStr.reverse('abc'), 'cba');
+        assert.equal(NStr.replace('a-b-c', '-', '_'), 'a_b-c');
+        assert.equal(NStr.replace('Version 1.2', /\d+/, '2'), 'Version 2.2');
         assert.equal(NStr.replaceAll('a-b-c', '-', '_'), 'a_b_c');
 
         assert.equal(NStr.template('Salut {name} et {{other}}!', { name: 'Alice', other: 'Bob' }), 'Salut Alice et Bob!');
@@ -74,5 +74,15 @@ describe('NStr (utils/NStr.js)', () => {
         assert.equal(NStr.wordCount('Un deux trois'), 3);
         assert.equal(NStr.random(12).length, 12);
         assert.equal(NStr.random(6, ''), '');
+
+        const id = NStr.uuid();
+        assert.equal(id.length, 36);
+        assert.equal(NStr.isUuid(id), true);
+        assert.equal(NStr.isUuid('not-a-uuid'), false);
+        assert.equal(NStr.isUuid(123), false);
+
+        const uid = NStr.uid('usr_', 6);
+        assert.equal(uid.startsWith('usr_'), true);
+        assert.equal(typeof NStr.uid(), 'string');
     });
 });

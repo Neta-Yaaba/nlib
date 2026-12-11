@@ -70,16 +70,12 @@ export class NAdminAccessCodeFrame extends NFrame {
         });
 
         const submitBtn = new NButton({
-            textId: 'access_code.submit',
-            variant: 'primary',
-            onClick: () => this.submit()
-        });
+            textId: 'access_code.submit'
+        }).on('click', () => this.submit());
 
         const backBtn = new NButton({
-            textId: 'common.back',
-            variant: 'secondary',
-            onClick: () => this.cancel()
-        });
+            textId: 'common.back'
+        }).on('click', () => this.cancel());
 
         const actions = new NTag('div', {
             classes: ['nadmin-access-code-actions'],
@@ -103,7 +99,10 @@ export class NAdminAccessCodeFrame extends NFrame {
      * if (await accessCodeFrame.submit()) { console.log('Accès autorisé'); }
      */
     async submit() {
-        const code = this.#codeInput.value || '';
+        if (NProgress.isShow()) {
+            return;
+        }
+        const code = this.#codeInput.getStringValue();
 
         NProgress.show(NLang.get('access_code.progress'));
         const res = await NWorker.request('request', {

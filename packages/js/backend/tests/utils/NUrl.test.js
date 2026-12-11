@@ -9,6 +9,9 @@ describe('NUrl (utils/NUrl.js)', () => {
         assert.equal(NUrl.isValid('ws://localhost:8080', '{"allowedProtocols":[null,"","ws"]}'), true);
         assert.equal(NUrl.isValid('http://intranet', { requireTld: false }), true);
         assert.equal(NUrl.isValid('http://intranet', { requireTld: true }), false);
+        assert.equal(NUrl.isValid('http://[2001:db8::1]'), true);
+        assert.equal(NUrl.isValid('https://nlib.dev', { allowedProtocols: [] }), false);
+        assert.equal(NUrl.isValid('users/42', { allowRelative: true }), true);
 
         assert.equal(NUrl.isHttps('https://nlib.dev'), true);
         assert.equal(NUrl.isHttps('wss://nlib.dev'), true);
@@ -33,6 +36,9 @@ describe('NUrl (utils/NUrl.js)', () => {
         assert.equal(NUrl.getHash('https://nlib.dev/#top'), 'top');
 
         assert.deepEqual(NUrl.parseQueryString('?tag=js&tag=php'), { tag: ['js', 'php'] });
+        assert.deepEqual(NUrl.parseQueryString('?__proto__=polluted&constructor=x&ok=1'), { ok: '1' });
+        assert.deepEqual(NUrl.parseQueryString('users/42'), {});
+        assert.equal(NUrl.parse('users/42')?.pathname, '/users/42');
         assert.equal(NUrl.stringifyQueryParams('{"a":1,"b":"ok"}', true), '?a=1&b=ok');
         assert.equal(NUrl.getQueryParam('https://nlib.dev/items?id=42', 'id'), '42');
         assert.equal(NUrl.setQueryParams('https://nlib.dev?a=1', '{"b":2}'), 'https://nlib.dev/?a=1&b=2');
@@ -50,6 +56,8 @@ describe('NUrl (utils/NUrl.js)', () => {
         assert.equal(NUrl.build('{"protocol":"http","hostname":"localhost","port":8080,"path":"/health"}'), 'http://localhost:8080/health');
 
         assert.equal(NUrl.join('https://nlib.dev/', '/v1/', '/items'), 'https://nlib.dev/v1/items');
+        assert.equal(NUrl.join('file:///C:/dir/', '/sub'), 'file:///C:/dir/sub');
+        assert.equal(NUrl.build({ base: 'https://nlib.dev', hash: '#' }), 'https://nlib.dev');
         assert.equal(NUrl.normalize('https://nlib.dev/page/?b=2&a=1#top', '{"stripQuery":true,"stripHash":true}'), 'https://nlib.dev/page');
         assert.equal(NUrl.equals('https://nlib.dev/a?b=2&a=1', 'https://nlib.dev/a/?a=1&b=2', { sortQuery: true, stripTrailingSlash: true }), true);
     });
@@ -66,5 +74,6 @@ describe('NUrl (utils/NUrl.js)', () => {
         assert.equal(typeof token, 'string');
         assert.equal(NUrl.decodeId(token, 'mon-sel', true), 12345);
         assert.equal(NUrl.decodeId(token, 'mauvais-sel', true), null);
+        assert.equal(NUrl.decodeId(NUrl.encodeId('   ', 'mon-sel'), 'mon-sel', true), null);
     });
 });

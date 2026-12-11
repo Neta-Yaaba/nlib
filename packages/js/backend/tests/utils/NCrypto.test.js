@@ -1,5 +1,5 @@
 import { describe, it, assert } from '../index.js';
-import { NCrypto, NIDB } from '../../index.js';
+import { NCrypto } from '../../index.js';
 
 describe('NCrypto (utils/NCrypto.js)', () => {
     it('encode/décode Base64 et UTF-8 avec gestion des entrées invalides', () => {
@@ -41,44 +41,51 @@ describe('NCrypto (utils/NCrypto.js)', () => {
         assert.equal(hashBytes.length, 32);
     });
 
-    it('chiffre et déchiffre localement en AES-GCM via Web Crypto', async () => {
+    it('chiffre et déchiffre localement en AES-GCM avec generateLocalKey et setLocalKey', async () => {
         if (!NCrypto.isWebCryptoAvailable()) {
-            assert.equal(await NCrypto.encryptLocal('test'), '');
+            assert.equal(await NCrypto.encryptLocal('test'), 'test');
             return;
         }
 
-        const payload = { id: 101, role: 'admin', permissions: ['read', 'write'] };
+        NCrypto.setLocalKey(null);
+        assert.equal(await NCrypto.encryptLocal('sans-cle'), 'sans-cle');
+        assert.equal(await NCrypto.decryptLocal('sans-cle'), 'sans-cle');
+        assert.equal(NCrypto.setLocalKey({}), false);
+
+        const localKey = await NCrypto.generateLocalKey();
+        assert.ok(localKey);
+        assert.equal(NCrypto.setLocalKey(localKey), true);
+
+        const payload = JSON.stringify({ id: 101, role: 'admin', permissions: ['read', 'write'] });
         const encrypted1 = await NCrypto.encryptLocal(payload);
         const encrypted2 = await NCrypto.encryptLocal(payload);
 
-        if (encrypted1 && encrypted2) {
-            assert.equal(encrypted1 !== encrypted2, true);
-            const decrypted1 = JSON.parse(await NCrypto.decryptLocal(encrypted1));
-            const decrypted2 = JSON.parse(await NCrypto.decryptLocal(encrypted2));
-            assert.deepEqual(decrypted1, payload);
-            assert.deepEqual(decrypted2, payload);
-        }
+        assert.equal(typeof encrypted1, 'string');
+        assert.equal(encrypted1 !== payload, true);
+        assert.equal(encrypted1 !== encrypted2, true);
+        assert.equal(await NCrypto.decryptLocal(encrypted1), payload);
+        assert.equal(await NCrypto.decryptLocal(encrypted2), payload);
+
+        const [c1, c2] = await Promise.all([
+            NCrypto.encryptLocal('Concurrence-1'),
+            NCrypto.encryptLocal('Concurrence-2')
+        ]);
+        assert.equal(await NCrypto.decryptLocal(c1), 'Concurrence-1');
+        assert.equal(await NCrypto.decryptLocal(c2), 'Concurrence-2');
 
         assert.equal(await NCrypto.encryptLocal(''), '');
-        assert.equal(await NCrypto.decryptLocal('invalide'), '');
+        assert.equal(await NCrypto.decryptLocal('invalide'), 'invalide');
     });
 
-    it('gère le chiffrement symétrique et asymétrique/hybride RSA-OAEP + AES-CBC', async () => {
+    it('gère le chiffrement hybride RSA-OAEP (SHA-1) + AES-256-CBC en texte', async () => {
         if (!NCrypto.isWebCryptoAvailable()) {
             return;
         }
 
-        const symCipher = await NCrypto.encryptSymmetric('SecretPartagé', 'MaCleSecrete123');
-        if (symCipher) {
-            assert.equal(await NCrypto.decryptSymmetric(symCipher, 'MaCleSecrete123'), 'SecretPartagé');
-            assert.equal(await NCrypto.decryptSymmetric(JSON.stringify(symCipher), 'MaCleSecrete123'), 'SecretPartagé');
-            assert.equal(await NCrypto.decryptSymmetric(symCipher, 'MauvaiseCle'), '');
-        }
+        assert.equal(await NCrypto.encrypt('sans-cle', null), 'sans-cle');
+        assert.equal(await NCrypto.decrypt('invalide', null), 'invalide');
 
-        assert.equal(await NCrypto.generateKeyPair({ modulusLength: 1024 }), null);
-        assert.equal(await NCrypto.generateKeyPair({ modulusLength: 2048, hash: 'MD5' }), null);
-
-        const keyPair = await NCrypto.generateKeyPair('{"modulusLength":2048,"hash":"SHA-1"}');
+        const keyPair = await NCrypto.generateKeyPair();
         if (keyPair) {
             const pubPem = await NCrypto.exportPublicKeyToPem(keyPair.publicKey);
             assert.equal(pubPem.includes('BEGIN PUBLIC KEY'), true);
@@ -89,42 +96,16 @@ describe('NCrypto (utils/NCrypto.js)', () => {
             assert.equal(await NCrypto.importPublicKeyFromPem('invalide'), null);
 
             const cipherShort = await NCrypto.encrypt('Message Serveur Client', importedPub);
-            assert.equal(cipherShort.type, 'asymmetric');
+            assert.equal(typeof cipherShort, 'string');
+            assert.equal(JSON.parse(cipherShort).type, 'hybrid');
             assert.equal(await NCrypto.decrypt(cipherShort, keyPair.privateKey), 'Message Serveur Client');
-            assert.equal(await NCrypto.decrypt(JSON.stringify(cipherShort), keyPair.privateKey), 'Message Serveur Client');
 
             const longMsg = 'X'.repeat(300);
             const cipherHybrid = await NCrypto.encrypt(longMsg, keyPair.publicKey);
-            assert.equal(cipherHybrid.type, 'hybrid');
+            assert.equal(JSON.parse(cipherHybrid).type, 'hybrid');
             assert.equal(await NCrypto.decrypt(cipherHybrid, keyPair.privateKey), longMsg);
-        }
-    });
 
-    it('gère les appels concurrents et l\'échec de persistance IDB', async () => {
-        if (!NCrypto.isWebCryptoAvailable()) {
-            return;
-        }
-
-        const [c1, c2] = await Promise.all([
-            NCrypto.encryptLocal('Concurrence-1'),
-            NCrypto.encryptLocal('Concurrence-2')
-        ]);
-        if (c1 && c2) {
-            assert.equal(await NCrypto.decryptLocal(c1), 'Concurrence-1');
-            assert.equal(await NCrypto.decryptLocal(c2), 'Concurrence-2');
-        }
-
-        const origGet = NIDB.get;
-        const origPut = NIDB.put;
-        try {
-            NIDB.get = async () => ({ ok: true, data: null, error: null, code: null });
-            NIDB.put = async () => ({ ok: false, data: null, error: 'WRITE_FAILED', code: 'IDB_ERROR' });
-
-            const failedCipher = await NCrypto.encryptLocal('NeDoitPasPasser');
-            assert.equal(failedCipher, '');
-        } finally {
-            NIDB.get = origGet;
-            NIDB.put = origPut;
+            assert.equal(await NCrypto.decrypt('non-json', keyPair.privateKey), 'non-json');
         }
     });
 });

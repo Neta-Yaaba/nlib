@@ -2,6 +2,7 @@
 
 namespace NLib\Log;
 
+use NLib\Utils\NDate;
 use NLib\Utils\NJson;
 use NLib\Utils\NStr;
 use Throwable;
@@ -77,18 +78,53 @@ class NLog
     private static bool $traceEnabled = true;
 
     /**
-     * Nombre maximal d'entrées conservées dans le tampon mémoire.
-     *
-     * @var int
-     */
-    private static int $maxLogs = 1000;
-
-    /**
      * Chemin optionnel vers un fichier journal sur disque.
      *
      * @var string|null
      */
     private static ?string $filePath = null;
+
+    /**
+     * Répertoire de stockage et de rotation automatique des fichiers de log et du journal.
+     *
+     * @var string|null
+     */
+    private static ?string $directory = null;
+
+    /**
+     * Préfixe des fichiers de log générés dans `$directory`.
+     *
+     * @var string
+     */
+    private static string $logFilePrefix = 'nlib';
+
+    /**
+     * Préfixe des fichiers JSONL générés pour le journal dans `$directory`.
+     *
+     * @var string
+     */
+    private static string $journalPrefix = 'nlib_journal';
+
+    /**
+     * Taille maximale en octets avant rotation d'un fichier de log ou de journal (`5 Mo` par défaut).
+     *
+     * @var int
+     */
+    private static int $maxFileSizeBytes = 5242880;
+
+    /**
+     * Nombre maximal de fichiers conservés lors de la rotation (`30` par défaut).
+     *
+     * @var int
+     */
+    private static int $maxFiles = 30;
+
+    /**
+     * Compteur séquentiel des entrées du journal JSONL.
+     *
+     * @var int
+     */
+    private static int $journalSequence = 0;
 
     /**
      * Tampon circulaire contenant les entrées de log.
@@ -213,48 +249,7 @@ class NLog
     }
 
     /**
-     * Modifie le nombre maximal d'entrées conservées dans le tampon.
-     *
-     * @param int $max Capacité maximale strictement positive.
-     * @return void
-     *
-     * @example
-     * NLog::setMaxLogs(5000);
-     * $limit = NLog::getMaxLogs(); // 5000
-     *
-     * @example
-     * NLog::setMaxLogs(20);
-     * $limit = NLog::getMaxLogs(); // 20
-     */
-    public static function setMaxLogs(int $max): void
-    {
-        if ($max > 0) {
-            self::$maxLogs = $max;
-            if (count(self::$buffer) > self::$maxLogs) {
-                self::$buffer = array_slice(self::$buffer, -self::$maxLogs);
-            }
-        }
-    }
-
-    /**
-     * Retourne la capacité maximale actuelle de conservation des logs.
-     *
-     * @return int Nombre maximal d'entrées conservées.
-     *
-     * @example
-     * $limit = NLog::getMaxLogs(); // 1000
-     *
-     * @example
-     * NLog::setMaxLogs(250);
-     * $limit = NLog::getMaxLogs(); // 250
-     */
-    public static function getMaxLogs(): int
-    {
-        return self::$maxLogs;
-    }
-
-    /**
-     * Définit ou supprime le chemin du fichier journal sur disque.
+     * Définit ou supprime le chemin du fichier de log sur disque.
      *
      * @param string|null $path Chemin du fichier de log ou `null` pour désactiver l'écriture disque.
      * @return void
@@ -292,6 +287,286 @@ class NLog
     public static function getFilePath(): ?string
     {
         return self::$filePath;
+    }
+
+    /**
+     * Définit le répertoire de stockage et de rotation automatique des fichiers de logs et du journal JSONL.
+     *
+     * @param string|null $directory Chemin du répertoire ou `null` pour désactiver.
+     * @param array<string, mixed> $options Options (`prefix`, `journalPrefix`, `maxFileSize`, `maxFiles`).
+     * @return void
+     *
+     * @example
+     * NLog::setDirectory(__DIR__ . '/logs');
+     *
+     * @example
+     * NLog::setDirectory(__DIR__ . '/logs', ['prefix' => 'app', 'journalPrefix' => 'app_journal', 'maxFileSize' => 1048576, 'maxFiles' => 14]);
+     */
+    public static function setDirectory(?string $directory, array $options = []): void
+    {
+        if ($directory === null) {
+            self::$directory = null;
+            return;
+        }
+        $trimmed = rtrim(NStr::trim($directory), '/\\');
+        self::$directory = $trimmed !== '' ? $trimmed : null;
+
+        if (isset($options['prefix']) && is_string($options['prefix']) && NStr::trim($options['prefix']) !== '') {
+            self::$logFilePrefix = NStr::trim($options['prefix']);
+        }
+        if (isset($options['journalPrefix']) && is_string($options['journalPrefix']) && NStr::trim($options['journalPrefix']) !== '') {
+            self::$journalPrefix = NStr::trim($options['journalPrefix']);
+        }
+        if (isset($options['maxFileSize']) && is_numeric($options['maxFileSize'])) {
+            self::$maxFileSizeBytes = max(1, (int) $options['maxFileSize']);
+        }
+        if (isset($options['maxFiles']) && is_numeric($options['maxFiles'])) {
+            self::$maxFiles = max(1, (int) $options['maxFiles']);
+        }
+    }
+
+    /**
+     * Retourne le répertoire configuré pour les fichiers de logs et du journal, ou `null`.
+     *
+     * @return string|null Chemin du répertoire ou `null`.
+     *
+     * @example
+     * $dir = NLog::getDirectory();
+     *
+     * @example
+     * NLog::setDirectory(__DIR__ . '/logs');
+     * $dir = NLog::getDirectory();
+     */
+    public static function getDirectory(): ?string
+    {
+        return self::$directory;
+    }
+
+    /**
+     * Retourne le chemin complet du fichier JSONL actif du journal dans le répertoire configuré.
+     *
+     * @return string Chemin du fichier `.jsonl`.
+     *
+     * @example
+     * NLog::setDirectory(__DIR__ . '/logs');
+     * $path = NLog::getJournalPath(); // .../logs/nlib_journal.jsonl
+     *
+     * @example
+     * $exists = is_file(NLog::getJournalPath());
+     */
+    public static function getJournalPath(): string
+    {
+        $baseDir = self::$directory ?? sys_get_temp_dir();
+        return $baseDir . DIRECTORY_SEPARATOR . self::$journalPrefix . '.jsonl';
+    }
+
+    /**
+     * Enregistre un événement de mutation (`create`, `update`, `delete`) dans le journal JSONL avec rotation.
+     *
+     * @param string $table Nom de la table concernée.
+     * @param string $recordId Identifiant de l'enregistrement.
+     * @param string $action Action effectuée (`'create'`, `'update'`, `'delete'`).
+     * @param array<string, mixed>|null $data Données actuelles.
+     * @param array<string, mixed>|null $oldData Données précédentes éventuelles.
+     * @return array<string, mixed> Événement enregistré (`id`, `table`, `recordId`, `action`, `data`, `oldData`, `createdAt`).
+     *
+     * @example
+     * $ev = NLog::recordJournal('users', '1', 'create', ['id' => 1, 'name' => 'Alice']);
+     *
+     * @example
+     * $ev = NLog::recordJournal('users', '1', 'delete', null, ['id' => 1, 'name' => 'Alice']);
+     */
+    public static function recordJournal(
+        string $table,
+        string $recordId,
+        string $action,
+        ?array $data = null,
+        ?array $oldData = null
+    ): array {
+        if (self::$journalSequence === 0) {
+            self::$journalSequence = self::getLatestJournalId();
+        }
+        self::$journalSequence += 1;
+
+        $event = [
+            'id' => self::$journalSequence,
+            'table' => NStr::trim($table),
+            'recordId' => $recordId,
+            'action' => NStr::toLower(NStr::trim($action)),
+            'data' => $data,
+            'oldData' => $oldData,
+            'createdAt' => NDate::now(),
+        ];
+
+        $path = self::getJournalPath();
+        $dir = dirname($path);
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        if (is_file($path) && @filesize($path) >= self::$maxFileSizeBytes) {
+            $index = 1;
+            do {
+                $rotated = $dir . DIRECTORY_SEPARATOR . self::$journalPrefix . ".{$index}.jsonl";
+                $index++;
+            } while (is_file($rotated));
+            @rename($path, $rotated);
+        }
+        self::pruneRotatedFiles($dir, self::$journalPrefix . '.', '.jsonl', self::$maxFiles, basename($path));
+        @file_put_contents($path, NJson::stringify($event) . PHP_EOL, FILE_APPEND | LOCK_EX);
+
+        return $event;
+    }
+
+    /**
+     * Retourne les événements de synchronisation JSONL enregistrés après `$afterId`.
+     *
+     * @param int $afterId Identifiant du dernier événement déjà synchronisé.
+     * @param string|null $table Filtre optionnel sur le nom de la table.
+     * @param int $limit Nombre maximal d'événements retournés.
+     * @return array<int, array<string, mixed>> Liste ordonnée des événements.
+     *
+     * @example
+     * $events = NLog::getJournalAfter(0, 'users', 100);
+     *
+     * @example
+     * $next = NLog::getJournalAfter($lastId);
+     */
+    public static function getJournalAfter(int $afterId = 0, ?string $table = null, int $limit = 100): array
+    {
+        $cleanTable = $table !== null && NStr::trim($table) !== '' ? NStr::trim($table) : null;
+        $max = $limit > 0 ? $limit : 100;
+
+        $filtered = array_values(array_filter(self::readJournal(), static function (array $ev) use ($afterId, $cleanTable): bool {
+            if ((int) ($ev['id'] ?? 0) <= $afterId) {
+                return false;
+            }
+            if ($cleanTable !== null && ($ev['table'] ?? '') !== $cleanTable) {
+                return false;
+            }
+            return true;
+        }));
+
+        return array_slice($filtered, 0, $max);
+    }
+
+    /**
+     * Retourne le dernier identifiant d'événement de synchronisation JSONL enregistré.
+     *
+     * @return int Dernier identifiant (`0` si vide).
+     *
+     * @example
+     * $lastId = NLog::getLatestJournalId();
+     *
+     * @example
+     * if (NLog::getLatestJournalId() > $cursor) { $events = NLog::getJournalAfter($cursor); }
+     */
+    public static function getLatestJournalId(): int
+    {
+        $events = self::readJournal();
+        if ($events === []) {
+            return self::$journalSequence;
+        }
+        $last = end($events);
+        return (int) ($last['id'] ?? self::$journalSequence);
+    }
+
+    /**
+     * Compte le nombre d'événements présents dans le journal JSONL de synchronisation.
+     *
+     * @param string|null $table Filtre optionnel sur le nom de la table.
+     * @return int Nombre d'événements.
+     *
+     * @example
+     * $total = NLog::countJournal();
+     *
+     * @example
+     * $userEvents = NLog::countJournal('users');
+     */
+    public static function countJournal(?string $table = null): int
+    {
+        $cleanTable = $table !== null && NStr::trim($table) !== '' ? NStr::trim($table) : null;
+        $events = self::readJournal();
+        if ($cleanTable === null) {
+            return count($events);
+        }
+        return count(array_filter($events, static fn (array $ev): bool => ($ev['table'] ?? '') === $cleanTable));
+    }
+
+    /**
+     * Vide les événements du journal JSONL de synchronisation (globalement ou pour une table).
+     *
+     * @param string|null $table Table ciblée ou `null` pour tout vider.
+     * @return void
+     *
+     * @example
+     * NLog::clearJournal('users');
+     *
+     * @example
+     * NLog::clearJournal();
+     */
+    public static function clearJournal(?string $table = null): void
+    {
+        $path = self::getJournalPath();
+        $dir = dirname($path);
+        $cleanTable = $table !== null && NStr::trim($table) !== '' ? NStr::trim($table) : null;
+        $rotatedFiles = @glob($dir . DIRECTORY_SEPARATOR . self::$journalPrefix . '.*.jsonl') ?: [];
+
+        if ($cleanTable === null) {
+            foreach ($rotatedFiles as $rf) {
+                if (is_file($rf)) {
+                    @unlink($rf);
+                }
+            }
+            if (is_file($path)) {
+                @file_put_contents($path, '', LOCK_EX);
+            }
+            self::$journalSequence = 0;
+            return;
+        }
+
+        $remaining = array_filter(
+            self::readJournal(),
+            static fn (array $ev): bool => ($ev['table'] ?? '') !== $cleanTable
+        );
+        foreach ($rotatedFiles as $rf) {
+            if (is_file($rf)) {
+                @unlink($rf);
+            }
+        }
+        $lines = array_map(static fn (array $ev): string => NJson::stringify($ev), $remaining);
+        @file_put_contents($path, $lines !== [] ? implode(PHP_EOL, $lines) . PHP_EOL : '', LOCK_EX);
+    }
+
+    /**
+     * Lit tous les événements valides depuis les fichiers JSONL du journal (rotations incluses).
+     *
+     * @return array<int, array<string, mixed>> Liste des événements.
+     */
+    private static function readJournal(): array
+    {
+        $path = self::getJournalPath();
+        $dir = dirname($path);
+        $files = @glob($dir . DIRECTORY_SEPARATOR . self::$journalPrefix . '*.jsonl');
+        if (!is_array($files) || $files === []) {
+            return [];
+        }
+        usort($files, static fn (string $a, string $b): int => (@filemtime($a) ?: 0) <=> (@filemtime($b) ?: 0));
+
+        $events = [];
+        foreach ($files as $file) {
+            $lines = @file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+            if (!is_array($lines)) {
+                continue;
+            }
+            foreach ($lines as $line) {
+                $decoded = NJson::parse($line, null);
+                if (is_array($decoded)) {
+                    $events[] = $decoded;
+                }
+            }
+        }
+        usort($events, static fn (array $a, array $b): int => ((int) ($a['id'] ?? 0)) <=> ((int) ($b['id'] ?? 0)));
+        return $events;
     }
 
     /**
@@ -528,14 +803,11 @@ class NLog
             self::printToConsole($entry);
         }
 
-        if (self::$filePath !== null) {
+        if (self::$filePath !== null || self::$directory !== null) {
             self::appendToFile($entry);
         }
 
         self::$buffer[] = $entry;
-        if (count(self::$buffer) > self::$maxLogs) {
-            self::$buffer = array_slice(self::$buffer, -self::$maxLogs);
-        }
 
         return $entry;
     }
@@ -838,6 +1110,12 @@ class NLog
         self::$buffer = [];
         self::$sequenceId = 0;
         self::$filePath = null;
+        self::$directory = null;
+        self::$logFilePrefix = 'nlib';
+        self::$journalPrefix = 'nlib_journal';
+        self::$maxFileSizeBytes = 5242880;
+        self::$maxFiles = 30;
+        self::$journalSequence = 0;
     }
 
     /**
@@ -906,15 +1184,68 @@ class NLog
      */
     private static function appendToFile(array $entry): void
     {
-        if (self::$filePath === null) {
+        $targetPath = self::$filePath;
+        if (self::$directory !== null) {
+            if (!is_dir(self::$directory)) {
+                @mkdir(self::$directory, 0775, true);
+            }
+            $date = NDate::nowDate();
+            $targetPath = self::$directory . DIRECTORY_SEPARATOR . self::$logFilePrefix . "-{$date}.log";
+            if (is_file($targetPath) && @filesize($targetPath) >= self::$maxFileSizeBytes) {
+                $index = 1;
+                do {
+                    $rotated = self::$directory . DIRECTORY_SEPARATOR . self::$logFilePrefix . "-{$date}.{$index}.log";
+                    $index++;
+                } while (is_file($rotated));
+                @rename($targetPath, $rotated);
+            }
+            self::pruneRotatedFiles(self::$directory, self::$logFilePrefix . '-', '.log', self::$maxFiles, basename($targetPath));
+        }
+
+        if ($targetPath === null) {
             return;
         }
-        $dir = dirname(self::$filePath);
+        $dir = dirname($targetPath);
         if (!is_dir($dir)) {
             @mkdir($dir, 0775, true);
         }
         $line = self::formatEntryLine($entry, self::$traceEnabled);
-        @file_put_contents(self::$filePath, $line . PHP_EOL, FILE_APPEND | LOCK_EX);
+        @file_put_contents($targetPath, $line . PHP_EOL, FILE_APPEND | LOCK_EX);
+    }
+
+    /**
+     * Supprime les fichiers journaux les plus anciens lorsque le total dépasse `$maxFiles`.
+     *
+     * @param string $directory Répertoire des logs.
+     * @param string $prefix Préfixe des fichiers.
+     * @param int $maxFiles Nombre maximal de fichiers à conserver.
+     * @return void
+     */
+    private static function pruneRotatedFiles(
+        string $directory,
+        string $prefix,
+        string $extension,
+        int $maxFiles,
+        string $activeFile = ''
+    ): void {
+        $pattern = $directory . DIRECTORY_SEPARATOR . $prefix . '*' . $extension;
+        $files = @glob($pattern);
+        if (!is_array($files) || count($files) <= $maxFiles) {
+            return;
+        }
+
+        $deletable = array_values(array_filter(
+            $files,
+            static fn (string $file): bool => $activeFile === '' || basename($file) !== $activeFile
+        ));
+        usort($deletable, static function (string $a, string $b): int {
+            $mtimeCmp = (@filemtime($a) ?: 0) <=> (@filemtime($b) ?: 0);
+            return $mtimeCmp !== 0 ? $mtimeCmp : strnatcmp(basename($a), basename($b));
+        });
+        $excess = min(count($deletable), count($files) - $maxFiles);
+        for ($i = 0; $i < $excess; $i++) {
+            @unlink($deletable[$i]);
+        }
     }
 
     /**

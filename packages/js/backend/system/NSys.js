@@ -1,41 +1,60 @@
 /**
  * @file NSys.js
  * @module @nlib/js-backend/system/NSys
- * @description Gestionnaire statique d'inspection des ressources matérielles, de surveillance réseau, de navigation et du pont OS natif.
+ * @description Gestionnaire statique des informations système et du pont natif.
  * @see NEnv
  * @see NWorker
  * @see NEvent
  * @see NNumber
+ * @see NStr
+ * @see NArray
+ * @see NJson
+ * @see NDate
+ * @see NUrl
  */
 
-import { NLog } from '../log/NLog.js';
 import { NEnv } from '../environment/NEnv.js';
 import { NJson } from '../utils/NJson.js';
 import { NNumber } from '../utils/NNumber.js';
+import { NStr } from '../utils/NStr.js';
+import { NArray } from '../utils/NArray.js';
+import { NDate } from '../utils/NDate.js';
+import { NUrl } from '../utils/NUrl.js';
 import { NEvent } from '../core/NEvent.js';
 import { NWorker } from '../worker/NWorker.js';
 
 /**
+ * Structure de réponse canonique retournée par `NSys.invokeNative()`.
+ * @typedef {Object} NNativeResponse
+ * @property {boolean} status - Indique si l'appel natif a réussi.
+ * @property {string} code - Code machine normalisé (`'OK'` en succès ou code d'erreur).
+ * @property {any} data - Charge utile retournée par le conteneur natif.
+ * @property {string|null} error - Message d'erreur lisible en cas d'échec.
+ * @property {string|null} requestId - Identifiant de corrélation pour les appels asynchrones.
+ * @property {Object|null} meta - Métadonnées transverses optionnelles.
+ */
+
+/**
  * @class NSys
- * @classdesc Gestionnaire et inspecteur statique des ressources matérielles, système et du pont OS natif.
+ * @classdesc Gestionnaire statique des ressources système et du pont natif.
  *
- * @example <caption>Exemple 1 : Inspecter le matériel (CPU, mémoire, écran, réseau) via NSys</caption>
- * console.log(NSys.cpuCores); // ex: 8
- * console.log(NSys.memory);   // { used: ..., total: ..., formattedUsed: '...', formattedTotal: '...' }
- * console.log(NSys.screen);   // { width: 1920, height: 1080, pixelRatio: 1, orientation: 'landscape' }
+ * @example <caption>Exemple 1 : Inspecter le matériel</caption>
+ * console.log(NSys.cpuCores);
+ * console.log(NSys.memory);
+ * console.log(NSys.screen);
  *
- * @example <caption>Exemple 2 : Surveiller la connexion réseau et mesurer une performance</caption>
+ * @example <caption>Exemple 2 : Surveiller le réseau et mesurer une tâche</caption>
  * NSys.watchNetwork(true, {
- *     onOffline: () => console.log('Passage en mode hors-ligne SQLite'),
- *     onOnline: () => console.log('Connexion rétablie')
+ *     onOffline: () => console.log('Hors-ligne'),
+ *     onOnline: () => console.log('En ligne')
  * });
  * const report = await NSys.measure('Calcul', async () => 42);
  * console.log(report.durationMs);
  *
- * @example <caption>Exemple 3 : Quota de stockage, batterie et rapport complet</caption>
+ * @example <caption>Exemple 3 : Obtenir le quota de stockage et un instantané système</caption>
  * const storage = await NSys.getStorageQuota();
  * const snapshot = await NSys.getSnapshot();
- * console.log(snapshot);
+ * console.log(storage, snapshot);
  */
 export class NSys {
 
@@ -44,14 +63,14 @@ export class NSys {
     // =========================================================================
 
     /**
-     * Timestamp (`Date.now()`) du démarrage de l'instance système.
+     * Horodatage de démarrage du module système.
      * @type {number}
      * @private
      */
-    static #startedAt = Date.now();
+    static #startedAt = NDate.timestamp();
 
     /**
-     * Références internes aux écouteurs `online` / `offline` du navigateur (allouées uniquement si `watchNetwork` est actif).
+     * Références internes aux écouteurs réseau actifs.
      * @type {{ onOnline: Function, onOffline: Function }|null}
      * @private
      */
@@ -62,76 +81,75 @@ export class NSys {
     // =========================================================================
 
     /**
-     * Retourne le nombre de cœurs logiques du processeur (`navigator.hardwareConcurrency` ou `1` par défaut).
+     * Retourne le nombre de cœurs logiques du processeur.
      *
      * @readonly
      * @static
      * @type {number}
      *
      * @example <caption>Exemple 1 : Lire le nombre de cœurs CPU</caption>
-     * console.log(NSys.cpuCores); // ex: 8
+     * console.log(NSys.cpuCores);
      *
-     * @example <caption>Exemple 2 : Toujours supérieur ou égal à 1</caption>
+     * @example <caption>Exemple 2 : Vérifier le minimum retourné</caption>
      * console.log(NSys.cpuCores >= 1); // true
      */
     static get cpuCores() {
-        if (typeof navigator !== 'undefined' && Number.isFinite(navigator.hardwareConcurrency)) {
-            return Math.max(1, navigator.hardwareConcurrency);
+        if (typeof navigator !== 'undefined' && NNumber.isNumber(navigator.hardwareConcurrency)) {
+            return NNumber.max([1, NNumber.toInt(navigator.hardwareConcurrency, 1)]);
         }
         return 1;
     }
 
     /**
-     * Retourne l'architecture matérielle du processeur (`'x64'`, `'arm64'`, `'ia32'`, `'arm'`, ou `'unknown'`).
+     * Retourne l'architecture matérielle du processeur.
      *
      * @readonly
      * @static
      * @type {string}
      *
      * @example <caption>Exemple 1 : Obtenir l'architecture</caption>
-     * console.log(NSys.arch); // ex: 'x64' ou 'arm64'
+     * console.log(NSys.arch);
      *
-     * @example <caption>Exemple 2 : Toujours une chaîne non vide</caption>
+     * @example <caption>Exemple 2 : Vérifier le type retourné</caption>
      * console.log(typeof NSys.arch); // 'string'
      */
     static get arch() {
-        if (typeof process !== 'undefined' && typeof process.arch === 'string') {
+        if (typeof process !== 'undefined' && NStr.isString(process.arch)) {
             return process.arch;
         }
-        if (typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string') {
-            const ua = navigator.userAgent.toLowerCase();
-            if (ua.includes('arm64') || ua.includes('aarch64')) return 'arm64';
-            if (ua.includes('arm')) return 'arm';
-            if (ua.includes('x86_64') || ua.includes('win64') || ua.includes('wow64') || ua.includes('amd64')) return 'x64';
-            if (ua.includes('i686') || ua.includes('i386')) return 'ia32';
+        const ua = NEnv.userAgent;
+        if (!NStr.isEmpty(ua)) {
+            if (NStr.contains(ua, 'arm64', false) || NStr.contains(ua, 'aarch64', false)) return 'arm64';
+            if (NStr.contains(ua, 'x86_64', false) || NStr.contains(ua, 'win64', false) || NStr.contains(ua, 'wow64', false) || NStr.contains(ua, 'amd64', false)) return 'x64';
+            if (NStr.contains(ua, 'i686', false) || NStr.contains(ua, 'i386', false)) return 'ia32';
+            if (NStr.contains(ua, 'armv', false) || NStr.contains(ua, 'armeabi', false) || NStr.contains(ua, 'arm;', false) || NStr.contains(ua, 'arm ', false)) return 'arm';
         }
         return 'unknown';
     }
 
     /**
-     * Retourne la mémoire RAM approximative de l'appareil en gigaoctets (`navigator.deviceMemory`),
-     * ou `null` si l'information n'est pas exposée par l'environnement.
+     * Retourne la mémoire RAM approximative de l'appareil en gigaoctets.
      *
      * @readonly
      * @static
      * @type {number|null}
      *
      * @example <caption>Exemple 1 : Lire la RAM de l'appareil</caption>
-     * console.log(NSys.deviceMemory); // ex: 8 ou null
+     * console.log(NSys.deviceMemory);
      *
-     * @example <caption>Exemple 2 : Adapter le cache selon la RAM</caption>
-     * const maxCache = (NSys.deviceMemory ?? 4) >= 8 ? 500 : 100;
+     * @example <caption>Exemple 2 : Adapter un seuil selon la RAM</caption>
+     * const ram = NSys.deviceMemory || 4;
+     * console.log(ram >= 4);
      */
     static get deviceMemory() {
-        if (typeof navigator !== 'undefined' && Number.isFinite(navigator.deviceMemory)) {
+        if (typeof navigator !== 'undefined' && NNumber.isNumber(navigator.deviceMemory)) {
             return navigator.deviceMemory;
         }
         return null;
     }
 
     /**
-     * Retourne l'état actuel de la mémoire du processus JavaScript (Heap JS sous Node.js ou Chrome)
-     * avec les valeurs brutes en octets et formatées en `MB` / `GB`.
+     * Retourne l'état actuel de la mémoire du processus JavaScript.
      *
      * @readonly
      * @static
@@ -145,7 +163,7 @@ export class NSys {
      * }}
      *
      * @example <caption>Exemple 1 : Inspecter la mémoire utilisée</caption>
-     * console.log(NSys.memory.formattedUsed); // ex: '14.52 MB'
+     * console.log(NSys.memory.formattedUsed);
      *
      * @example <caption>Exemple 2 : Vérifier le pourcentage d'utilisation</caption>
      * console.log(NSys.memory.usagePercent >= 0); // true
@@ -180,8 +198,7 @@ export class NSys {
     }
 
     /**
-     * Retourne les dimensions de l'écran, de la fenêtre d'affichage (`viewport`), le ratio de pixels
-     * (`devicePixelRatio`) et l'orientation (`'landscape'` ou `'portrait'`).
+     * Retourne les dimensions de l'écran et de la fenêtre d'affichage.
      *
      * @readonly
      * @static
@@ -195,10 +212,10 @@ export class NSys {
      *   orientation: 'landscape'|'portrait'
      * }}
      *
-     * @example <caption>Exemple 1 : Obtenir la résolution et l'orientation</caption>
-     * console.log(NSys.screen.orientation); // 'landscape' ou 'portrait'
+     * @example <caption>Exemple 1 : Obtenir l'orientation de l'écran</caption>
+     * console.log(NSys.screen.orientation);
      *
-     * @example <caption>Exemple 2 : Vérifier la densité de pixels (Retina / HiDPI)</caption>
+     * @example <caption>Exemple 2 : Vérifier le ratio de pixels</caption>
      * console.log(NSys.screen.pixelRatio >= 1); // true
      */
     static get screen() {
@@ -214,12 +231,15 @@ export class NSys {
             };
         }
 
-        const width = window.screen?.width ?? window.innerWidth ?? 0;
-        const height = window.screen?.height ?? window.innerHeight ?? 0;
-        const viewportWidth = window.innerWidth ?? width;
-        const viewportHeight = window.innerHeight ?? height;
-        const pixelRatio = window.devicePixelRatio || 1;
-        const colorDepth = window.screen?.colorDepth ?? 24;
+        const scr = window.screen;
+        const innerW = NNumber.isNumber(window.innerWidth) ? window.innerWidth : 0;
+        const innerH = NNumber.isNumber(window.innerHeight) ? window.innerHeight : 0;
+        const width = scr && NNumber.isNumber(scr.width) ? scr.width : innerW;
+        const height = scr && NNumber.isNumber(scr.height) ? scr.height : innerH;
+        const viewportWidth = NNumber.isNumber(window.innerWidth) ? window.innerWidth : width;
+        const viewportHeight = NNumber.isNumber(window.innerHeight) ? window.innerHeight : height;
+        const pixelRatio = NNumber.isNumber(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+        const colorDepth = scr && NNumber.isNumber(scr.colorDepth) ? scr.colorDepth : 24;
         const orientation = viewportWidth >= viewportHeight ? 'landscape' : 'portrait';
 
         return {
@@ -234,8 +254,7 @@ export class NSys {
     }
 
     /**
-     * Retourne les informations sur l'état et la qualité de la connexion réseau actuelle
-     * (`online`, `effectiveType` : `'4g'`/`'3g'`/`'2g'`/`'slow-2g'`, `downlinkMbps`, `rttMs`, `saveData`).
+     * Retourne les informations sur la connexion réseau courante.
      *
      * @readonly
      * @static
@@ -247,39 +266,42 @@ export class NSys {
      *   saveData: boolean
      * }}
      *
-     * @example <caption>Exemple 1 : Vérifier l'état et le type de réseau</caption>
+     * @example <caption>Exemple 1 : Vérifier l'état du réseau</caption>
      * console.log(NSys.network.online, NSys.network.effectiveType);
      *
-     * @example <caption>Exemple 2 : Adapter le chargement si le mode économie de données est actif</caption>
-     * if (NSys.network.saveData) { console.log('Mode économie de données'); }
+     * @example <caption>Exemple 2 : Vérifier le mode économie de données</caption>
+     * console.log(typeof NSys.network.saveData); // 'boolean'
      */
     static get network() {
         const online = NEnv.isOnline;
         const conn = typeof navigator !== 'undefined'
-            ? (navigator.connection || navigator.mozConnection || navigator.webkitConnection)
+            ? (navigator.connection || navigator.mozConnection || navigator.webkitConnection || null)
             : null;
+
+        const effectiveType = conn && NStr.isString(conn.effectiveType) && !NStr.isEmpty(conn.effectiveType)
+            ? conn.effectiveType
+            : (online ? 'unknown' : 'offline');
 
         return {
             online,
-            effectiveType: conn?.effectiveType ?? (online ? 'unknown' : 'offline'),
-            downlinkMbps: typeof conn?.downlink === 'number' ? conn.downlink : null,
-            rttMs: typeof conn?.rtt === 'number' ? conn.rtt : null,
-            saveData: Boolean(conn?.saveData)
+            effectiveType,
+            downlinkMbps: conn && NNumber.isNumber(conn.downlink) ? conn.downlink : null,
+            rttMs: conn && NNumber.isNumber(conn.rtt) ? conn.rtt : null,
+            saveData: Boolean(conn && conn.saveData)
         };
     }
 
     // =========================================================================
-    // Méthodes publiques — Temps d'Activité (Uptime), Horloge & Benchmark
+    // Méthodes publiques — Temps d'Activité, Horloge & Mesure
     // =========================================================================
 
     /**
-     * Retourne le temps écoulé depuis l'initialisation (ou le démarrage du processus) en millisecondes
-     * (ou en secondes si `inSeconds = true`).
+     * Retourne le temps écoulé depuis le démarrage de l'environnement.
      *
      * @static
      * @method uptime
-     * @param {boolean} [inSeconds=false] - Si `true`, retourne la durée en secondes.
-     * @returns {number} Temps d'activité.
+     * @param {boolean} [inSeconds=false] - Retourne la durée en secondes lorsque `true`.
+     * @returns {number} Temps d'activité écoulé.
      *
      * @example <caption>Exemple 1 : Uptime en millisecondes</caption>
      * console.log(NSys.uptime() >= 0); // true
@@ -288,17 +310,17 @@ export class NSys {
      * console.log(NSys.uptime(true) >= 0); // true
      */
     static uptime(inSeconds = false) {
-        let elapsedMs = Date.now() - NSys.#startedAt;
+        let elapsedMs = NDate.timestamp() - NSys.#startedAt;
         if (typeof process !== 'undefined' && typeof process.uptime === 'function') {
             elapsedMs = process.uptime() * 1000;
         } else if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
             elapsedMs = performance.now();
         }
-        return inSeconds ? NNumber.round(elapsedMs / 1000, 2) : Math.trunc(elapsedMs);
+        return inSeconds ? NNumber.round(elapsedMs / 1000, 2) : NNumber.floor(elapsedMs, 0);
     }
 
     /**
-     * Retourne un timestamp haute précision en millisecondes avec décimales microsecondes (`performance.now()`).
+     * Retourne un horodatage haute résolution en millisecondes.
      *
      * @static
      * @method hrtime
@@ -308,7 +330,7 @@ export class NSys {
      * const t0 = NSys.hrtime();
      * console.log(typeof t0); // 'number'
      *
-     * @example <caption>Exemple 2 : Calculer un delta très précis</caption>
+     * @example <caption>Exemple 2 : Calculer un intervalle</caption>
      * const start = NSys.hrtime();
      * const delta = NSys.hrtime() - start;
      * console.log(delta >= 0); // true
@@ -317,52 +339,56 @@ export class NSys {
         if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
             return performance.now();
         }
-        return Date.now();
+        return NDate.timestamp();
     }
 
     /**
-     * Exécute une fonction (synchrone ou asynchrone) et mesure précisément son temps d'exécution.
-     * En cas d'erreur dans `fn`, capture l'exception, la consigne
-     * dans `NLog` et retourne un rapport d'échec.
+     * Exécute une fonction et mesure son temps d'exécution.
      *
      * @async
      * @static
      * @method measure
      * @param {string} label - Nom de l'opération mesurée.
-     * @param {Function} fn - Fonction à exécuter et chronométrer.
-     * @returns {Promise<{ label: string, durationMs: number, result: any, success: boolean, error?: string }>} Rapport d'exécution.
+     * @param {Function} fn - Fonction à exécuter.
+     * @returns {Promise<{ label: string, durationMs: number, result: any, success: boolean, code?: string, error?: string }>} Rapport d'exécution.
      *
-     * @example <caption>Exemple 1 : Mesurer une tâche asynchrone avec succès</caption>
-     * const report = await NSys.measure('RequeteSQL', async () => 42);
-     * console.log(report.label, report.result, report.durationMs >= 0); // 'RequeteSQL' 42 true
+     * @example <caption>Exemple 1 : Mesurer une tâche asynchrone</caption>
+     * const report = await NSys.measure('Calcul', async () => 42);
+     * console.log(report.label, report.result, report.durationMs >= 0);
      *
-     * @example <caption>Exemple 2 : Mesurer une opération en échec</caption>
-     * const errReport = await NSys.measure('TacheErronee', () => { throw new Error('Oups'); });
-     * console.log(errReport.success); // false
+     * @example <caption>Exemple 2 : Mesurer une tâche synchrone</caption>
+     * const report = await NSys.measure('Somme', () => 1 + 2);
+     * console.log(report.success, report.result); // true 3
      */
     static async measure(label, fn) {
+        const taskLabel = NStr.isString(label) && !NStr.isEmpty(NStr.trim(label)) ? NStr.trim(label) : 'task';
+        if (typeof fn !== 'function') {
+            return {
+                success: false,
+                code: 'ERR_MEASURE_EXECUTION',
+                error: 'Fonction de mesure invalide',
+                label: taskLabel,
+                durationMs: 0,
+                result: null
+            };
+        }
         const start = NSys.hrtime();
         try {
             const result = await fn();
             const durationMs = NNumber.round(NSys.hrtime() - start, 3);
             return {
                 success: true,
-                label: String(label || 'task'),
+                label: taskLabel,
                 durationMs,
                 result
             };
         } catch (error) {
             const durationMs = NNumber.round(NSys.hrtime() - start, 3);
-            NLog.error(`NSys: Échec lors de la mesure de "${label}".`, {
-                code: 'ERR_MEASURE_EXECUTION',
-                label,
-                cause: error
-            });
             return {
                 success: false,
                 code: 'ERR_MEASURE_EXECUTION',
-                error: error?.message || 'Erreur lors de la mesure',
-                label: String(label || 'task'),
+                error: NJson.getString(error, 'message', 'Erreur lors de la mesure'),
+                label: taskLabel,
                 durationMs,
                 result: null
             };
@@ -374,19 +400,18 @@ export class NSys {
     // =========================================================================
 
     /**
-     * Récupère l'état de la batterie de l'appareil (`level` de `0` à `100`, `charging` booléen),
-     * ou `null` si l'API Battery Status n'est pas supportée.
+     * Récupère l'état de la batterie de l'appareil.
      *
      * @async
      * @static
      * @method getBattery
-     * @returns {Promise<{ level: number, charging: boolean, chargingTime: number, dischargingTime: number }|null>} État de la batterie ou `null`.
+     * @returns {Promise<{ level: number, charging: boolean, chargingTime: number, dischargingTime: number }|null>} État de la batterie.
      *
      * @example <caption>Exemple 1 : Lire le niveau de batterie</caption>
      * const bat = await NSys.getBattery();
-     * if (bat) { console.log(`${bat.level}%`); }
+     * if (bat) { console.log(bat.level); }
      *
-     * @example <caption>Exemple 2 : Retourne null sous Node.js</caption>
+     * @example <caption>Exemple 2 : Vérifier le type de résultat</caption>
      * const bat = await NSys.getBattery();
      * console.log(bat === null || typeof bat.level === 'number'); // true
      */
@@ -394,11 +419,14 @@ export class NSys {
         if (typeof navigator !== 'undefined' && typeof navigator.getBattery === 'function') {
             try {
                 const battery = await navigator.getBattery();
+                const level = NNumber.isNumber(battery.level) ? NNumber.round(battery.level * 100, 0) : 100;
+                const chargingTime = NNumber.isNumber(battery.chargingTime) ? battery.chargingTime : 0;
+                const dischargingTime = NNumber.isNumber(battery.dischargingTime) ? battery.dischargingTime : 0;
                 return {
-                    level: NNumber.round((battery.level ?? 1) * 100, 0),
+                    level,
                     charging: Boolean(battery.charging),
-                    chargingTime: battery.chargingTime ?? 0,
-                    dischargingTime: battery.dischargingTime ?? 0
+                    chargingTime,
+                    dischargingTime
                 };
             } catch {
                 return null;
@@ -408,7 +436,7 @@ export class NSys {
     }
 
     /**
-     * Interroge le quota de stockage disponible pour l'application hors-ligne (IndexedDB / SQLite / Cache API).
+     * Interroge le quota de stockage local disponible.
      *
      * @async
      * @static
@@ -421,11 +449,11 @@ export class NSys {
      *   formattedQuota: string
      * }>} Informations sur l'espace de stockage.
      *
-     * @example <caption>Exemple 1 : Vérifier l'espace libre pour la base SQLite locale</caption>
+     * @example <caption>Exemple 1 : Consulter l'espace de stockage</caption>
      * const storage = await NSys.getStorageQuota();
      * console.log(storage.formattedUsage, storage.formattedQuota);
      *
-     * @example <caption>Exemple 2 : Pourcentage d'espace utilisé</caption>
+     * @example <caption>Exemple 2 : Vérifier le pourcentage d'occupation</caption>
      * const storage = await NSys.getStorageQuota();
      * console.log(storage.usagePercent >= 0); // true
      */
@@ -433,8 +461,8 @@ export class NSys {
         if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.estimate === 'function') {
             try {
                 const estimate = await navigator.storage.estimate();
-                const usage = estimate.usage || 0;
-                const quota = estimate.quota || 0;
+                const usage = NNumber.isNumber(estimate.usage) ? estimate.usage : 0;
+                const quota = NNumber.isNumber(estimate.quota) ? estimate.quota : 0;
                 return {
                     usage,
                     quota,
@@ -443,7 +471,7 @@ export class NSys {
                     formattedQuota: NNumber.formatBytes(quota)
                 };
             } catch {
-                // Repli ci-dessous
+                // Repli par défaut ci-dessous
             }
         }
         return {
@@ -456,22 +484,22 @@ export class NSys {
     }
 
     /**
-     * Copie une chaîne de caractères dans le presse-papiers du système (navigateur ou WebView).
+     * Copie un texte dans le presse-papiers du système.
      *
      * @async
      * @static
      * @method copyToClipboard
      * @param {string} text - Texte à copier.
-     * @returns {Promise<boolean>} `true` si la copie a réussi, sinon `false`.
+     * @returns {Promise<boolean>} Indique si la copie a réussi.
      *
-     * @example <caption>Exemple 1 : Copier un texte dans le presse-papiers</caption>
+     * @example <caption>Exemple 1 : Copier un texte</caption>
      * const ok = await NSys.copyToClipboard('Texte copié');
      *
-     * @example <caption>Exemple 2 : Texte vide retourne false</caption>
+     * @example <caption>Exemple 2 : Copier une chaîne vide</caption>
      * console.log(await NSys.copyToClipboard('')); // false
      */
     static async copyToClipboard(text) {
-        if (typeof text !== 'string' || text.length === 0) {
+        if (!NStr.isString(text) || text.length === 0) {
             return false;
         }
         if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -486,19 +514,20 @@ export class NSys {
     }
 
     /**
-     * Lit le contenu texte actuel du presse-papiers système.
+     * Lit le contenu texte du presse-papiers système.
      *
      * @async
      * @static
      * @method readFromClipboard
-     * @returns {Promise<string>} Texte lu depuis le presse-papiers, ou `''` si indisponible/refusé.
+     * @returns {Promise<string>} Texte lu depuis le presse-papiers.
      *
      * @example <caption>Exemple 1 : Lire le presse-papiers</caption>
      * const content = await NSys.readFromClipboard();
      * console.log(typeof content); // 'string'
      *
-     * @example <caption>Exemple 2 : Sans permission retourne une chaîne vide</caption>
-     * console.log(await NSys.readFromClipboard());
+     * @example <caption>Exemple 2 : Récupérer le texte copié</caption>
+     * const text = await NSys.readFromClipboard();
+     * console.log(text);
      */
     static async readFromClipboard() {
         if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
@@ -511,30 +540,36 @@ export class NSys {
         return '';
     }
 
+    // =========================================================================
+    // Méthodes publiques — Navigation Navigateur & Partage
+    // =========================================================================
+
     /**
-     * Retourne l'URL courante du navigateur ou une chaîne vide hors navigateur.
+     * Retourne l'URL courante du navigateur.
      *
      * @static
      * @method getBrowserUrl
-     * @returns {string} URL complète courante.
+     * @returns {string} URL courante.
      *
      * @example <caption>Exemple 1 : Lire l'URL courante</caption>
      * const url = NSys.getBrowserUrl();
      *
-     * @example <caption>Exemple 2 : Vérifier un paramètre d'URL</caption>
-     * const hasToken = NSys.getBrowserUrl().includes('token=');
+     * @example <caption>Exemple 2 : Vérifier la présence d'un paramètre</caption>
+     * const hasToken = NStr.contains(NSys.getBrowserUrl(), 'token=');
      */
     static getBrowserUrl() {
-        return typeof window !== 'undefined' && window.location ? window.location.href : '';
+        return typeof window !== 'undefined' && window.location && NStr.isString(window.location.href)
+            ? window.location.href
+            : '';
     }
 
     /**
-     * Met à jour le titre de la fenêtre ou du document (et notifie l'OS natif en WebView).
+     * Met à jour le titre du document courant.
      *
      * @static
      * @method setBrowserTitle
      * @param {string} title - Nouveau titre à appliquer.
-     * @returns {Promise<any>|void} Promesse de l'appel natif en WebView, sinon `undefined`.
+     * @returns {void}
      *
      * @example <caption>Exemple 1 : Définir le titre applicatif</caption>
      * NSys.setBrowserTitle('Tableau de bord');
@@ -543,23 +578,20 @@ export class NSys {
      * NSys.setBrowserTitle('');
      */
     static setBrowserTitle(title) {
-        const nextTitle = title ? String(title) : '';
+        const nextTitle = title !== null && title !== undefined ? String(title) : '';
         if (typeof document !== 'undefined') {
             document.title = nextTitle;
-        }
-        if (NEnv.isWebView) {
-            return NSys.invokeNative('setBrowserTitle', { title: nextTitle });
         }
     }
 
     /**
-     * Remplace l'entrée courante de l'historique navigateur (ou notifie l'OS natif en WebView).
+     * Remplace l'entrée courante de l'historique navigateur.
      *
      * @static
      * @method setBrowserUrl
      * @param {string} url - Nouvelle URL à appliquer.
-     * @param {*} [state=null] - État associé à l'entrée d'historique.
-     * @returns {Promise<any>|void} Promesse de l'appel natif en WebView, sinon `undefined`.
+     * @param {any} [state=null] - État associé à l'entrée d'historique.
+     * @returns {void}
      *
      * @example <caption>Exemple 1 : Remplacer l'URL courante</caption>
      * NSys.setBrowserUrl('/profile?tab=info');
@@ -568,26 +600,26 @@ export class NSys {
      * NSys.setBrowserUrl('/items/42', { itemId: 42 });
      */
     static setBrowserUrl(url, state = null) {
-        if (typeof window !== 'undefined' && window.history?.replaceState) {
-            try {
-                window.history.replaceState(state, '', url);
-            } catch {
-                // Ignore cross-origin SecurityError
-            }
+        if (!NUrl.isValid(url, { allowRelative: true })) {
+            return;
         }
-        if (NEnv.isWebView) {
-            return NSys.invokeNative('setBrowserUrl', { url, state });
+        if (typeof window !== 'undefined' && window.history && typeof window.history.replaceState === 'function') {
+            try {
+                window.history.replaceState(state, '', NStr.trim(url));
+            } catch {
+                // Ignorer les erreurs d'origine
+            }
         }
     }
 
     /**
-     * Empile une nouvelle entrée dans l'historique navigateur (ou notifie l'OS natif en WebView).
+     * Empile une nouvelle entrée dans l'historique navigateur.
      *
      * @static
      * @method pushBrowserUrl
      * @param {string} url - URL à empiler.
-     * @param {*} [state=null] - État associé à l'entrée d'historique.
-     * @returns {Promise<any>|void} Promesse de l'appel natif en WebView, sinon `undefined`.
+     * @param {any} [state=null] - État associé à l'entrée d'historique.
+     * @returns {void}
      *
      * @example <caption>Exemple 1 : Empiler une nouvelle route</caption>
      * NSys.pushBrowserUrl('/orders/108');
@@ -596,50 +628,47 @@ export class NSys {
      * NSys.pushBrowserUrl('/search?q=nlib', { query: 'nlib' });
      */
     static pushBrowserUrl(url, state = null) {
-        if (typeof window !== 'undefined' && window.history?.pushState) {
-            try {
-                window.history.pushState(state, '', url);
-            } catch {
-                // Ignore cross-origin SecurityError
-            }
+        if (!NUrl.isValid(url, { allowRelative: true })) {
+            return;
         }
-        if (NEnv.isWebView) {
-            return NSys.invokeNative('pushBrowserUrl', { url, state });
+        if (typeof window !== 'undefined' && window.history && typeof window.history.pushState === 'function') {
+            try {
+                window.history.pushState(state, '', NStr.trim(url));
+            } catch {
+                // Ignorer les erreurs d'origine
+            }
         }
     }
 
     /**
-     * Effectue un retour navigateur (`window.history.back()`) ou demande à l'OS natif de fermer l'application/vue (`invokeNative('finishApp')`) en WebView.
+     * Effectue un retour dans l'historique du navigateur.
      *
      * @static
      * @method browserBack
-     * @returns {Promise<any>|void} Promesse de l'appel natif en WebView, sinon `undefined`.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Revenir à la page précédente du navigateur ou quitter en WebView</caption>
+     * @example <caption>Exemple 1 : Revenir à la page précédente</caption>
      * NSys.browserBack();
      *
-     * @example <caption>Exemple 2 : Repli lorsque l'historique interne de NWindow est vide</caption>
+     * @example <caption>Exemple 2 : Déclencher un retour navigateur</caption>
      * if (!win.back()) {
      *     NSys.browserBack();
      * }
      */
     static browserBack() {
-        if (NEnv.isWebView) {
-            return NSys.invokeNative('finishApp');
-        }
-        if (typeof window !== 'undefined' && window.history?.back) {
+        if (typeof window !== 'undefined' && window.history && typeof window.history.back === 'function') {
             window.history.back();
         }
     }
 
     /**
-     * Ouvre une URL dans le navigateur système (via `invokeNative` en WebView ou `window.open` en navigateur).
+     * Ouvre une URL dans le navigateur système.
      *
      * @static
      * @method openUrl
      * @param {string} url - URL à ouvrir.
-     * @param {string} [target='_blank'] - Cible de navigation (`_blank`, `_self`, etc.).
-     * @returns {Promise<any>|Window|null} Réponse native, référence `Window` ou `null`.
+     * @param {string} [target='_blank'] - Cible de navigation.
+     * @returns {Window|null} Référence de la fenêtre ouverte.
      *
      * @example <caption>Exemple 1 : Ouvrir un lien externe</caption>
      * NSys.openUrl('https://example.com');
@@ -648,46 +677,47 @@ export class NSys {
      * NSys.openUrl('/docs', '_self');
      */
     static openUrl(url, target = '_blank') {
-        if (NEnv.isWebView) {
-            return NSys.invokeNative('openUrl', { url, target });
+        if (!NUrl.isValid(url, { allowRelative: true })) {
+            return null;
         }
-        if (typeof window !== 'undefined' && window.open) {
-            return window.open(url, target);
+        if (typeof window !== 'undefined' && typeof window.open === 'function') {
+            const safeTarget = NStr.isString(target) && !NStr.isEmpty(NStr.trim(target)) ? NStr.trim(target) : '_blank';
+            return window.open(NStr.trim(url), safeTarget);
         }
         return null;
     }
 
     /**
-     * Charge une URL dans la vue courante (via `invokeNative` en WebView ou `window.location.assign` en navigateur).
+     * Charge une URL dans la vue courante.
      *
      * @static
      * @method loadUrl
      * @param {string} url - URL de destination.
-     * @returns {Promise<any>|void} Promesse de l'appel natif en WebView, sinon `undefined`.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Rediriger vers la page de connexion</caption>
+     * @example <caption>Exemple 1 : Rediriger vers une page interne</caption>
      * NSys.loadUrl('/login');
      *
      * @example <caption>Exemple 2 : Rediriger vers une page externe</caption>
      * NSys.loadUrl('https://example.com/auth');
      */
     static loadUrl(url) {
-        if (NEnv.isWebView) {
-            return NSys.invokeNative('loadUrl', { url });
+        if (!NUrl.isValid(url, { allowRelative: true })) {
+            return;
         }
-        if (typeof window !== 'undefined' && window.location?.assign) {
-            window.location.assign(url);
+        if (typeof window !== 'undefined' && window.location && typeof window.location.assign === 'function') {
+            window.location.assign(NStr.trim(url));
         }
     }
 
     /**
-     * Partage des données via l'OS natif (`invokeNative` en WebView), Web Share API, ou copie de repli dans le presse-papiers.
+     * Partage des données via le système natif ou le navigateur.
      *
      * @async
      * @static
      * @method share
-     * @param {Object} [data={}] - Données de partage (`title`, `text`, `url`).
-     * @returns {Promise<boolean>} `true` si le partage ou la copie de repli a réussi.
+     * @param {Object} [data={}] - Données de partage.
+     * @returns {Promise<boolean>} Indique si le partage a réussi.
      *
      * @example <caption>Exemple 1 : Partager une page</caption>
      * await NSys.share({ title: 'NLib', url: 'https://example.com' });
@@ -696,10 +726,13 @@ export class NSys {
      * await NSys.share({ title: 'Note', text: 'Contenu partagé' });
      */
     static async share(data = {}) {
-        const opts = NJson.isPlainObject(data) ? data : {};
+        const opts = NJson.isNJson(data) && !NArray.isArray(data) ? data : {};
         if (NEnv.isWebView) {
-            const res = await NSys.invokeNative('share', opts);
-            return Boolean(res && res.success !== false);
+            const res = await NSys.invokeNative({
+                type: ['app', 'share'],
+                params: opts
+            });
+            return Boolean(res && res.status);
         }
         if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
             try {
@@ -709,32 +742,28 @@ export class NSys {
                 return false;
             }
         }
-        const fallback = NJson.getString(opts, 'url', '') || NJson.getString(opts, 'text', '');
-        if (!fallback) {
-            return false;
-        }
-        return NSys.copyToClipboard(fallback);
+        return false;
     }
 
     // =========================================================================
-    // Méthodes publiques — Surveillance Réseau & Communication Hôte OS Natif
+    // Méthodes publiques — Surveillance Réseau & Communication Hôte Natif
     // =========================================================================
 
     /**
-     * Active ou désactive l'écoute des événements réseau (`online` / `offline`) sur `window`.
+     * Active ou désactive l'écoute des changements d'état réseau.
      *
      * @static
      * @method watchNetwork
-     * @param {boolean} [enable=true] - `true` pour activer la surveillance, `false` pour l'arrêter.
-     * @param {Object} [callbacks={}] - Fonctions de rappel optionnelles.
-     * @param {Function} [callbacks.onOnline] - Fonction appelée lorsque la connexion revient (`(networkInfo) => void`).
-     * @param {Function} [callbacks.onOffline] - Fonction appelée lorsque la connexion est perdue (`(networkInfo) => void`).
+     * @param {boolean} [enable=true] - Active ou désactive la surveillance.
+     * @param {Object} [callbacks={}] - Fonctions de rappel associées.
+     * @param {Function} [callbacks.onOnline] - Rappel lors du retour en ligne.
+     * @param {Function} [callbacks.onOffline] - Rappel lors du passage hors-ligne.
      * @returns {typeof NSys} La classe `NSys`.
      *
      * @example <caption>Exemple 1 : Activer la surveillance réseau</caption>
      * NSys.watchNetwork(true, {
-     *     onOffline: (net) => console.log('Connexion perdue', net),
-     *     onOnline: (net) => console.log('Connexion rétablie', net)
+     *     onOffline: (net) => console.log('Hors-ligne', net),
+     *     onOnline: (net) => console.log('En ligne', net)
      * });
      *
      * @example <caption>Exemple 2 : Désactiver la surveillance réseau</caption>
@@ -755,18 +784,26 @@ export class NSys {
             return NSys;
         }
 
-        const cbs = NJson.isPlainObject(callbacks) ? callbacks : {};
+        const cbs = NJson.isNJson(callbacks) && !NArray.isArray(callbacks) ? callbacks : {};
         const onOnlineCb = NJson.getFunction(cbs, 'onOnline', null);
         const onOfflineCb = NJson.getFunction(cbs, 'onOffline', null);
 
         const onOnline = () => {
             if (onOnlineCb) {
-                onOnlineCb(NSys.network);
+                try {
+                    onOnlineCb(NSys.network);
+                } catch {
+                    // Ignorer les erreurs du rappel
+                }
             }
         };
         const onOffline = () => {
             if (onOfflineCb) {
-                onOfflineCb(NSys.network);
+                try {
+                    onOfflineCb(NSys.network);
+                } catch {
+                    // Ignorer les erreurs du rappel
+                }
             }
         };
 
@@ -778,189 +815,247 @@ export class NSys {
     }
 
     /**
-     * Envoie une commande système à l'hôte OS natif (Android, iOS, Windows, macOS, Linux, HarmonyOS)
-     * via le pont unique `window.NLibNativeBridge.invoke(action, payload)`.
-     *
-     * - Accepte soit un nom d'action avec son payload (`invokeNative('vibrate', { duration: 200 })`),
-     *   soit un objet de paramètres complet (`invokeNative({ action: 'sql.query', payload: { ... } })`).
-     * - Si appelé depuis un Web Worker (`isWorker`), relaie automatiquement la commande au thread principal
-     *   via `NWorker.requestMain('invokeNative', { action, payload })`.
-     * - Si l'appel est asynchrone (`result.isAsync`), attend l'événement de retour filtré par `result.requestId`
-     *   avec protection automatique par temporisation (timeout configurable via `payload.timeout`, 30s par défaut).
-     * - En cas d'absence de conteneur natif ou d'erreur,
-     *   consigne l'anomalie dans `NLog` et retourne un objet résultat standardisé `{ success: false, code, error, message }`.
+     * Transmet une requête de paramètres à l'hôte OS natif via le pont natif.
      *
      * @async
      * @static
      * @method invokeNative
-     * @param {string|Object} actionOrParams - Nom de l'action native ou objet contenant l'action et son payload.
-     * @param {Object} [payloadOrOptions={}] - Paramètres transmis à l'action native.
-     * @returns {Promise<any>} Réponse renvoyée par le conteneur natif ou objet résultat standardisé.
+     * @param {Object} [params={}] - Objet de paramètres transmis au pont natif.
+     * @returns {Promise<NNativeResponse>} Réponse normalisée renvoyée par le conteneur natif.
      *
-     * @example <caption>Exemple 1 : Demander une action système avec paramètres</caption>
-     * const res = await NSys.invokeNative('vibrate', { duration: 150 });
-     * console.log(res);
+     * @example <caption>Exemple 1 : Envoyer une requête système au pont natif</caption>
+     * const res = await NSys.invokeNative({ type: ['app', 'vibrate'], params: { duration: 150 } });
+     * console.log(res.status, res.code, res.data);
      *
-     * @example <caption>Exemple 2 : Requête native structurée avec gestion de délai</caption>
-     * const info = await NSys.invokeNative('getDeviceInfo', { timeout: 5000 });
-     * console.log(info);
+     * @example <caption>Exemple 2 : Exécuter une requête native avec délai</caption>
+     * const info = await NSys.invokeNative({ type: ['app', 'deviceInfo'], timeout: 5000 });
+     * if (info.status) { console.log(info.data); }
      */
-    static async invokeNative(actionOrParams, payloadOrOptions = {}) {
+    static async invokeNative(params = {}) {
         try {
-            let action;
-            let payload;
-
-            if (typeof actionOrParams === 'string') {
-                action = actionOrParams.trim();
-                payload = payloadOrOptions;
-            } else if (NJson.isPlainObject(actionOrParams)) {
-                action = actionOrParams.action || (Array.isArray(actionOrParams.type) ? actionOrParams.type.join('.') : (actionOrParams.type || 'default'));
-                payload = actionOrParams.payload !== undefined ? actionOrParams.payload : actionOrParams;
-            } else {
-                NLog.warn("invokeNative: Paramètres d'appel invalides.", { actionOrParams });
-                return {
-                    success: false,
+            if (!NJson.isNJson(params) || NArray.isArray(params)) {
+                return NSys.#buildNativeResponse({
+                    status: false,
                     code: 'INVALID_PARAMS',
-                    error: 'INVALID_PARAMS',
-                    message: "Paramètres invalides fournis à invokeNative."
-                };
-            }
-
-            if (!action) {
-                NLog.warn("invokeNative: Le nom de l'action ne peut pas être vide.");
-                return {
-                    success: false,
-                    code: 'INVALID_ACTION',
-                    error: 'INVALID_ACTION',
-                    message: "Le nom de l'action native ne peut pas être vide."
-                };
-            }
-
-            // 1. Relai automatique si exécuté au sein d'un Web Worker
-            if (NEnv.isWorker) {
-                const response = await NWorker.requestMain('invokeNative', { action, payload });
-                return response?.result ?? response;
-            }
-
-            // 2. Vérification de l'environnement WebView / Conteneur hôte
-            if (!NEnv.isWebView) {
-                NLog.warn("invokeNative: L'application ne s'exécute pas dans un conteneur WebView hôte.", {
-                    action,
-                    payload
+                    error: 'Paramètres invalides fournis à invokeNative.'
                 });
-                return {
-                    success: false,
+            }
+
+            if (NEnv.isWorker) {
+                const response = await NWorker.requestMain('invokeNative', params);
+                const payload = response && response.result !== undefined ? response.result : response;
+                return NSys.#normalizeNativeResponse(payload);
+            }
+
+            if (!NEnv.isWebView) {
+                return NSys.#buildNativeResponse({
+                    status: false,
                     code: 'NO_APP',
-                    error: 'NO_APP',
-                    message: "L'application ne s'exécute pas dans une WebView hôte."
-                };
+                    error: "L'application s'exécute hors WebView hôte."
+                });
             }
 
             if (typeof window === 'undefined' || !window.NLibNativeBridge || typeof window.NLibNativeBridge.invoke !== 'function') {
-                NLog.warn('invokeNative: Le pont natif window.NLibNativeBridge.invoke est introuvable.', {
-                    action,
-                    payload
-                });
-                return {
-                    success: false,
+                return NSys.#buildNativeResponse({
+                    status: false,
                     code: 'NO_NATIVE_BRIDGE',
-                    error: 'NO_NATIVE_BRIDGE',
-                    message: 'Le pont natif window.NLibNativeBridge.invoke est introuvable.'
-                };
-            }
-
-            // 3. Exécution exclusive auprès de window.NLibNativeBridge.invoke
-            const result = await window.NLibNativeBridge.invoke(action, payload);
-            if (result === undefined || result === null) {
-                NLog.warn('invokeNative: Aucun résultat retourné par window.NLibNativeBridge.invoke.', {
-                    action,
-                    payload
+                    error: 'Le pont natif window.NLibNativeBridge.invoke est introuvable.'
                 });
-                return {
-                    success: false,
-                    code: 'NO_RESULT',
-                    error: 'NO_RESULT',
-                    message: 'Aucun résultat retourné par le pont natif.'
-                };
             }
 
-            // 4. Gestion des réponses asynchrones avec temporisation et nettoyage d'écouteur
-            if (result && result.isAsync && result.requestId) {
-                if (!window.NLibNativeBridgeEvent) {
-                    window.NLibNativeBridgeEvent = new NEvent();
-                }
+            if (!window.NLibNativeBridgeEvent) {
+                window.NLibNativeBridgeEvent = new NEvent();
+            }
 
-                const rawTimeout = NJson.getNumber(payload, 'timeout', 0);
-                const timeoutMs = rawTimeout > 0 ? rawTimeout : 30000;
+            const result = await window.NLibNativeBridge.invoke(params);
+            if (result === undefined || result === null) {
+                return NSys.#buildNativeResponse({
+                    status: false,
+                    code: 'NO_RESULT',
+                    error: 'Aucun résultat retourné par le pont natif.'
+                });
+            }
+
+            if (result.isAsync && result.requestId) {
+                const directTimeout = NJson.getNumber(params, 'timeout', 0);
+                const nestedTimeout = NJson.getNumber(params, ['params', 'timeout'], 0);
+                const timeoutMs = directTimeout > 0 ? directTimeout : (nestedTimeout > 0 ? nestedTimeout : 30000);
 
                 return new Promise((resolve) => {
+                    let settled = false;
                     let timer = null;
 
-                    const func = (data) => {
-                        if (data && result.requestId === data.requestId) {
-                            if (timer) {
-                                clearTimeout(timer);
-                                timer = null;
-                            }
-                            window.NLibNativeBridgeEvent.off('invokenative', func);
-                            window.NLibNativeBridgeEvent.off('requestapp', func);
-                            resolve(data);
+                    const cleanup = () => {
+                        if (timer) {
+                            clearTimeout(timer);
+                            timer = null;
                         }
+                        window.NLibNativeBridgeEvent.off('invokenative', onResponse);
+                        window.NLibNativeBridgeEvent.off('requestapp', onResponse);
+                    };
+
+                    const onResponse = (data) => {
+                        if (settled || !data || result.requestId !== data.requestId) {
+                            return;
+                        }
+                        settled = true;
+                        cleanup();
+                        resolve(NSys.#normalizeNativeResponse(data, result.requestId));
                     };
 
                     timer = setTimeout(() => {
-                        window.NLibNativeBridgeEvent.off('invokenative', func);
-                        window.NLibNativeBridgeEvent.off('requestapp', func);
-                        NLog.warn(`invokeNative: Délai d'attente dépassé (${timeoutMs}ms) pour la requête id: ${result.requestId}.`, {
-                            requestId: result.requestId,
-                            action,
-                            payload
-                        });
-                        resolve({
-                            success: false,
+                        if (settled) {
+                            return;
+                        }
+                        settled = true;
+                        cleanup();
+                        resolve(NSys.#buildNativeResponse({
+                            status: false,
                             code: 'ERR_TIMEOUT',
-                            error: 'TIMEOUT',
-                            message: `Délai d'attente dépassé (${timeoutMs}ms) pour la requête native id: ${result.requestId}.`
-                        });
+                            error: `Délai d'attente dépassé (${timeoutMs}ms) pour la requête native id: ${result.requestId}.`,
+                            requestId: result.requestId
+                        }));
                     }, timeoutMs);
 
-                    window.NLibNativeBridgeEvent.on('invokenative', func);
-                    window.NLibNativeBridgeEvent.on('requestapp', func);
+                    window.NLibNativeBridgeEvent.on('invokenative', onResponse);
+                    window.NLibNativeBridgeEvent.on('requestapp', onResponse);
                 });
             }
 
-            return result;
+            return NSys.#normalizeNativeResponse(result);
         } catch (error) {
-            NLog.error("invokeNative: Erreur inattendue lors de l'exécution de la commande native.", {
+            const msg = NJson.getString(error, 'message', 'Erreur inattendue lors de la communication avec le pont natif.');
+            return NSys.#buildNativeResponse({
+                status: false,
                 code: 'ERR_NATIVE_INVOKE',
-                params: actionOrParams,
-                cause: error
+                error: msg,
+                meta: { cause: msg }
             });
-            return {
-                success: false,
-                code: 'ERR_NATIVE_INVOKE',
-                error: 'ERR_NATIVE_INVOKE',
-                message: error?.message || 'Erreur inattendue lors de la communication avec le pont natif.',
-                details: { cause: error }
-            };
         }
     }
 
     /**
-     * Génère un rapport complet et instantané de l'état du système (environnement, CPU, mémoire,
-     * écran, réseau, stockage et batterie).
+     * Construit une réponse native normalisée.
+     *
+     * @private
+     * @static
+     * @method #buildNativeResponse
+     * @param {Object} [options={}] - Champs de la réponse.
+     * @returns {NNativeResponse} Réponse normalisée.
+     *
+     * @example <caption>Exemple 1 : Réponse de succès</caption>
+     * const ok = NSys.#buildNativeResponse({ status: true, data: { ping: true } });
+     *
+     * @example <caption>Exemple 2 : Réponse d'erreur</caption>
+     * const err = NSys.#buildNativeResponse({ status: false, code: 'NO_APP', error: 'Hors WebView.' });
+     */
+    static #buildNativeResponse(options = {}) {
+        const status = Boolean(options.status);
+        const rawCode = NStr.isString(options.code) ? NStr.trim(options.code) : '';
+        const code = !NStr.isEmpty(rawCode) ? rawCode : (status ? 'OK' : 'ERR_NATIVE_INVOKE');
+        const rawError = NStr.isString(options.error) ? NStr.trim(options.error) : '';
+        const error = status ? null : (!NStr.isEmpty(rawError) ? rawError : 'Erreur lors de la communication avec le pont natif.');
+        const rawReqId = NStr.isString(options.requestId) ? NStr.trim(options.requestId) : '';
+        const requestId = !NStr.isEmpty(rawReqId) ? rawReqId : null;
+        const meta = NJson.isNJson(options.meta) && !NArray.isArray(options.meta) ? options.meta : null;
+
+        return {
+            status,
+            code,
+            data: options.data !== undefined ? options.data : null,
+            error,
+            requestId,
+            meta
+        };
+    }
+
+    /**
+     * Normalise une réponse brute issue du pont natif vers `NNativeResponse`.
+     *
+     * @private
+     * @static
+     * @method #normalizeNativeResponse
+     * @param {any} raw - Réponse brute du conteneur natif.
+     * @param {string|null} [fallbackRequestId=null] - Identifiant de corrélation par défaut.
+     * @returns {NNativeResponse} Réponse normalisée.
+     *
+     * @example <caption>Exemple 1 : Normaliser une réponse legacy</caption>
+     * const res = NSys.#normalizeNativeResponse({ success: true, result: 42 });
+     *
+     * @example <caption>Exemple 2 : Normaliser une valeur brute</caption>
+     * const res = NSys.#normalizeNativeResponse({ version: '1.0' });
+     */
+    static #normalizeNativeResponse(raw, fallbackRequestId = null) {
+        if (raw === undefined || raw === null) {
+            return NSys.#buildNativeResponse({
+                status: false,
+                code: 'NO_RESULT',
+                error: 'Aucun résultat retourné par le pont natif.',
+                requestId: fallbackRequestId
+            });
+        }
+
+        if (NJson.isNJson(raw) && !NArray.isArray(raw)) {
+            const hasStatus = typeof raw.status === 'boolean';
+            const hasOk = typeof raw.ok === 'boolean';
+            const hasSuccess = typeof raw.success === 'boolean';
+            const hasErrorString = NStr.isString(raw.error) && !NStr.isEmpty(NStr.trim(raw.error));
+
+            if (hasStatus || hasOk || hasSuccess || hasErrorString) {
+                const status = hasStatus ? raw.status : (hasOk ? raw.ok : (hasSuccess ? raw.success : false));
+                const rawCode = NJson.getString(raw, 'code', '');
+                const rawMsg = NJson.getString(raw, 'message', '');
+                const rawErr = NJson.getString(raw, 'error', '');
+                const code = rawCode || (!status && rawErr && rawMsg ? rawErr : '');
+                const error = status ? null : (rawMsg || rawErr || rawCode || null);
+                const requestId = NJson.getString(raw, 'requestId', '') || fallbackRequestId;
+                const meta = NJson.isNJson(raw.meta) && !NArray.isArray(raw.meta) ? raw.meta : null;
+
+                let data = null;
+                if (NJson.has(raw, 'data')) {
+                    data = raw.data;
+                } else if (NJson.has(raw, 'result')) {
+                    data = raw.result;
+                } else if (status) {
+                    const envelopeKeys = ['status', 'ok', 'success', 'code', 'error', 'message', 'requestId', 'meta'];
+                    const extra = {};
+                    let hasExtra = false;
+                    for (const key of Object.keys(raw)) {
+                        if (!NArray.contains(envelopeKeys, key)) {
+                            extra[key] = raw[key];
+                            hasExtra = true;
+                        }
+                    }
+                    data = hasExtra ? extra : null;
+                }
+
+                return NSys.#buildNativeResponse({ status, code, data, error, requestId, meta });
+            }
+        }
+
+        return NSys.#buildNativeResponse({
+            status: true,
+            code: 'OK',
+            data: raw,
+            error: null,
+            requestId: fallbackRequestId
+        });
+    }
+
+    /**
+     * Génère un rapport complet de l'état du système.
      *
      * @async
      * @static
      * @method getSnapshot
-     * @returns {Promise<Object>} Photographie complète de l'état système.
+     * @returns {Promise<Object>} Instantané complet de l'état système.
      *
      * @example <caption>Exemple 1 : Obtenir un diagnostic complet</caption>
      * const snap = await NSys.getSnapshot();
      * console.log(snap.cpuCores, snap.environment.os);
      *
-     * @example <caption>Exemple 2 : Exporter en JSON</caption>
-     * console.log(typeof JSON.stringify(await NSys.getSnapshot())); // 'string'
+     * @example <caption>Exemple 2 : Sérialiser le diagnostic en JSON</caption>
+     * console.log(typeof NJson.stringify(await NSys.getSnapshot())); // 'string'
      */
     static async getSnapshot() {
         const [battery, storage] = await Promise.all([
@@ -976,7 +1071,7 @@ export class NSys {
     }
 
     /**
-     * Sérialise l'état synchrone de `NSys` en objet JSON.
+     * Sérialise l'état synchrone du système en objet JSON.
      *
      * @static
      * @method toJSON
@@ -985,7 +1080,7 @@ export class NSys {
      * @example <caption>Exemple 1 : Convertir en JSON</caption>
      * console.log(NSys.toJSON().cpuCores >= 1); // true
      *
-     * @example <caption>Exemple 2 : Inclut l'environnement et la mémoire</caption>
+     * @example <caption>Exemple 2 : Consulter la section mémoire</caption>
      * console.log(typeof NSys.toJSON().memory); // 'object'
      */
     static toJSON() {

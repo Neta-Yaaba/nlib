@@ -33,6 +33,8 @@ describe('NNumber (utils/NNumber.js)', () => {
         assert.equal(NNumber.clamp(150, 0, 100), 100);
         assert.equal(NNumber.clamp(-5, 0, 100), 0);
         assert.equal(NNumber.round(3.14159, 2), 3.14);
+        assert.equal(NNumber.round(-1.005, 2), -1.01);
+        assert.equal(NNumber.round('abc'), 0);
         assert.equal(NNumber.floor(3.987, 2), 3.98);
         assert.equal(NNumber.ceil(3.111, 2), 3.12);
 
@@ -44,8 +46,10 @@ describe('NNumber (utils/NNumber.js)', () => {
         assert.equal(NNumber.sum([]), 0);
         assert.equal(NNumber.average([10, 11, 13], 2), 11.33);
         assert.equal(NNumber.min([5, 2, 9]), 2);
+        assert.equal(NNumber.min([5, 'abc', 2]), 2);
         assert.equal(NNumber.min([]), null);
         assert.equal(NNumber.max([5, 2, 9]), 9);
+        assert.equal(NNumber.max(['abc']), null);
         assert.equal(NNumber.max([]), null);
 
         const ri = NNumber.randomInt(5, 10);
@@ -57,6 +61,7 @@ describe('NNumber (utils/NNumber.js)', () => {
     it('formate les nombres, les tailles en octets et les zéros en tête', () => {
         assert.equal(NNumber.format(1250000), '1 250 000');
         assert.equal(NNumber.format(1250000.5, { decimals: 2 }), '1 250 000,50');
+        assert.equal(NNumber.format(10, { decimals: 150 }).startsWith('10,'), true);
         assert.equal(
             NNumber.format(1250000.5, '{"decimals":2,"thousandsSeparator":",","decimalSeparator":"."}'),
             '1,250,000.50'

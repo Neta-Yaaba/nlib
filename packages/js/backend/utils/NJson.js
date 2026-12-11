@@ -32,6 +32,9 @@ export class NJson {
     /**
      * Trie récursivement les clés d'un objet par ordre alphabétique.
      *
+     * @static
+     * @private
+     * @method #sortObjectKeys
      * @param {any} value - Valeur ou objet dont les clés doivent être triées.
      * @param {WeakSet} [seen=new WeakSet()] - Ensemble de suivi pour éviter les boucles infinies.
      * @returns {any} Valeur avec clés d'objets triées.
@@ -43,28 +46,64 @@ export class NJson {
      * // Interne : #sortObjectKeys([{ z: 1, a: 2 }]) -> [{ a: 2, z: 1 }]
      */
     static #sortObjectKeys(value, seen = new WeakSet()) {
+        if (typeof value === 'bigint') {
+            return value.toString();
+        }
         if (value === null || typeof value !== 'object') {
             return value;
+        }
+        if (value instanceof Date) {
+            return value.toISOString();
         }
         if (seen.has(value)) {
             return '[Circular]';
         }
         seen.add(value);
 
-        if (Array.isArray(value)) {
-            return value.map((item) => NJson.#sortObjectKeys(item, seen));
-        }
-        if (value instanceof Date) {
-            return value.toISOString();
-        }
+        try {
+            if (Array.isArray(value)) {
+                return value.map((item) => NJson.#sortObjectKeys(item, seen));
+            }
+            if (value instanceof Set) {
+                return Array.from(value, (item) => NJson.#sortObjectKeys(item, seen));
+            }
+            if (value instanceof Map) {
+                return NJson.#sortObjectKeys(Object.fromEntries(value), seen);
+            }
 
-        const sorted = {};
-        const keys = Object.keys(value).sort();
-        for (let i = 0; i < keys.length; i++) {
-            const k = keys[i];
-            sorted[k] = NJson.#sortObjectKeys(value[k], seen);
+            const sorted = {};
+            const keys = Object.keys(value).sort();
+            for (let i = 0; i < keys.length; i++) {
+                const k = keys[i];
+                sorted[k] = NJson.#sortObjectKeys(value[k], seen);
+            }
+            return sorted;
+        } finally {
+            seen.delete(value);
         }
-        return sorted;
+    }
+
+    /**
+     * Vérifie si une valeur est un objet simple (`{}`).
+     *
+     * @static
+     * @private
+     * @method #isPlainObject
+     * @param {any} value - Valeur à tester.
+     * @returns {boolean} `true` si `value` est un objet simple, sinon `false`.
+     *
+     * @example <caption>Exemple 1 : Objet simple</caption>
+     * // Interne : #isPlainObject({ id: 1 }) -> true
+     *
+     * @example <caption>Exemple 2 : Tableau ou null</caption>
+     * // Interne : #isPlainObject([1, 2]) -> false
+     */
+    static #isPlainObject(value) {
+        if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+            return false;
+        }
+        const proto = Object.getPrototypeOf(value);
+        return proto === null || proto === Object.prototype;
     }
 
     /**
@@ -72,6 +111,9 @@ export class NJson {
      * Si une chaîne est fournie (ex: `'cle.cle.cle'`), elle est conservée telle quelle comme une seule clé littérale en chaîne.
      * Pour naviguer dans des niveaux imbriqués, un tableau de clés/indices doit être fourni directement (ex: `['user', 'profile', 'name']`).
      *
+     * @static
+     * @private
+     * @method #normalizePath
      * @param {string|number|Array<string|number>} path - Clé unique littérale ou tableau de segments hiérarchiques.
      * @returns {Array<string>} Tableau des segments de clés.
      *
@@ -143,59 +185,59 @@ export class NJson {
     }
 
     /**
-     * Vérifie si une valeur est un objet simple (`{}`).
+     * Vérifie si une valeur est une structure JSON valide (`{}` ou `[]`).
      *
      * @static
-     * @method isPlainObject
+     * @method isNJson
      * @param {any} value - Valeur à tester.
-     * @returns {boolean} `true` si `value` est un objet simple, sinon `false`.
+     * @returns {boolean} `true` si `value` est un objet simple `{}` ou un tableau `[]`, sinon `false`.
      *
-     * @example <caption>Exemple 1 : Objet simple valide</caption>
-     * console.log(NJson.isPlainObject({ id: 1 })); // true
+     * @example <caption>Exemple 1 : Objet ou tableau valide</caption>
+     * console.log(NJson.isNJson({ id: 1 })); // true
+     * console.log(NJson.isNJson([1, 2]));    // true
      *
-     * @example <caption>Exemple 2 : Tableaux, null ou Date</caption>
-     * console.log(NJson.isPlainObject([1, 2]));     // false
-     * console.log(NJson.isPlainObject(new Date())); // false
-     * console.log(NJson.isPlainObject(null));       // false
+     * @example <caption>Exemple 2 : Types non JSON</caption>
+     * console.log(NJson.isNJson(new Date())); // false
+     * console.log(NJson.isNJson(null));       // false
+     * console.log(NJson.isNJson('{"a":1}'));  // false
      */
-    static isPlainObject(value) {
+    static isNJson(value) {
         if (value === null || typeof value !== 'object') {
             return false;
+        }
+        if (Array.isArray(value)) {
+            return true;
         }
         const proto = Object.getPrototypeOf(value);
         return proto === null || proto === Object.prototype;
     }
 
     /**
-     * Vérifie si un objet, un tableau ou une chaîne JSON est vide.
+     * Vérifie si un objet ou un tableau JSON est vide.
      *
      * @static
      * @method isEmpty
-     * @param {any} value - Valeur à tester.
+     * @param {Object|Array} value - Objet ou tableau à tester.
      * @returns {boolean} `true` si la structure est vide ou nulle, sinon `false`.
      *
      * @example <caption>Exemple 1 : Structures vides</caption>
      * console.log(NJson.isEmpty({}));   // true
      * console.log(NJson.isEmpty([]));   // true
-     * console.log(NJson.isEmpty('{}')); // true
+     * console.log(NJson.isEmpty(null)); // true
      *
      * @example <caption>Exemple 2 : Structures non vides</caption>
      * console.log(NJson.isEmpty({ a: 1 })); // false
-     * console.log(NJson.isEmpty('[1]'));    // false
+     * console.log(NJson.isEmpty([1]));      // false
      */
     static isEmpty(value) {
         if (value === null || value === undefined) {
             return true;
         }
-        const target = typeof value === 'string' ? NJson.parse(value, null) : value;
-        if (target === null || target === undefined) {
-            return true;
+        if (Array.isArray(value)) {
+            return value.length === 0;
         }
-        if (Array.isArray(target)) {
-            return target.length === 0;
-        }
-        if (typeof target === 'object') {
-            return Object.keys(target).length === 0;
+        if (typeof value === 'object') {
+            return Object.keys(value).length === 0;
         }
         return false;
     }
@@ -205,21 +247,20 @@ export class NJson {
      *
      * @static
      * @method size
-     * @param {Object|Array|string} value - Objet, tableau ou chaîne JSON.
+     * @param {Object|Array} value - Objet ou tableau JSON.
      * @param {string|number|Array<string|number>} [path] - Chemin optionnel vers la cible.
      * @returns {number} Nombre d'entrées ou d'éléments.
      *
      * @example <caption>Exemple 1 : Taille directe</caption>
      * console.log(NJson.size({ a: 1, b: 2, c: 3 })); // 3
-     * console.log(NJson.size('[10, 20]'));           // 2
+     * console.log(NJson.size([10, 20]));             // 2
      *
      * @example <caption>Exemple 2 : Taille d'un sous-chemin</caption>
      * const data = { user: { roles: ['admin', 'editor'] } };
      * console.log(NJson.size(data, ['user', 'roles'])); // 2
      */
     static size(value, path = undefined) {
-        const root = typeof value === 'string' ? NJson.parse(value, null) : value;
-        const target = path !== undefined ? NJson.get(root, path, null) : root;
+        const target = path !== undefined ? NJson.get(value, path, null) : value;
 
         if (target === null || target === undefined) {
             return 0;
@@ -241,7 +282,7 @@ export class NJson {
      *
      * @static
      * @method count
-     * @param {Object|Array|string} value - Objet, tableau ou chaîne JSON.
+     * @param {Object|Array} value - Objet ou tableau JSON.
      * @param {string|number|Array<string|number>} [path] - Chemin optionnel vers la cible.
      * @returns {number} Nombre de clés ou d'éléments.
      *
@@ -364,48 +405,46 @@ export class NJson {
     }
 
     /**
-     * Formate une valeur ou chaîne JSON avec indentation.
+     * Formate un objet ou tableau JSON avec indentation.
      *
      * @static
      * @method prettify
-     * @param {any} value - Objet ou chaîne JSON à formater.
+     * @param {Object|Array} value - Objet ou tableau JSON à formater.
      * @param {number} [indent=2] - Nombre d'espaces d'indentation.
      * @returns {string} JSON indenté.
      *
-     * @example <caption>Exemple 1 : Indenter une chaîne JSON</caption>
-     * console.log(NJson.prettify('{"id":1,"name":"NLib"}'));
+     * @example <caption>Exemple 1 : Indenter un objet</caption>
+     * console.log(NJson.prettify({ id: 1, name: 'NLib' }));
      *
      * @example <caption>Exemple 2 : Indenter avec 4 espaces</caption>
      * console.log(NJson.prettify({ a: 1 }, 4));
      */
     static prettify(value, indent = 2) {
-        const parsed = typeof value === 'string' ? NJson.parse(value, null) : value;
-        if (parsed === null || parsed === undefined) {
+        if (value === null || typeof value !== 'object') {
             return '';
         }
-        return NJson.stringify(parsed, { pretty: true, indent });
+        return NJson.stringify(value, { pretty: true, indent });
     }
 
     /**
-     * Minifie une valeur ou chaîne JSON sur une seule ligne.
+     * Minifie un objet ou tableau JSON sur une seule ligne.
      *
      * @static
      * @method minify
-     * @param {string|Object} value - Chaîne JSON ou objet à compacter.
+     * @param {Object|Array} value - Objet ou tableau JSON à compacter.
      * @returns {string} Chaîne JSON compacte.
      *
-     * @example <caption>Exemple 1 : Minifier une chaîne JSON</caption>
-     * console.log(NJson.minify('{\n  "a": 1,\n  "b": 2\n}')); // '{"a":1,"b":2}'
+     * @example <caption>Exemple 1 : Minifier un tableau</caption>
+     * console.log(NJson.minify([1, 2, 3])); // '[1,2,3]'
      *
      * @example <caption>Exemple 2 : Minifier un objet</caption>
      * console.log(NJson.minify({ x: 10, y: 20 })); // '{"x":10,"y":20}'
      */
     static minify(value) {
-        const parsed = typeof value === 'string' ? NJson.parse(value, null) : value;
-        if (parsed === null || parsed === undefined) {
+        if (value === null || typeof value !== 'object') {
             return '';
         }
-        return NJson.stringify(parsed, { pretty: false });
+        return NJson.stringify(value, { pretty: false });
     }
 
     // =========================================================================
@@ -445,25 +484,26 @@ export class NJson {
     }
 
     /**
-     * Compare deux structures ou chaînes JSON en profondeur.
+     * Compare deux structures JSON (`{}` ou `[]`) en profondeur.
      *
      * @static
      * @method equals
-     * @param {any} a - Première structure ou chaîne JSON.
-     * @param {any} b - Seconde structure ou chaîne JSON.
+     * @param {Object|Array} a - Première structure JSON.
+     * @param {Object|Array} b - Seconde structure JSON.
      * @returns {boolean} `true` si les deux structures sont identiques, sinon `false`.
      *
      * @example <caption>Exemple 1 : Ordre des clés différent</caption>
      * console.log(NJson.equals({ a: 1, b: { x: 2, y: 3 } }, { b: { y: 3, x: 2 }, a: 1 })); // true
      *
-     * @example <caption>Exemple 2 : Chaîne JSON et objet</caption>
-     * console.log(NJson.equals('{"id":10}', { id: 10 })); // true
+     * @example <caption>Exemple 2 : Tableaux imbriqués</caption>
+     * console.log(NJson.equals([{ id: 10 }], [{ id: 10 }])); // true
      */
     static equals(a, b) {
-        const objA = typeof a === 'string' ? NJson.parse(a, a) : a;
-        const objB = typeof b === 'string' ? NJson.parse(b, b) : b;
-        const strA = NJson.stringify(objA, { sortKeys: true });
-        const strB = NJson.stringify(objB, { sortKeys: true });
+        if (a === null || typeof a !== 'object' || b === null || typeof b !== 'object') {
+            return false;
+        }
+        const strA = NJson.stringify(a, { sortKeys: true });
+        const strB = NJson.stringify(b, { sortKeys: true });
         return strA !== '' && strA === strB;
     }
 
@@ -487,7 +527,7 @@ export class NJson {
         const result = {};
         for (let i = 0; i < objects.length; i++) {
             const source = objects[i];
-            if (!NJson.isPlainObject(source)) {
+            if (!NJson.#isPlainObject(source)) {
                 continue;
             }
             const keys = Object.keys(source);
@@ -498,7 +538,7 @@ export class NJson {
                 }
                 const srcVal = source[key];
                 const dstVal = result[key];
-                if (NJson.isPlainObject(srcVal) && NJson.isPlainObject(dstVal)) {
+                if (NJson.#isPlainObject(srcVal) && NJson.#isPlainObject(dstVal)) {
                     result[key] = NJson.merge(dstVal, srcVal);
                 } else {
                     result[key] = NJson.clone(srcVal);
@@ -513,11 +553,11 @@ export class NJson {
     // =========================================================================
 
     /**
-     * Lit une valeur dans un objet, un tableau ou une chaîne JSON par clé ou chemin.
+     * Lit une valeur dans un objet ou un tableau JSON par clé ou chemin.
      *
      * @static
      * @method get
-     * @param {Object|Array|string} data - Source de données.
+     * @param {Object|Array} data - Source de données.
      * @param {string|number|Array<string|number>} path - Clé, index ou tableau de segments.
      * @param {any} [fallback=undefined] - Valeur retournée si le chemin est introuvable.
      * @returns {any} Valeur trouvée ou `fallback`.
@@ -534,8 +574,7 @@ export class NJson {
      * console.log(NJson.get(data, ['users', 1, 'name'])); // 'Neta'
      */
     static get(data, path, fallback = undefined) {
-        const root = typeof data === 'string' ? NJson.parse(data, null) : data;
-        if (root === null || root === undefined || typeof root !== 'object') {
+        if (data === null || data === undefined || typeof data !== 'object') {
             return fallback;
         }
         const keys = NJson.#normalizePath(path);
@@ -543,7 +582,7 @@ export class NJson {
             return fallback;
         }
 
-        let current = root;
+        let current = data;
         for (let i = 0; i < keys.length; i++) {
             if (current === null || current === undefined || typeof current !== 'object') {
                 return fallback;
@@ -560,7 +599,10 @@ export class NJson {
                 }
                 current = current[resolvedIdx];
             } else {
-                if (!(k in current)) {
+                if (k === '__proto__' || k === 'constructor' || k === 'prototype') {
+                    return fallback;
+                }
+                if (!Object.prototype.hasOwnProperty.call(current, k)) {
                     return fallback;
                 }
                 current = current[k];
@@ -574,7 +616,7 @@ export class NJson {
      *
      * @static
      * @method getNumber
-     * @param {Object|Array|string} data - Source de données.
+     * @param {Object|Array} data - Source de données.
      * @param {string|number|Array<string|number>} path - Clé, index ou chemin.
      * @param {number|null} [fallback=0] - Valeur retournée si non numérique.
      * @returns {number|null} Nombre valide ou `fallback`.
@@ -603,7 +645,7 @@ export class NJson {
      *
      * @static
      * @method getInt
-     * @param {Object|Array|string} data - Source de données.
+     * @param {Object|Array} data - Source de données.
      * @param {string|number|Array<string|number>} path - Clé, index ou chemin.
      * @param {number|null} [fallback=0] - Valeur retournée si invalide.
      * @returns {number|null} Nombre entier ou `fallback`.
@@ -628,7 +670,7 @@ export class NJson {
      *
      * @static
      * @method getFloat
-     * @param {Object|Array|string} data - Source de données.
+     * @param {Object|Array} data - Source de données.
      * @param {string|number|Array<string|number>} path - Clé, index ou chemin.
      * @param {number|null} [fallback=0.0] - Valeur retournée si invalide.
      * @returns {number|null} Nombre flottant ou `fallback`.
@@ -660,7 +702,7 @@ export class NJson {
      *
      * @static
      * @method getString
-     * @param {Object|Array|string} data - Source de données.
+     * @param {Object|Array} data - Source de données.
      * @param {string|number|Array<string|number>} path - Clé, index ou chemin.
      * @param {string} [fallback=''] - Chaîne retournée par défaut.
      * @returns {string} Chaîne obtenue ou `fallback`.
@@ -688,14 +730,14 @@ export class NJson {
      *
      * @static
      * @method getBoolean
-     * @param {Object|Array|string} data - Source de données.
+     * @param {Object|Array} data - Source de données.
      * @param {string|number|Array<string|number>} path - Clé, index ou chemin.
      * @param {boolean} [fallback=false] - Booléen retourné par défaut.
      * @returns {boolean} Booléen obtenu ou `fallback`.
      *
      * @example <caption>Exemple 1 : Lire un booléen ou une chaîne reconnue</caption>
-     * console.log(NJson.getBoolean({ active: true }, 'active'));      // true
-     * console.log(NJson.getBoolean('{"debug":"oui"}', 'debug'));     // true
+     * console.log(NJson.getBoolean({ active: true }, 'active'));  // true
+     * console.log(NJson.getBoolean({ debug: 'oui' }, 'debug')); // true
      *
      * @example <caption>Exemple 2 : Valeur absente ou non reconnue</caption>
      * console.log(NJson.getBoolean({ flag: '0' }, 'flag', true));    // false
@@ -726,7 +768,7 @@ export class NJson {
      *
      * @static
      * @method getFunction
-     * @param {Object|Array|string} data - Source de données.
+     * @param {Object|Array} data - Source de données.
      * @param {string|number|Array<string|number>} path - Clé, index ou chemin.
      * @param {Function|null} [fallback=null] - Valeur retournée si la cible n'est pas une fonction.
      * @returns {Function|null} Fonction trouvée ou `fallback`.
@@ -751,7 +793,7 @@ export class NJson {
      *
      * @static
      * @method getArray
-     * @param {Object|Array|string} data - Source de données.
+     * @param {Object|Array} data - Source de données.
      * @param {string|number|Array<string|number>} path - Clé, index ou chemin.
      * @param {Array} [fallback=[]] - Tableau retourné par défaut.
      * @returns {Array} Tableau trouvé ou `fallback`.
@@ -767,12 +809,6 @@ export class NJson {
         if (Array.isArray(val)) {
             return val;
         }
-        if (typeof val === 'string') {
-            const parsed = NJson.parse(val, null);
-            if (Array.isArray(parsed)) {
-                return parsed;
-            }
-        }
         return fallback;
     }
 
@@ -781,7 +817,7 @@ export class NJson {
      *
      * @static
      * @method getObject
-     * @param {Object|Array|string} data - Source de données.
+     * @param {Object|Array} data - Source de données.
      * @param {string|number|Array<string|number>} path - Clé, index ou chemin.
      * @param {Object|null} [fallback={}] - Objet retourné par défaut.
      * @returns {Object|null} Objet trouvé ou `fallback`.
@@ -795,14 +831,8 @@ export class NJson {
      */
     static getObject(data, path, fallback = {}) {
         const val = NJson.get(data, path, undefined);
-        if (NJson.isPlainObject(val)) {
+        if (NJson.#isPlainObject(val)) {
             return val;
-        }
-        if (typeof val === 'string') {
-            const parsed = NJson.parse(val, null);
-            if (NJson.isPlainObject(parsed)) {
-                return parsed;
-            }
         }
         return fallback;
     }
@@ -812,7 +842,7 @@ export class NJson {
      *
      * @static
      * @method has
-     * @param {Object|Array|string} data - Source de données.
+     * @param {Object|Array} data - Source de données.
      * @param {string|number|Array<string|number>} path - Clé, index ou chemin à vérifier.
      * @returns {boolean} `true` si la cible existe, sinon `false`.
      *
@@ -864,7 +894,11 @@ export class NJson {
                 return data;
             }
             const nextKey = keys[i + 1];
-            const targetKey = Array.isArray(current) && /^\d+$/.test(key) ? Number(key) : key;
+            let targetKey = key;
+            if (Array.isArray(current) && /^-?\d+$/.test(key)) {
+                const idx = Number(key);
+                targetKey = idx < 0 ? current.length + idx : idx;
+            }
 
             if (
                 current[targetKey] === null ||
@@ -878,7 +912,14 @@ export class NJson {
 
         const lastKey = keys[keys.length - 1];
         if (lastKey !== '__proto__' && lastKey !== 'constructor' && lastKey !== 'prototype') {
-            const targetLastKey = Array.isArray(current) && /^\d+$/.test(lastKey) ? Number(lastKey) : lastKey;
+            let targetLastKey = lastKey;
+            if (Array.isArray(current) && /^-?\d+$/.test(lastKey)) {
+                const idx = Number(lastKey);
+                const resolvedIdx = idx < 0 ? current.length + idx : idx;
+                if (resolvedIdx >= 0) {
+                    targetLastKey = resolvedIdx;
+                }
+            }
             current[targetLastKey] = value;
         }
         return data;
@@ -917,12 +958,18 @@ export class NJson {
                 return false;
             }
             const k = keys[i];
+            if (k === '__proto__' || k === 'constructor' || k === 'prototype') {
+                return false;
+            }
             const targetKey = Array.isArray(current) && /^\d+$/.test(k) ? Number(k) : k;
             current = current[targetKey];
         }
 
         const lastKey = keys[keys.length - 1];
         if (!current || typeof current !== 'object') {
+            return false;
+        }
+        if (lastKey === '__proto__' || lastKey === 'constructor' || lastKey === 'prototype') {
             return false;
         }
 
@@ -936,7 +983,7 @@ export class NJson {
             return false;
         }
 
-        if (lastKey in current) {
+        if (Object.prototype.hasOwnProperty.call(current, lastKey)) {
             delete current[lastKey];
             return true;
         }
@@ -964,7 +1011,7 @@ export class NJson {
      * console.log(NJson.pick(null, ['id'])); // {}
      */
     static pick(obj, keys = []) {
-        if (!NJson.isPlainObject(obj) || !Array.isArray(keys)) {
+        if (!NJson.#isPlainObject(obj) || !Array.isArray(keys)) {
             return {};
         }
         const out = {};
@@ -994,7 +1041,7 @@ export class NJson {
      * console.log(NJson.omit({ a: 1 }, [])); // { a: 1 }
      */
     static omit(obj, keysToOmit = []) {
-        if (!NJson.isPlainObject(obj)) {
+        if (!NJson.#isPlainObject(obj)) {
             return {};
         }
         const excluded = new Set(Array.isArray(keysToOmit) ? keysToOmit : [keysToOmit]);
@@ -1026,7 +1073,7 @@ export class NJson {
      * console.log(NJson.flatten({ app: { env: 'prod' } }, '_'));
      */
     static flatten(obj, separator = '.', prefix = '') {
-        if (!NJson.isPlainObject(obj)) {
+        if (!NJson.#isPlainObject(obj)) {
             return {};
         }
         const result = {};
@@ -1037,7 +1084,7 @@ export class NJson {
             const val = obj[key];
             const newKey = prefix ? `${prefix}${separator}${key}` : key;
 
-            if (NJson.isPlainObject(val) && Object.keys(val).length > 0) {
+            if (NJson.#isPlainObject(val) && Object.keys(val).length > 0) {
                 Object.assign(result, NJson.flatten(val, separator, newKey));
             } else {
                 result[newKey] = val;
@@ -1062,7 +1109,7 @@ export class NJson {
      * console.log(NJson.unflatten({ app_env: 'prod' }, '_'));
      */
     static unflatten(flatObj, separator = '.') {
-        if (!NJson.isPlainObject(flatObj)) {
+        if (!NJson.#isPlainObject(flatObj)) {
             return {};
         }
         const result = {};
@@ -1076,11 +1123,11 @@ export class NJson {
     }
 
     /**
-     * Parcourt les entrées d'un tableau, d'un objet ou d'une chaîne JSON.
+     * Parcourt les entrées d'un tableau ou d'un objet JSON.
      *
      * @static
      * @method forEach
-     * @param {Array|Object|string} data - Structure à parcourir.
+     * @param {Array|Object} data - Structure à parcourir.
      * @param {Function} callback - Fonction appelée pour chaque entrée `(value, keyOrIndex, source) => boolean|void`.
      * @returns {boolean} `true` si le parcours a été exécuté, sinon `false`.
      *
@@ -1096,28 +1143,23 @@ export class NJson {
      * });
      */
     static forEach(data, callback) {
-        if (typeof callback !== 'function' || data === null || data === undefined) {
+        if (typeof callback !== 'function' || data === null || typeof data !== 'object') {
             return false;
         }
 
-        const target = typeof data === 'string' ? NJson.parse(data, null) : data;
-        if (target === null || typeof target !== 'object') {
-            return false;
-        }
-
-        if (Array.isArray(target)) {
-            for (let i = 0; i < target.length; i++) {
-                if (callback(target[i], i, target) === false) {
+        if (Array.isArray(data)) {
+            for (let i = 0; i < data.length; i++) {
+                if (callback(data[i], i, data) === false) {
                     break;
                 }
             }
             return true;
         }
 
-        const keys = Object.keys(target);
+        const keys = Object.keys(data);
         for (let i = 0; i < keys.length; i++) {
             const key = keys[i];
-            if (callback(target[key], key, target) === false) {
+            if (callback(data[key], key, data) === false) {
                 break;
             }
         }

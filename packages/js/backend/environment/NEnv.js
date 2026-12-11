@@ -1,12 +1,15 @@
 /**
  * @file NEnv.js
  * @module @nlib/js-backend/environment/NEnv
- * @description Inspecteur statique de l'environnement d'exécution (plateforme, OS, navigateur, appareil, WebView et préférences système).
+ * @description Inspecteur statique de l'environnement d'exécution.
  */
+
+import { NStr } from '../utils/NStr.js';
+import { NNumber } from '../utils/NNumber.js';
 
 /**
  * @class NEnv
- * @classdesc Utilitaire statique fournissant les informations sur l'environnement d'exécution JavaScript.
+ * @classdesc Fournit les informations sur l'environnement d'exécution JavaScript.
  *
  * @example <caption>Exemple 1 : Détecter le type d'environnement, l'OS et le navigateur</caption>
  * console.log(NEnv.type);    // 'browser' | 'node' | 'worker' | 'unknown'
@@ -19,7 +22,7 @@
  * console.log(NEnv.isOnline);  // true si connecté au réseau
  *
  * @example <caption>Exemple 3 : Consulter le résumé complet de l'environnement</caption>
- * console.log(NEnv.os);
+ * console.log(NEnv.language, NEnv.timezone);
  * console.log(NEnv.info);
  */
 export class NEnv {
@@ -29,8 +32,7 @@ export class NEnv {
     // =========================================================================
 
     /**
-     * Retourne le type d'environnement d'exécution JavaScript actuel :
-     * `'browser'`, `'node'`, `'worker'` ou `'unknown'`.
+     * Retourne le type d'environnement d'exécution JavaScript courant.
      *
      * @readonly
      * @static
@@ -39,8 +41,8 @@ export class NEnv {
      * @example <caption>Exemple 1 : Lire le type d'environnement</caption>
      * console.log(NEnv.type); // 'browser' ou 'node'
      *
-     * @example <caption>Exemple 2 : Accès direct via NEnv</caption>
-     * console.log(NEnv.type !== 'unknown');
+     * @example <caption>Exemple 2 : Tester l'environnement</caption>
+     * console.log(NEnv.type === 'browser');
      */
     static get type() {
         if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -49,14 +51,17 @@ export class NEnv {
         if (typeof process !== 'undefined' && process.versions?.node) {
             return 'node';
         }
-        if (typeof self === 'object' && typeof self.importScripts === 'function') {
+        if (
+            (typeof WorkerGlobalScope !== 'undefined' && typeof self !== 'undefined' && self instanceof WorkerGlobalScope)
+            || (typeof self === 'object' && self !== null && typeof self.importScripts === 'function')
+        ) {
             return 'worker';
         }
         return 'unknown';
     }
 
     /**
-     * Indique si le code s'exécute dans un navigateur ou WebView (`type === 'browser'`).
+     * Indique si le code s'exécute dans un navigateur.
      *
      * @readonly
      * @static
@@ -73,7 +78,7 @@ export class NEnv {
     }
 
     /**
-     * Indique si le code s'exécute sous Node.js (`type === 'node'`).
+     * Indique si le code s'exécute sous Node.js.
      *
      * @readonly
      * @static
@@ -90,7 +95,7 @@ export class NEnv {
     }
 
     /**
-     * Indique si le code s'exécute dans un Web Worker ou Service Worker (`type === 'worker'`).
+     * Indique si le code s'exécute dans un Worker.
      *
      * @readonly
      * @static
@@ -111,9 +116,7 @@ export class NEnv {
     // =========================================================================
 
     /**
-     * Détecte le système d'exploitation courant parmi les 6 OS supportés par NLib :
-     * `'android'`, `'harmonyos'`, `'ios'`, `'windows'`, `'macos'`, `'linux'` ou `'unknown'`.
-     * Fonctionne aussi bien dans le navigateur (`navigator.userAgent`) que sous Node.js (`process.platform`).
+     * Retourne le système d'exploitation courant.
      *
      * @readonly
      * @static
@@ -126,34 +129,33 @@ export class NEnv {
      * const isApple = NEnv.os === 'ios' || NEnv.os === 'macos';
      */
     static get os() {
-        if (typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string') {
-            const ua = navigator.userAgent.toLowerCase();
-
-            if (ua.includes('openharmony') || ua.includes('harmonyos') || ua.includes('arkweb')) {
+        const ua = NEnv.userAgent;
+        if (!NStr.isEmpty(ua)) {
+            if (NStr.contains(ua, 'openharmony', false) || NStr.contains(ua, 'harmonyos', false) || NStr.contains(ua, 'arkweb', false)) {
                 return 'harmonyos';
             }
-            if (ua.includes('android')) {
+            if (NStr.contains(ua, 'android', false)) {
                 return 'android';
             }
-            if (ua.includes('iphone') || ua.includes('ipad') || ua.includes('ipod')) {
+            if (NStr.contains(ua, 'iphone', false) || NStr.contains(ua, 'ipad', false) || NStr.contains(ua, 'ipod', false)) {
                 return 'ios';
             }
-            if (ua.includes('windows')) {
+            if (NStr.contains(ua, 'windows', false)) {
                 return 'windows';
             }
-            if (ua.includes('mac os') || ua.includes('macintosh')) {
-                if (typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1) {
+            if (NStr.contains(ua, 'mac os', false) || NStr.contains(ua, 'macintosh', false)) {
+                if (typeof navigator !== 'undefined' && NNumber.toInt(navigator.maxTouchPoints, 0) > 1) {
                     return 'ios';
                 }
                 return 'macos';
             }
-            if (ua.includes('linux')) {
+            if (NStr.contains(ua, 'linux', false)) {
                 return 'linux';
             }
         }
 
-        if (typeof process !== 'undefined' && typeof process.platform === 'string') {
-            const p = process.platform.toLowerCase();
+        if (typeof process !== 'undefined' && NStr.isString(process.platform)) {
+            const p = NStr.toLower(process.platform);
             if (p === 'win32') return 'windows';
             if (p === 'darwin') return 'macos';
             if (p === 'android') return 'android';
@@ -181,7 +183,7 @@ export class NEnv {
     }
 
     /**
-     * Indique si le système d'exploitation est HarmonyOS (OpenHarmony).
+     * Indique si le système d'exploitation est HarmonyOS.
      *
      * @readonly
      * @static
@@ -198,7 +200,7 @@ export class NEnv {
     }
 
     /**
-     * Indique si le système d'exploitation est iOS / iPadOS.
+     * Indique si le système d'exploitation est iOS.
      *
      * @readonly
      * @static
@@ -270,7 +272,7 @@ export class NEnv {
     // =========================================================================
 
     /**
-     * Détecte le navigateur courant : `'edge'`, `'opera'`, `'firefox'`, `'chrome'`, `'safari'` ou `'unknown'`.
+     * Retourne le navigateur courant.
      *
      * @readonly
      * @static
@@ -279,27 +281,26 @@ export class NEnv {
      * @example <caption>Exemple 1 : Obtenir le nom du navigateur</caption>
      * console.log(NEnv.browser); // ex: 'chrome', 'edge', 'firefox', 'safari'
      *
-     * @example <caption>Exemple 2 : Sous Node.js retourne 'unknown'</caption>
+     * @example <caption>Exemple 2 : Consulter le navigateur en environnement serveur</caption>
      * if (NEnv.isNode) { console.log(NEnv.browser); } // 'unknown'
      */
     static get browser() {
-        if (typeof navigator === 'undefined' || typeof navigator.userAgent !== 'string') {
+        const ua = NEnv.userAgent;
+        if (NStr.isEmpty(ua)) {
             return 'unknown';
         }
 
-        const ua = navigator.userAgent;
-
-        if (ua.includes('Edg/') || ua.includes('EdgA/') || ua.includes('EdgiOS/')) return 'edge';
-        if (ua.includes('OPR/') || ua.includes('Opera/')) return 'opera';
-        if (ua.includes('Firefox/') || ua.includes('FxiOS/')) return 'firefox';
-        if (ua.includes('Chrome/') || ua.includes('CriOS/')) return 'chrome';
-        if (ua.includes('Safari/')) return 'safari';
+        if (NStr.contains(ua, 'Edg/') || NStr.contains(ua, 'EdgA/') || NStr.contains(ua, 'EdgiOS/')) return 'edge';
+        if (NStr.contains(ua, 'OPR/') || NStr.contains(ua, 'Opera/')) return 'opera';
+        if (NStr.contains(ua, 'Firefox/') || NStr.contains(ua, 'FxiOS/')) return 'firefox';
+        if (NStr.contains(ua, 'Chrome/') || NStr.contains(ua, 'CriOS/')) return 'chrome';
+        if (NStr.contains(ua, 'Safari/')) return 'safari';
 
         return 'unknown';
     }
 
     /**
-     * Indique si l'appareil courant est un appareil mobile (smartphone).
+     * Indique si l'appareil courant est un mobile.
      *
      * @readonly
      * @static
@@ -312,16 +313,16 @@ export class NEnv {
      * const layout = NEnv.isMobile ? 'compact' : 'wide';
      */
     static get isMobile() {
+        const ua = NEnv.userAgent;
         return (
             !NEnv.isTablet &&
-            typeof navigator !== 'undefined' &&
-            typeof navigator.userAgent === 'string' &&
-            /Android|iPhone|iPod|Mobile|HarmonyOS|OpenHarmony/i.test(navigator.userAgent)
+            !NStr.isEmpty(ua) &&
+            /Android|iPhone|iPod|Mobile|HarmonyOS|OpenHarmony/i.test(ua)
         );
     }
 
     /**
-     * Indique si l'appareil courant est une tablette (iPad, tablette Android sans jeton Mobile).
+     * Indique si l'appareil courant est une tablette.
      *
      * @readonly
      * @static
@@ -334,17 +335,19 @@ export class NEnv {
      * const isHandheld = NEnv.isMobile || NEnv.isTablet;
      */
     static get isTablet() {
-        if (typeof navigator === 'undefined' || typeof navigator.userAgent !== 'string') {
+        const ua = NEnv.userAgent;
+        if (NStr.isEmpty(ua)) {
             return false;
         }
-        const ua = navigator.userAgent;
-        const isIpad = /iPad/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+        const touchPoints = typeof navigator !== 'undefined' ? NNumber.toInt(navigator.maxTouchPoints, 0) : 0;
+        const isIpad = /iPad/i.test(ua) || (/Macintosh/i.test(ua) && touchPoints > 1);
         const isAndroidTablet = /Android/i.test(ua) && !/Mobile/i.test(ua);
-        return Boolean(isIpad || isAndroidTablet);
+        const isHarmonyTablet = /HarmonyOS|OpenHarmony/i.test(ua) && /Tablet/i.test(ua) && !/Mobile/i.test(ua);
+        return Boolean(isIpad || isAndroidTablet || isHarmonyTablet);
     }
 
     /**
-     * Indique si l'appareil courant est un ordinateur de bureau (`!isMobile && !isTablet`).
+     * Indique si l'appareil courant est un ordinateur de bureau.
      *
      * @readonly
      * @static
@@ -361,7 +364,7 @@ export class NEnv {
     }
 
     /**
-     * Indique si l'écran de l'appareil prend en charge les interactions tactiles (`touch`).
+     * Indique si l'appareil prend en charge les interactions tactiles.
      *
      * @readonly
      * @static
@@ -379,13 +382,12 @@ export class NEnv {
         }
         return (
             (typeof window !== 'undefined' && 'ontouchstart' in window) ||
-            (typeof navigator !== 'undefined' && Number(navigator.maxTouchPoints) > 0)
+            (typeof navigator !== 'undefined' && NNumber.toInt(navigator.maxTouchPoints, 0) > 0)
         );
     }
 
     /**
-     * Indique si l'application s'exécute à l'intérieur d'un composant WebView natif
-     * (Android WebView, iOS WKWebView, Windows WebView2, Linux WebKitGTK, HarmonyOS ArkWeb).
+     * Indique si l'application s'exécute dans une WebView native.
      *
      * @readonly
      * @static
@@ -401,12 +403,12 @@ export class NEnv {
         if (typeof window !== 'undefined' && window.NLibNativeBridge) {
             return true;
         }
-        if (typeof navigator === 'undefined' || typeof navigator.userAgent !== 'string') {
+        const ua = NEnv.userAgent;
+        if (NStr.isEmpty(ua)) {
             return false;
         }
-        const ua = navigator.userAgent;
 
-        if (/wv|WebView|ArkWeb/i.test(ua)) {
+        if (/\bwv\b|WebView|ArkWeb/i.test(ua)) {
             return true;
         }
         if (/iPhone|iPod|iPad/i.test(ua) && !/Safari\//i.test(ua)) {
@@ -421,8 +423,7 @@ export class NEnv {
     // =========================================================================
 
     /**
-     * Indique si l'appareil dispose actuellement d'une connexion réseau (`navigator.onLine`).
-     * Retourne `true` par défaut dans les environnements serveur où `navigator` est absent.
+     * Indique si l'appareil dispose d'une connexion réseau active.
      *
      * @readonly
      * @static
@@ -441,7 +442,7 @@ export class NEnv {
     }
 
     /**
-     * Indique si l'appareil est actuellement hors-ligne (`!isOnline`).
+     * Indique si l'appareil est hors ligne.
      *
      * @readonly
      * @static
@@ -458,7 +459,7 @@ export class NEnv {
     }
 
     /**
-     * Indique si le contexte d'exécution est sécurisé (`HTTPS`, `localhost`, `file://` ou `Node.js`).
+     * Indique si le contexte d'exécution est sécurisé.
      *
      * @readonly
      * @static
@@ -478,7 +479,7 @@ export class NEnv {
     }
 
     /**
-     * Indique si le système d'exploitation de l'utilisateur préfère le thème sombre (`prefers-color-scheme: dark`).
+     * Indique si le système préfère le thème sombre.
      *
      * @readonly
      * @static
@@ -492,13 +493,13 @@ export class NEnv {
      */
     static get isDarkMode() {
         if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-            return window.matchMedia('(prefers-color-scheme: dark)').matches;
+            return Boolean(window.matchMedia('(prefers-color-scheme: dark)')?.matches);
         }
         return false;
     }
 
     /**
-     * Retourne le code de langue principal du système ou du navigateur (ex: `'fr-FR'`, `'fr'`, `'en-US'`).
+     * Retourne le code de langue principal de l'environnement.
      *
      * @readonly
      * @static
@@ -507,22 +508,28 @@ export class NEnv {
      * @example <caption>Exemple 1 : Lire la langue de l'environnement</caption>
      * console.log(NEnv.language); // ex: 'fr-FR'
      *
-     * @example <caption>Exemple 2 : Toujours une chaîne non vide</caption>
-     * console.log(NEnv.language.length > 0); // true
+     * @example <caption>Exemple 2 : Vérifier le type retourné</caption>
+     * console.log(typeof NEnv.language); // 'string'
      */
     static get language() {
-        if (typeof navigator !== 'undefined' && typeof navigator.language === 'string' && navigator.language.length > 0) {
+        if (typeof navigator !== 'undefined' && !NStr.isEmpty(navigator.language)) {
             return navigator.language;
         }
-        if (typeof Intl !== 'undefined' && typeof Intl.DateTimeFormat === 'function') {
-            const locale = Intl.DateTimeFormat().resolvedOptions()?.locale;
-            if (locale) return locale;
+        try {
+            if (typeof Intl !== 'undefined' && typeof Intl.DateTimeFormat === 'function') {
+                const locale = Intl.DateTimeFormat().resolvedOptions()?.locale;
+                if (!NStr.isEmpty(locale)) {
+                    return locale;
+                }
+            }
+        } catch {
+            return 'fr';
         }
         return 'fr';
     }
 
     /**
-     * Retourne le fuseau horaire IANA du système (ex: `'Africa/Ouagadougou'`, `'Europe/Paris'`, `'UTC'`).
+     * Retourne le fuseau horaire IANA du système.
      *
      * @readonly
      * @static
@@ -531,7 +538,7 @@ export class NEnv {
      * @example <caption>Exemple 1 : Obtenir le fuseau horaire</caption>
      * console.log(NEnv.timezone); // ex: 'Africa/Ouagadougou'
      *
-     * @example <caption>Exemple 2 : Toujours une chaîne non vide</caption>
+     * @example <caption>Exemple 2 : Vérifier le type retourné</caption>
      * console.log(typeof NEnv.timezone); // 'string'
      */
     static get timezone() {
@@ -543,7 +550,7 @@ export class NEnv {
     }
 
     /**
-     * Retourne la chaîne `userAgent` brute du navigateur ou de l'environnement (ou `''` si absente).
+     * Retourne la chaîne User-Agent de l'environnement.
      *
      * @readonly
      * @static
@@ -556,14 +563,14 @@ export class NEnv {
      * console.log(NEnv.userAgent.includes('Mozilla'));
      */
     static get userAgent() {
-        if (typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string') {
+        if (typeof navigator !== 'undefined' && NStr.isString(navigator.userAgent)) {
             return navigator.userAgent;
         }
         return '';
     }
 
     /**
-     * Retourne un objet récapitulatif complet de l'environnement d'exécution actuel.
+     * Retourne un récapitulatif complet de l'environnement d'exécution.
      *
      * @readonly
      * @static

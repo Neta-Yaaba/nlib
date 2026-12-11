@@ -1,1290 +1,1784 @@
 /**
  * @file NTableRequest.js
  * @module @nlib/js-backend/requests/NTableRequest
- * @description Gestionnaire de requêtes de données locales (`NSql`) et synchronisées (`NNetwork` / `NDataSynchronizer`).
- * @see NObject
- * @see NSql
- * @see NNetwork
- * @see NDataSynchronizer
+ * @description Gestionnaire de requêtes CRUD et de synchronisation sur une table.
+ * @see NActionRequest
+ * @see NTableSyncEngine
+ * @see NTableRequestShared
  */
 
-import { NObject } from '../core/NObject.js';
+import { NActionRequest } from './NActionRequest.js';
 import { NEnv } from '../environment/NEnv.js';
 import NJson from '../utils/NJson.js';
+import NNumber from '../utils/NNumber.js';
+import NStr from '../utils/NStr.js';
+import { NArray } from '../utils/NArray.js';
 import { NLog } from '../log/NLog.js';
-import { NSql } from '../database/NSql.js';
-import { NIDB } from '../database/NIDB.js';
-import { NStorage } from '../database/NStorage.js';
 import { NNetwork } from './NNetwork.js';
-import { NDataSynchronizer } from './NDataSynchronizer.js';
+import { NTableSyncEngine } from './NTableSyncEngine.js';
+import {
+    NTableOperation,
+    NDataSource,
+    NSyncState,
+    NJournalEventType,
+    NJournalStatus,
+    NTableColumn,
+    NTableLocalKey,
+    NTableErrorCode,
+    NFileLinks
+} from './NTableRequestShared.js';
+
+export {
+    NTableOperation,
+    NDataSource,
+    NSyncState,
+    NJournalEventType,
+    NJournalStatus,
+    NTableColumn,
+    NTableLocalKey,
+    NTableErrorCode
+} from './NTableRequestShared.js';
 
 /**
  * @class NTableRequest
- * @extends NObject
- * @classdesc Gestionnaire de requêtes SQL locales et distantes synchronisées pour une table donnée.
+ * @extends NActionRequest
+ * @classdesc Dépôt d'une table assurant les opérations locales, réseau et la synchronisation.
  *
- * @example <caption>Exemple 1 : Instanciation et exécution d'une sélection unique</caption>
- * const tr = new NTableRequest({ table: 'users', primaryKey: 'id' });
- * const user = await tr.execute({
- *     type: 'GET',
- *     sql: 'SELECT * FROM users WHERE id = :id',
- *     params: { id: 1 }
- * });
- * console.log('Utilisateur :', user);
+ * @example <caption>Exemple 1 : lecture unitaire par clé primaire</caption>
+ * const users = new NTableRequest({ table: 'users', primaryKey: 'id' });
+ * const user = await users.findByPrimaryKey(42);
  *
- * @example <caption>Exemple 2 : Insertion de données locales avec drapeau de synchronisation</caption>
- * const tr = new NTableRequest({ table: 'products', primaryKey: 'id' });
- * const result = await tr.insertData({
- *     data: { name: 'Pain Artisanal', price: 200 }
+ * @example <caption>Exemple 2 : écriture locale puis synchronisation</caption>
+ * const created = await users.insert({
+ *     data: { name: 'Alice' },
+ *     dataSource: NDataSource.LOCAL
  * });
- * console.log('Produit enregistré :', result);
+ *
+ * @example <caption>Exemple 3 : enregistrement dans NRequest</caption>
+ * manager.registerAction('users', NTableRequest, { table: 'users', primaryKey: 'id' });
  */
-export class NTableRequest extends NObject {
+export class NTableRequest extends NActionRequest {
+
+    // =========================================================================
+    // Constantes privées
+    // =========================================================================
+
+    /**
+     * Format d'identifiant SQL accepté pour une table ou une colonne.
+     * @type {RegExp}
+     * @private
+     */
+    static #SQL_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+    /**
+     * Clés de requête réservées au traitement local.
+     * @type {ReadonlyArray<string>}
+     * @private
+     */
+    static #LOCAL_ONLY_KEYS = Object.freeze(Object.values(NTableLocalKey));
 
     // =========================================================================
     // Propriétés privées
     // =========================================================================
 
-    /**
-     * Instance de `NRequestManager` parente optionnelle assurant le pont d'état et de synchronisation.
-     * @type {NRequestManager|null}
-     * @private
-     */
-    #request = null;
-
-    /**
-     * Nom de la table ciblée par cette instance.
-     * @type {string}
-     * @private
-     */
+    /** @type {string} */
     #table = '';
 
-    /**
-     * Clé primaire de la table ('id' par défaut).
-     * @type {string}
-     * @private
-     */
+    /** @type {string} */
     #primaryKey = 'id';
 
-    /**
-     * Instance de base de données associée (NSql ou façade { sql, idb, store }).
-     * @type {any}
-     * @private
-     */
-    #db = null;
+    /** @type {Object} */
+    #dependencies = {};
 
-    /**
-     * Indicateur de synchronisation en cours pour éviter les déclenchements multiples.
-     * @type {boolean}
-     * @private
-     */
-    #isSyncing = false;
+    /** @type {Object|null} */
+    #syncOptions = null;
 
-    /**
-     * Indique si la synchronisation via `NDataSynchronizer` est activée pour cette table.
-     * @type {boolean}
-     * @private
-     */
-    #syncEnabled = false;
+    /** @type {boolean|null} */
+    #trackSyncState = null;
 
-    /**
-     * Configuration de synchronisation de la collection associée à cette table.
-     * @type {Object}
-     * @private
-     */
-    #syncConfig = {};
-
-    /**
-     * Instance explicite ou locale de `NDataSynchronizer`.
-     * @type {NDataSynchronizer|null}
-     * @private
-     */
-    #synchronizer = null;
-
-    /**
-     * Indique si l'instance `#synchronizer` locale a été créée par ce `NTableRequest`.
-     * @type {boolean}
-     * @private
-     */
-    #ownsSynchronizer = false;
-
-    /**
-     * Instance de `NDataSynchronizer` sur laquelle les écouteurs sont actuellement attachés.
-     * @type {NDataSynchronizer|null}
-     * @private
-     */
-    #boundSynchronizer = null;
-
-    /**
-     * Référence de l'écouteur `'apply'` attaché au synchroniseur.
-     * @type {Function|null}
-     * @private
-     */
-    #onSyncApply = null;
-
-    /**
-     * Référence de l'écouteur `'confirmed'` attaché au synchroniseur.
-     * @type {Function|null}
-     * @private
-     */
-    #onSyncConfirmed = null;
+    /** @type {NTableSyncEngine|null} */
+    #syncEngine = null;
 
     // =========================================================================
     // Constructeur
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance de NTableRequest.
+     * Crée une instance de `NTableRequest`.
      *
      * @constructor
-     * @param {Object} [options={}] - Options de configuration de la requête de table.
-     * @param {NRequestManager|null} [options.request] - Gestionnaire de requête parent `NRequestManager`.
-     * @param {string} [options.table=''] - Nom de la table associée.
+     * @param {Object} [options={}] - Options de configuration.
+     * @param {string} [options.action] - Nom d'action associé.
+     * @param {string} [options.table=''] - Nom de la table cible.
      * @param {string} [options.primaryKey='id'] - Nom de la colonne clé primaire.
-     * @param {any} [options.db] - Instance explicite de base de données (utilise `{ sql: NSql, idb: NIDB, store: NStorage }` par défaut).
-     * @param {boolean|Object} [options.sync=false] - Active et configure la synchronisation via `NDataSynchronizer`.
-     * @param {NDataSynchronizer|null} [options.synchronizer] - Instance explicite de `NDataSynchronizer`.
+     * @param {Object} [options.dependencies] - Dépendances injectées.
+     * @param {Object} [options.sync] - Configuration de synchronisation.
+     * @param {boolean} [options.trackSyncState] - Activation du suivi de synchronisation sur les lignes locales.
      *
-     * @example <caption>Exemple 1 : Instanciation avec nom de table et clé primaire</caption>
+     * @example <caption>Exemple 1 : table simple</caption>
      * const tr = new NTableRequest({ table: 'clients', primaryKey: 'code_client' });
      *
-     * @example <caption>Exemple 2 : Instanciation avec synchronisation activée via NRequestManager</caption>
+     * @example <caption>Exemple 2 : table synchronisée avec fichiers</caption>
      * const tr = new NTableRequest({
-     *     request: manager,
-     *     table: 'orders',
-     *     sync: { endpoint: '/sync/orders', conflictStrategy: 'serverWins' }
+     *     table: 'products',
+     *     sync: { fileFields: ['photo'], batchSize: 50 }
      * });
      */
     constructor(options = {}) {
-        super(options);
-        const opts = NJson.isPlainObject(options) ? options : {};
-        this.#request = opts.request || null;
-        this.#table = NJson.getString(opts, 'table', '').trim();
-        this.#primaryKey = NJson.getString(opts, 'primaryKey', '').trim() || 'id';
-        this.#db = opts.db || null;
-        if (opts.synchronizer instanceof NDataSynchronizer) {
-            this.#synchronizer = opts.synchronizer;
-            this.#ownsSynchronizer = false;
-        }
-        if (opts.sync === true || (NJson.isPlainObject(opts.sync) && opts.sync.enabled !== false)) {
-            this.enableSync(NJson.isPlainObject(opts.sync) ? opts.sync : {});
-        }
+        const opts = NTableRequest.#isPlainObject(options) ? options : {};
+        const table = NTableRequest.#validateIdentifier(NJson.getString(opts, 'table', ''), 'table', '');
+        super({ action: NJson.getString(opts, 'action', '') || table });
+
+        this.#table = table;
+        this.#primaryKey = NTableRequest.#validateIdentifier(
+            NJson.getString(opts, 'primaryKey', ''),
+            'primaryKey',
+            'id'
+        );
+        const dependencies = NJson.get(opts, 'dependencies', null);
+        const sync = NJson.get(opts, 'sync', null);
+        this.#dependencies = NTableRequest.#isPlainObject(dependencies) ? NJson.omit(dependencies, []) : {};
+        this.#syncOptions = NTableRequest.#isPlainObject(sync) ? NJson.omit(sync, []) : null;
+        this.#trackSyncState = NJson.has(opts, 'trackSyncState')
+            ? NJson.getBoolean(opts, 'trackSyncState', false)
+            : null;
     }
 
     // =========================================================================
-    // Getters & Setters
+    // Accesseurs
     // =========================================================================
 
     /**
-     * Retourne le nom de la table gérée par cette instance.
+     * Nom de la table gérée par cette instance.
      * @type {string}
      *
-     * @example <caption>Exemple 1 : Consulter le nom de la table</caption>
-     * console.log(tr.table); // 'users'
+     * @example <caption>Exemple 1 : consulter le nom de la table</caption>
+     * console.log(tr.table);
      *
-     * @example <caption>Exemple 2 : Utilisation dans un message de log</caption>
-     * console.log(`Gestionnaire actif pour la table ${tr.table}`);
+     * @example <caption>Exemple 2 : comparer le nom de table</caption>
+     * if (tr.table === 'users') { console.log('Table utilisateurs'); }
      */
     get table() {
         return this.#table;
     }
 
     /**
-     * Définit le nom de la table.
+     * Définit le nom de la table cible.
      * @param {string} value - Nom de la table.
      *
-     * @example <caption>Exemple 1 : Assigner une table</caption>
-     * tr.table = 'products';
+     * @example <caption>Exemple 1 : modifier la table</caption>
+     * tr.table = 'clients';
      *
-     * @example <caption>Exemple 2 : Changement dynamique</caption>
-     * if (!tr.table) tr.table = 'default_table';
+     * @example <caption>Exemple 2 : vérifier la mise à jour</caption>
+     * tr.table = 'orders';
+     * console.log(tr.table);
      */
     set table(value) {
-        if (typeof value === 'string') {
-            this.#table = value.trim();
+        const validated = NTableRequest.#validateIdentifier(value, 'table', '');
+        if (!NStr.isEmpty(validated)) {
+            this.#table = validated;
         }
     }
 
     /**
-     * Retourne la clé primaire de la table.
+     * Clé primaire de la table.
      * @type {string}
      *
-     * @example <caption>Exemple 1 : Lire la clé primaire</caption>
-     * console.log(tr.primaryKey); // 'id'
+     * @example <caption>Exemple 1 : lire la clé primaire</caption>
+     * console.log(tr.primaryKey);
      *
-     * @example <caption>Exemple 2 : Vérification conditionnelle</caption>
-     * if (tr.primaryKey === 'uuid') { console.log('Clé de type UUID'); }
+     * @example <caption>Exemple 2 : utiliser la clé primaire</caption>
+     * const key = tr.primaryKey;
      */
     get primaryKey() {
         return this.#primaryKey;
     }
 
     /**
-     * Définit la clé primaire.
-     * @param {string} value - Nom de la clé primaire.
+     * Définit le nom de la colonne clé primaire.
+     * @param {string} value - Nom de la colonne.
      *
-     * @example <caption>Exemple 1 : Définir la clé primaire</caption>
-     * tr.primaryKey = 'id_user';
+     * @example <caption>Exemple 1 : définir une clé personnalisée</caption>
+     * tr.primaryKey = 'user_id';
      *
-     * @example <caption>Exemple 2 : Clé personnalisée</caption>
+     * @example <caption>Exemple 2 : vérifier la clé mise à jour</caption>
      * tr.primaryKey = 'code';
+     * console.log(tr.primaryKey);
      */
     set primaryKey(value) {
-        if (typeof value === 'string' && value.trim()) {
-            this.#primaryKey = value.trim();
+        const validated = NTableRequest.#validateIdentifier(value, 'primaryKey', '');
+        if (!NStr.isEmpty(validated)) {
+            this.#primaryKey = validated;
         }
     }
 
     /**
-     * Retourne le gestionnaire `NRequestManager` parent associé.
-     * @type {NRequestManager|null}
+     * Instance SQL locale associée.
+     * @readonly
+     * @type {NSql|null}
      *
-     * @example <caption>Exemple 1 : Consulter la requête parente</caption>
-     * console.log(tr.request);
+     * @example <caption>Exemple 1 : accéder à l'instance SQL</caption>
+     * const db = tr.sql;
      *
-     * @example <caption>Exemple 2 : Tester si un parent est attaché</caption>
-     * if (tr.request) { console.log('Requête liée à un gestionnaire global'); }
+     * @example <caption>Exemple 2 : vérifier la disponibilité SQL</caption>
+     * if (tr.sql) { console.log('SQL disponible'); }
      */
-    get request() {
-        return this.#request;
+    get sql() {
+        return this.#port('sql');
     }
 
     /**
-     * Associe un gestionnaire `NRequestManager` parent et réattache la synchronisation si elle est active.
-     * @param {NRequestManager|null} value - Gestionnaire parent.
-     *
-     * @example <caption>Exemple 1 : Attacher un NRequestManager parent</caption>
-     * tr.request = manager;
-     *
-     * @example <caption>Exemple 2 : Détacher le gestionnaire parent</caption>
-     * tr.request = null;
-     */
-    set request(value) {
-        this.#request = value || null;
-        if (this.#ownsSynchronizer && this.#synchronizer && this.#request?.synchronizer) {
-            this.#unbindSynchronizer();
-            if (!this.#synchronizer.isDestroyed) {
-                this.#synchronizer.destroy();
-            }
-            this.#synchronizer = null;
-            this.#ownsSynchronizer = false;
-        }
-        if (this.#syncEnabled) {
-            this.#bindSynchronizer();
-        }
-    }
-
-    /**
-     * Indique si la synchronisation via `NDataSynchronizer` est activée.
+     * Indique si une synchronisation de cette table est en cours.
      * @readonly
      * @type {boolean}
      *
-     * @example <caption>Exemple 1 : Vérifier si la synchronisation est active</caption>
-     * console.log(tr.syncEnabled);
+     * @example <caption>Exemple 1 : consulter l'état de synchronisation</caption>
+     * console.log(tr.isSyncing);
      *
-     * @example <caption>Exemple 2 : Conditionner un traitement de synchronisation</caption>
-     * if (tr.syncEnabled) { await tr.syncDatas(); }
+     * @example <caption>Exemple 2 : attendre la fin d'une passe</caption>
+     * if (!tr.isSyncing) { await tr.sync(); }
      */
-    get syncEnabled() {
-        return this.#syncEnabled;
-    }
-
-    /**
-     * Retourne l'instance de `NDataSynchronizer` associée à cette table.
-     * Utilise le synchroniseur explicite, celui du `NRequestManager` parent, ou crée une instance locale si la synchronisation est activée.
-     * @readonly
-     * @type {NDataSynchronizer|null}
-     *
-     * @example <caption>Exemple 1 : Accéder au synchroniseur de la table</caption>
-     * const sync = tr.synchronizer;
-     *
-     * @example <caption>Exemple 2 : Écouter un conflit sur le synchroniseur</caption>
-     * tr.synchronizer?.on('conflict', (ev) => console.warn(ev));
-     */
-    get synchronizer() {
-        if (this.#synchronizer && !this.#ownsSynchronizer) return this.#synchronizer;
-        if (this.#request && this.#request.synchronizer) {
-            return this.#request.synchronizer;
-        }
-        if (this.#synchronizer) return this.#synchronizer;
-        if (this.#syncEnabled) {
-            this.#synchronizer = new NDataSynchronizer();
-            this.#ownsSynchronizer = true;
-            return this.#synchronizer;
-        }
-        return null;
-    }
-
-    /**
-     * Retourne la base de données utilisée par cette instance (`{ sql, idb, store }` ou `NSql`).
-     * @readonly
-     * @type {any}
-     *
-     * @example <caption>Exemple 1 : Accéder à la base de données sous-jacente</caption>
-     * const database = tr.db;
-     *
-     * @example <caption>Exemple 2 : Exécuter une requête SQL via tr.db.sql</caption>
-     * const count = await tr.db.sql.countRows(tr.table);
-     */
-    get db() {
-        if (this.#db) return this.#db;
-        if (this.#request && typeof this.#request.db === 'function') {
-            return this.#request.db();
-        }
-        if (this.#request && this.#request.db) {
-            return this.#request.db;
-        }
-        return { sql: NSql, idb: NIDB, store: NStorage };
+    get isSyncing() {
+        return this.#syncEngine ? this.#syncEngine.isRunning : false;
     }
 
     // =========================================================================
-    // Exécution Générale & Routage
+    // Exécution générale
     // =========================================================================
 
     /**
-     * Extrait le type d'opération textuel depuis le paramètre `type`
-     * (chaîne comme `'GET'` ou objet comme `{ table: 'users', type: 'GET' }`).
-     *
-     * @private
-     * @method #resolveActionType
-     * @param {any} rawType - Valeur brute du type.
-     * @returns {string} Nom normalisé de l'action en majuscules (`'GET'`, `'GETS'`, `'INSERT'`, `'UPDATE'`, `'DELETE'`).
-     *
-     * @example <caption>Exemple 1 : Type sous forme de chaîne</caption>
-     * this.#resolveActionType('insert'); // 'INSERT'
-     *
-     * @example <caption>Exemple 2 : Type sous forme d'objet</caption>
-     * this.#resolveActionType({ table: 'users', type: 'update' }); // 'UPDATE'
-     */
-    #resolveActionType(rawType) {
-        if (!rawType) return 'GET';
-        if (NJson.isPlainObject(rawType)) {
-            return NJson.getString(rawType, 'type', 'GET').toUpperCase().trim() || 'GET';
-        }
-        return String(rawType).toUpperCase().trim();
-    }
-
-    /**
-     * Exécute une action de base de données de manière polymorphe selon le paramètre `type`
-     * ('GET', 'GETS', 'INSERT', 'UPDATE', 'DELETE', ou objet `{ table, type }`).
+     * Exécute une opération sur la table selon le type de requête fourni.
      *
      * @async
-     * @method execute
-     * @param {Object} req - Paramètres de la requête.
-     * @param {string|{ table?: string, type?: string }} [req.type='GET'] - Type d'action (chaîne ou objet `{ table, type }`).
+     * @param {Object} [request={}] - Paramètres de la requête.
      * @returns {Promise<any>} Résultat de l'opération.
      *
-     * @example <caption>Exemple 1 : Exécution avec type sous forme de chaîne</caption>
+     * @example <caption>Exemple 1 : sélection unique</caption>
      * const user = await tr.execute({ type: 'GET', sql: 'SELECT * FROM users WHERE id = :id', params: { id: 1 } });
      *
-     * @example <caption>Exemple 2 : Exécution avec type sous forme d'objet { table, type }</caption>
-     * const res = await tr.execute({
-     *     type: { table: 'products', type: 'INSERT' },
-     *     data: { name: 'Pain de campagne', price: 250 }
-     * });
+     * @example <caption>Exemple 2 : insertion d'un enregistrement</caption>
+     * const created = await tr.execute({ type: 'INSERT', data: { name: 'Alice' } });
      */
-    async execute(req = {}) {
-        const actionType = this.#resolveActionType(req.type);
+    async execute(request = {}) {
+        const operation = NTableRequest.#resolveOperation(request, NTableOperation.FIND_ONE);
 
-        switch (actionType) {
-            case 'GET':
-                return this.getData(req);
-            case 'GETS':
-                return this.getDatas(req);
-            case 'INSERT':
-                return this.insertData(req);
-            case 'UPDATE':
-                return this.updateData(req);
-            case 'DELETE':
-                return this.deleteData(req);
+        switch (operation) {
+            case NTableOperation.FIND_ONE:
+                return await this.findOne(request);
+            case NTableOperation.FIND_MANY:
+                return await this.findMany(request);
+            case NTableOperation.INSERT:
+            case NTableOperation.SYNC_INSERT:
+                return await this.insert(request);
+            case NTableOperation.UPDATE:
+            case NTableOperation.SYNC_UPDATE:
+                return await this.update(request);
+            case NTableOperation.DELETE:
+            case NTableOperation.SYNC_DELETE:
+                return await this.delete(request);
             default:
-                NLog.error(`NTableRequest.execute : type d'opération inconnu "${actionType}".`, {
-                    code: 'UNKNOWN_OPERATION_TYPE',
-                    req
+                NLog.error(`NTableRequest.execute : type d'opération inconnu "${operation}".`, {
+                    code: NTableErrorCode.UNKNOWN_OPERATION,
+                    request
                 });
                 return null;
         }
     }
 
     // =========================================================================
-    // Sélections Unitaires & Multiples (GET & GETS)
+    // Lectures
     // =========================================================================
 
     /**
-     * Exécute une requête de sélection pour un élément unique.
-     * Tente une lecture locale SQL, ou interroge le réseau si non trouvé / expiré.
+     * Recherche un enregistrement unique selon la stratégie demandée.
      *
      * @async
-     * @method get
-     * @param {Object} req - Paramètres de la requête.
-     * @param {string} [req.sql] - Requête SQL directe.
-     * @param {Array|Object} [req.params] - Paramètres de la requête SQL.
-     * @param {boolean|number} [req.isLocalOnly] - Forcer l'exécution strictement locale sans appel réseau.
-     * @returns {Promise<Object|null>} Objet de la ligne sélectionnée ou null.
+     * @param {Object} [request={}] - Paramètres de sélection.
+     * @returns {Promise<Object|null>} Enregistrement trouvé.
      *
-     * @example <caption>Exemple 1 : Sélection par ID</caption>
-     * const row = await tr.get({ sql: 'SELECT * FROM users WHERE id = :id', params: { id: 1 } });
+     * @example <caption>Exemple 1 : local puis réseau</caption>
+     * const row = await tr.findOne({ sql: 'SELECT * FROM users WHERE id = :id', params: { id: 1 } });
      *
-     * @example <caption>Exemple 2 : Sélection strictement locale</caption>
-     * const cached = await tr.get({ sql: 'SELECT * FROM settings WHERE key = :k', params: { k: 'theme' }, isLocalOnly: 1 });
+     * @example <caption>Exemple 2 : strictement local</caption>
+     * const cached = await tr.findOne({ sql: 'SELECT * FROM users WHERE id = :id', params: { id: 1 }, dataSource: NDataSource.LOCAL });
      */
-    async get(req = {}) {
-        let result = null;
-        const isLocalOnly = Boolean(req.isLocalOnly);
-        const sql = req.sql || req.SQL;
-        const params = req.params || req.PARAMS || {};
-        const requestCode = req.requestCode || req.REQUESTCODE;
+    async findOne(request = {}) {
+        const query = this.#buildQuery(request, NTableOperation.FIND_ONE);
+        const sql = this.sql;
+        let localRow = null;
+        let journalEntry = null;
 
-        // 1. Recherche locale SQL
-        if (sql) {
-            result = await this.db.sql.selectOne(sql, params);
-            if (isLocalOnly || result) {
-                return result;
+        if (sql && query.sql && !NStr.isEmpty(this.#table) && query.dataSource !== NDataSource.REMOTE) {
+            localRow = (await sql.selectOne(query.sql, query.params ?? {})) ?? null;
+
+            if (query.dataSource === NDataSource.LOCAL) {
+                return localRow;
+            }
+            if (localRow && NTableRequest.#syncStateOf(localRow) !== NSyncState.SYNCED) {
+                return localRow;
             }
         }
 
-        // 2. Si non trouvé et que le mode en ligne est disponible
-        if ((!result || !result[this.#primaryKey]) && this.#isOnline()) {
-            try {
-                const networkRes = await this.#fetchRemote(req, requestCode);
-                if (networkRes && networkRes[this.#primaryKey]) {
-                    const existing = await this.db.sql.selectOne(
-                        `SELECT * FROM \`${this.#table}\` WHERE \`${this.#primaryKey}\` = :id LIMIT 1`,
-                        { id: networkRes[this.#primaryKey] }
-                    );
-
-                    if (existing && existing[this.#primaryKey]) {
-                        await this.db.sql.update(
-                            this.#table,
-                            networkRes,
-                            `\`${this.#primaryKey}\` = :id`,
-                            { id: networkRes[this.#primaryKey] }
-                        );
-                    } else {
-                        await this.db.sql.insert(this.#table, networkRes);
-                    }
-                    result = networkRes;
-                }
-            } catch (err) {
-                NLog.warn(`NTableRequest.get : échec synchronisation réseau pour "${this.#table}".`, {
-                    error: err?.message || String(err)
-                });
+        let current = localRow;
+        if (this.#hasPrimaryKey(localRow)) {
+            journalEntry = await this.#findJournalEntry(localRow);
+            const isRefreshing = journalEntry && NJson.getInt(journalEntry, 'status', -1) === NJournalStatus.IN_PROGRESS;
+            if (isRefreshing && query.requestKey && this.#isOnline()) {
+                current = await this.#awaitPendingRequest(query.requestKey);
             }
+        } else if (query.requestKey && this.#isOnline()) {
+            current = await this.#awaitPendingRequest(query.requestKey);
         }
 
-        return result;
+        const isStale = journalEntry && NJson.getInt(journalEntry, 'status', -1) === NJournalStatus.PENDING;
+        if ((this.#hasPrimaryKey(current) && !isStale) || !this.#isOnline()) {
+            return current ?? null;
+        }
+
+        const entryId = NJson.get(journalEntry, 'id', null);
+        if (entryId !== null) {
+            await this.#setJournalStatus(entryId, NJournalStatus.IN_PROGRESS);
+        }
+        const remoteRow = await this.#fetchRemote(query.remotePayload, query.requestKey);
+
+        if (this.#hasPrimaryKey(remoteRow)) {
+            const recordId = NJson.get(remoteRow, this.#primaryKey, null);
+            if (await this.#isPendingDelete(recordId)) {
+                if (entryId !== null) await this.#setJournalStatus(entryId, NJournalStatus.DONE);
+                return null;
+            }
+            const stored = await this.#persistRemoteRecord(remoteRow);
+            if (entryId !== null) await this.#setJournalStatus(entryId, NJournalStatus.DONE);
+            return stored;
+        }
+
+        if (entryId !== null) {
+            await this.#setJournalStatus(entryId, NJournalStatus.PENDING);
+        }
+        return localRow ?? remoteRow ?? null;
     }
 
     /**
-     * Alias de la méthode `get`.
+     * Recherche un enregistrement par sa clé primaire.
      *
      * @async
-     * @method getData
-     * @param {Object} req - Paramètres de la requête.
-     * @returns {Promise<Object|null>}
+     * @param {string|number} primaryKeyValue - Valeur de la clé primaire.
+     * @param {Object} [options={}] - Options complémentaires.
+     * @returns {Promise<Object|null>} Enregistrement trouvé.
      *
-     * @example <caption>Exemple 1 : Récupérer des données</caption>
-     * const item = await tr.getData({ sql: 'SELECT * FROM products WHERE id = 10' });
+     * @example <caption>Exemple 1 : recherche par identifiant</caption>
+     * const product = await tr.findByPrimaryKey('PRD-998');
      *
-     * @example <caption>Exemple 2 : Appel avec paramètres nommés</caption>
-     * const item = await tr.getData({ sql: 'SELECT * FROM products WHERE code = :c', params: { c: 'REF-1' } });
+     * @example <caption>Exemple 2 : recherche locale uniquement</caption>
+     * const cached = await tr.findByPrimaryKey(42, { dataSource: NDataSource.LOCAL });
      */
-    async getData(req = {}) {
-        return this.get(req);
-    }
-
-    /**
-     * Récupère un enregistrement directement par sa valeur de clé primaire.
-     *
-     * @async
-     * @method getDataByPrimaryKey
-     * @param {any} primaryKeyValue - Valeur de la clé primaire.
-     * @returns {Promise<Object|null>}
-     *
-     * @example <caption>Exemple 1 : Trouver un utilisateur par ID</caption>
-     * const user = await tr.getDataByPrimaryKey(42);
-     *
-     * @example <caption>Exemple 2 : Trouver par code texte</caption>
-     * const product = await tr.getDataByPrimaryKey('PRD-998');
-     */
-    async getDataByPrimaryKey(primaryKeyValue) {
-        return this.get({
-            sql: `SELECT * FROM \`${this.#table}\` WHERE \`${this.#primaryKey}\` = :id`,
-            params: { id: primaryKeyValue },
-            requestCode: `${this.#table}_${this.#primaryKey}_${primaryKeyValue}`
+    async findByPrimaryKey(primaryKeyValue, options = {}) {
+        if (!this.#hasValidTable()) {
+            return null;
+        }
+        return await this.findOne({
+            ...(NTableRequest.#isPlainObject(options) ? options : {}),
+            type: NTableOperation.FIND_ONE,
+            [this.#primaryKey]: primaryKeyValue,
+            [NTableLocalKey.SQL]: `SELECT * FROM ${this.#quotedTable} WHERE ${this.#quotedKey} = :id LIMIT 1`,
+            [NTableLocalKey.PARAMS]: { id: primaryKeyValue },
+            [NTableLocalKey.REQUEST_KEY]: `${this.#table}_${this.#primaryKey}_${primaryKeyValue}`
         });
     }
 
     /**
-     * Exécute une sélection multiple de lignes avec gestion locale et synchronisation distante.
+     * Recherche une liste d'enregistrements selon la stratégie demandée.
      *
      * @async
-     * @method gets
-     * @param {Object} req - Paramètres de la sélection.
-     * @param {string} [req.sql] - Requête SQL de sélection.
-     * @param {Array|Object} [req.params] - Paramètres de la requête SQL.
-     * @param {string} [req.sqlCount] - Requête optionnelle pour compter les résultats totaux.
-     * @param {boolean} [req.asList=false] - Si true, retourne les données sous forme vectorisée (selectAsList).
-     * @returns {Promise<{ dataList: Array<Object>, countAll: number, totalRows: number, updated?: number }>}
+     * @param {Object} [request={}] - Paramètres de sélection multiple.
+     * @returns {Promise<NTableListResult>} Résultat paginé de la sélection.
      *
-     * @example <caption>Exemple 1 : Lister des utilisateurs avec pagination</caption>
-     * const res = await tr.gets({
-     *     sql: 'SELECT * FROM users ORDER BY id DESC LIMIT 10 OFFSET 0'
-     * });
-     * console.log('Lignes reçues :', res.dataList.length, 'Total en base :', res.totalRows);
+     * @example <caption>Exemple 1 : liste paginée</caption>
+     * const page = await tr.findMany({ sql: 'SELECT * FROM users ORDER BY id DESC LIMIT 10 OFFSET 0' });
+     * console.log(page.items, page.total);
      *
-     * @example <caption>Exemple 2 : Sélection sous forme de listes vectorisées</caption>
-     * const res = await tr.gets({ sql: 'SELECT id, name FROM users', asList: true });
+     * @example <caption>Exemple 2 : strictement local</caption>
+     * const page = await tr.findMany({ sql: 'SELECT id, name FROM users', dataSource: NDataSource.LOCAL });
      */
-    async gets(req = {}) {
-        const result = { dataList: [], countAll: 0, totalRows: 0 };
-        const isLocalOnly = Boolean(req.isLocalOnly || req.N_REQUEST_LOCAL);
-        const sql = req.sql || req.SQL;
-        const params = req.params || req.PARAMS || [];
-        const asList = Boolean(req.asList || req.AsList);
+    async findMany(request = {}) {
+        const query = this.#buildQuery(request, NTableOperation.FIND_MANY);
 
-        // 1. Tenter un rafraîchissement réseau si autorisé et connecté
-        if (!isLocalOnly && this.#isOnline()) {
-            try {
-                const remote = await this.#fetchRemote(req);
-                if (remote && Array.isArray(remote.dataList || remote.DATALIST || remote)) {
-                    const list = remote.dataList || remote.DATALIST || remote;
-                    result.dataList = list;
-                    result.updated = 1;
-                }
-            } catch (err) {
-                NLog.warn(`NTableRequest.gets : repli local après échec distant pour "${this.#table}".`, {
-                    error: err?.message || String(err)
-                });
+        if (query.dataSource !== NDataSource.LOCAL && this.#isOnline()) {
+            const remote = await this.#fetchRemote(query.remotePayload, query.requestKey);
+            const result = NTableRequest.#toListResult(remote, NDataSource.REMOTE);
+            if (result) return result;
+        }
+
+        if (query.dataSource === NDataSource.REMOTE) {
+            return NTableRequest.#emptyList(NDataSource.REMOTE);
+        }
+        return await this.#findManyLocal(query);
+    }
+
+    // =========================================================================
+    // Écritures
+    // =========================================================================
+
+    /**
+     * Insère un enregistrement dans la table.
+     *
+     * @async
+     * @param {Object} [request={}] - Paramètres d'insertion.
+     * @returns {Promise<Object|null>} Enregistrement inséré.
+     *
+     * @example <caption>Exemple 1 : insertion hors-ligne</caption>
+     * const created = await tr.insert({ data: { name: 'Pain de campagne', price: 250 }, dataSource: NDataSource.LOCAL });
+     *
+     * @example <caption>Exemple 2 : insertion via le réseau</caption>
+     * const created = await tr.insert({ data: { name: 'Pain complet', price: 300 } });
+     */
+    async insert(request = {}) {
+        const query = this.#buildQuery(request, NTableOperation.INSERT);
+        if (query.dataSource === NDataSource.LOCAL) {
+            return await this.#insertLocal(query);
+        }
+        return await this.#writeRemote(query);
+    }
+
+    /**
+     * Met à jour des enregistrements de la table.
+     *
+     * @async
+     * @param {Object} [request={}] - Paramètres de mise à jour.
+     * @returns {Promise<Object|null>} Enregistrement mis à jour.
+     *
+     * @example <caption>Exemple 1 : mise à jour hors-ligne</caption>
+     * const updated = await tr.update({ data: { price: 300 }, where: 'id = :id', params: { id: 5 }, dataSource: NDataSource.LOCAL });
+     *
+     * @example <caption>Exemple 2 : mise à jour via le réseau</caption>
+     * const updated = await tr.update({ data: { price: 320 }, where: 'id = :id', params: { id: 5 } });
+     */
+    async update(request = {}) {
+        const query = this.#buildQuery(request, NTableOperation.UPDATE);
+        if (query.dataSource === NDataSource.LOCAL) {
+            return await this.#updateLocal(query);
+        }
+        return await this.#writeRemote(query);
+    }
+
+    /**
+     * Supprime des enregistrements de la table.
+     *
+     * @async
+     * @param {Object} [request={}] - Paramètres de suppression.
+     * @returns {Promise<NTableDeleteResult|null>} Résultat de la suppression.
+     *
+     * @example <caption>Exemple 1 : suppression hors-ligne</caption>
+     * const deleted = await tr.delete({ where: 'id = :id', params: { id: 10 }, dataSource: NDataSource.LOCAL });
+     *
+     * @example <caption>Exemple 2 : suppression via le réseau</caption>
+     * const deleted = await tr.delete({ where: 'id = :id', params: { id: 10 }, id: 10 });
+     */
+    async delete(request = {}) {
+        const query = this.#buildQuery(request, NTableOperation.DELETE);
+        if (query.dataSource === NDataSource.LOCAL) {
+            return await this.#deleteLocal(query);
+        }
+        return await this.#deleteRemote(query);
+    }
+
+    // =========================================================================
+    // Synchronisation & cycle de vie
+    // =========================================================================
+
+    /**
+     * Synchronise les données de la table avec le serveur.
+     *
+     * @async
+     * @param {Object} [request={}] - Paramètres transmis à la synchronisation.
+     * @returns {Promise<boolean>} Résultat de la synchronisation.
+     *
+     * @example <caption>Exemple 1 : synchronisation complète</caption>
+     * const ok = await tr.sync();
+     *
+     * @example <caption>Exemple 2 : synchronisation ciblée par identifiants</caption>
+     * const ok = await tr.sync({ listId: ['1', '2'] });
+     */
+    async sync(request = {}) {
+        return await this.#getSyncEngine().run(request);
+    }
+
+    /**
+     * Diffuse une notification de modification au gestionnaire de requêtes.
+     *
+     * @param {Object} record - Données modifiées à diffuser.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : notifier un enregistrement</caption>
+     * tr.notifyChange({ id: 1, name: 'Alice' });
+     *
+     * @example <caption>Exemple 2 : notifier une suppression</caption>
+     * tr.notifyChange({ id: [1, 2], data: [] });
+     */
+    notifyChange(record) {
+        const manager = this.request();
+        if (manager && typeof manager.toNewEvent === 'function') {
+            manager.toNewEvent(record);
+        }
+    }
+
+    /**
+     * Libère les ressources de l'instance.
+     *
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : libération explicite</caption>
+     * tr.destroy();
+     *
+     * @example <caption>Exemple 2 : libération en fin de cycle</caption>
+     * if (tr) { tr.destroy(); }
+     */
+    destroy() {
+        if (this.#syncEngine) {
+            this.#syncEngine.dispose();
+            this.#syncEngine = null;
+        }
+        this.#dependencies = {};
+        super.destroy();
+    }
+
+    // =========================================================================
+    // Alias dépréciés (compatibilité avec l'ancien code)
+    // =========================================================================
+
+    /**
+     * @deprecated Utiliser {@link NTableRequest#findOne}.
+     * @param {Object} [request={}] - Paramètres de sélection.
+     * @returns {Promise<Object|null>} Enregistrement trouvé.
+     * @example <caption>Exemple 1 : lecture par SQL</caption>
+     * const row = await tr.get({ sql: 'SELECT * FROM users WHERE id = :id', params: { id: 1 } });
+     * @example <caption>Exemple 2 : lecture locale</caption>
+     * const row = await tr.get({ sql: 'SELECT * FROM users WHERE id = :id', params: { id: 1 }, dataSource: NDataSource.LOCAL });
+     */
+    async get(request = {}) { return await this.findOne(request); }
+
+    /**
+     * @deprecated Utiliser {@link NTableRequest#findOne}.
+     * @param {Object} [request={}] - Paramètres de sélection.
+     * @returns {Promise<Object|null>} Enregistrement trouvé.
+     * @example <caption>Exemple 1 : lecture unitaire</caption>
+     * const row = await tr.getData({ sql: 'SELECT * FROM users WHERE id = :id', params: { id: 1 } });
+     * @example <caption>Exemple 2 : lecture locale</caption>
+     * const row = await tr.getData({ sql: 'SELECT * FROM users WHERE id = :id', params: { id: 1 }, dataSource: NDataSource.LOCAL });
+     */
+    async getData(request = {}) { return await this.findOne(request); }
+
+    /**
+     * @deprecated Utiliser {@link NTableRequest#findByPrimaryKey}.
+     * @param {string|number} primaryKeyValue - Valeur de la clé primaire.
+     * @returns {Promise<Object|null>} Enregistrement trouvé.
+     * @example <caption>Exemple 1 : recherche par entier</caption>
+     * const row = await tr.getDataByPrimaryKey(1);
+     * @example <caption>Exemple 2 : recherche par code</caption>
+     * const row = await tr.getDataByPrimaryKey('PRD-1');
+     */
+    async getDataByPrimaryKey(primaryKeyValue) { return await this.findByPrimaryKey(primaryKeyValue); }
+
+    /**
+     * @deprecated Utiliser {@link NTableRequest#findMany}.
+     * @param {Object} [request={}] - Paramètres de sélection multiple.
+     * @returns {Promise<NTableListResult>} Résultat paginé.
+     * @example <caption>Exemple 1 : liste complète</caption>
+     * const page = await tr.gets({ sql: 'SELECT * FROM users' });
+     * @example <caption>Exemple 2 : liste locale</caption>
+     * const page = await tr.gets({ sql: 'SELECT * FROM users', dataSource: NDataSource.LOCAL });
+     */
+    async gets(request = {}) { return await this.findMany(request); }
+
+    /**
+     * @deprecated Utiliser {@link NTableRequest#findMany}.
+     * @param {Object} [request={}] - Paramètres de sélection multiple.
+     * @returns {Promise<NTableListResult>} Résultat paginé.
+     * @example <caption>Exemple 1 : sélection multiple</caption>
+     * const page = await tr.getDatas({ sql: 'SELECT * FROM users' });
+     * @example <caption>Exemple 2 : sélection locale</caption>
+     * const page = await tr.getDatas({ sql: 'SELECT * FROM users', dataSource: NDataSource.LOCAL });
+     */
+    async getDatas(request = {}) { return await this.findMany(request); }
+
+    /**
+     * @deprecated Utiliser {@link NTableRequest#insert}.
+     * @param {Object} [request={}] - Paramètres d'insertion.
+     * @returns {Promise<Object|null>} Enregistrement inséré.
+     * @example <caption>Exemple 1 : insertion réseau</caption>
+     * const created = await tr.insertData({ data: { name: 'Alice' } });
+     * @example <caption>Exemple 2 : insertion locale</caption>
+     * const created = await tr.insertData({ data: { name: 'Alice' }, dataSource: NDataSource.LOCAL });
+     */
+    async insertData(request = {}) { return await this.insert(request); }
+
+    /**
+     * @deprecated Utiliser {@link NTableRequest#update}.
+     * @param {Object} [request={}] - Paramètres de mise à jour.
+     * @returns {Promise<Object|null>} Enregistrement mis à jour.
+     * @example <caption>Exemple 1 : mise à jour réseau</caption>
+     * const updated = await tr.updateData({ data: { name: 'Bob' } });
+     * @example <caption>Exemple 2 : mise à jour locale</caption>
+     * const updated = await tr.updateData({ data: { name: 'Bob' }, where: 'id = :id', params: { id: 1 }, dataSource: NDataSource.LOCAL });
+     */
+    async updateData(request = {}) { return await this.update(request); }
+
+    /**
+     * @deprecated Utiliser {@link NTableRequest#delete}.
+     * @param {Object} [request={}] - Paramètres de suppression.
+     * @returns {Promise<NTableDeleteResult|null>} Résultat de suppression.
+     * @example <caption>Exemple 1 : suppression réseau</caption>
+     * const res = await tr.deleteData({ id: 1 });
+     * @example <caption>Exemple 2 : suppression locale</caption>
+     * const res = await tr.deleteData({ where: 'id = :id', params: { id: 1 }, dataSource: NDataSource.LOCAL });
+     */
+    async deleteData(request = {}) { return await this.delete(request); }
+
+    /**
+     * @deprecated Utiliser {@link NTableRequest#sync}.
+     * @param {Object} [request={}] - Paramètres de synchronisation.
+     * @returns {Promise<boolean>} Résultat de la synchronisation.
+     * @example <caption>Exemple 1 : synchronisation complète</caption>
+     * const ok = await tr.syncDatas();
+     * @example <caption>Exemple 2 : synchronisation ciblée</caption>
+     * const ok = await tr.syncDatas({ listId: ['1'] });
+     */
+    async syncDatas(request = {}) { return await this.sync(request); }
+
+    /**
+     * @deprecated Utiliser {@link NTableRequest#notifyChange}.
+     * @param {Object} record - Enregistrement modifié.
+     * @returns {void}
+     * @example <caption>Exemple 1 : notifier un objet</caption>
+     * tr.toNewEvent({ id: 1 });
+     * @example <caption>Exemple 2 : notifier une suppression</caption>
+     * tr.toNewEvent({ id: [1], data: [] });
+     */
+    toNewEvent(record) { return this.notifyChange(record); }
+
+    // =========================================================================
+    // Construction et normalisation des requêtes
+    // =========================================================================
+
+    /**
+     * Construit la requête normalisée.
+     *
+     * @private
+     * @param {Object} request - Requête brute.
+     * @param {string} fallbackOperation - Opération par défaut.
+     * @returns {NTableQuery} Requête normalisée.
+     *
+     * @example <caption>Exemple 1 : requête de lecture</caption>
+     * // const query = this.#buildQuery({ sql: 'SELECT * FROM users' }, NTableOperation.FIND_MANY);
+     *
+     * @example <caption>Exemple 2 : requête d'insertion</caption>
+     * // const query = this.#buildQuery({ data: { name: 'Alice' } }, NTableOperation.INSERT);
+     */
+    #buildQuery(request, fallbackOperation) {
+        const source = NTableRequest.#isPlainObject(request) ? request : {};
+        const operation = NTableRequest.#resolveOperation(source, fallbackOperation);
+
+        const params = NJson.get(source, NTableLocalKey.PARAMS, null);
+        const countParams = NJson.get(source, NTableLocalKey.COUNT_PARAMS, null);
+        const data = NJson.get(source, 'data', null);
+        const files = NJson.get(source, NTableLocalKey.FILES, null);
+        const fileFields = NJson.get(source, 'fileFields', null)
+            ?? NJson.get(this.#syncInfo(), 'fileFields', null)
+            ?? null;
+        const asList = NJson.getBoolean(source, 'asList', false);
+
+        const remotePayload = NTableRequest.#stripLocalKeys(source);
+        if (!NTableRequest.#hasValidType(NJson.get(remotePayload, 'type', null))) {
+            NJson.set(remotePayload, 'type', operation);
+        }
+
+        return Object.freeze({
+            operation,
+            dataSource: NTableRequest.#resolveDataSource(source),
+            sql: NJson.getString(source, NTableLocalKey.SQL, ''),
+            params,
+            countSql: NJson.getString(source, NTableLocalKey.COUNT_SQL, ''),
+            countParams,
+            where: NJson.getString(source, NTableLocalKey.WHERE, ''),
+            data: NTableRequest.#isPlainObject(data) ? data : null,
+            requestKey: NJson.getString(source, NTableLocalKey.REQUEST_KEY, ''),
+            asList,
+            fileFields: NArray.isArray(fileFields) ? fileFields : null,
+            files: NArray.isArray(files) ? files : null,
+            remotePayload
+        });
+    }
+
+    /**
+     * Détermine la source de données demandée par la requête.
+     * @private
+     * @param {Object} request - Requête brute.
+     * @returns {string} Valeur de `NDataSource`.
+     *
+     * @example <caption>Exemple 1 : source locale</caption>
+     * // NTableRequest.#resolveDataSource({ dataSource: 'local' });
+     *
+     * @example <caption>Exemple 2 : source par défaut</caption>
+     * // NTableRequest.#resolveDataSource({});
+     */
+    static #resolveDataSource(request) {
+        const explicit = NStr.trim(NJson.getString(request, NTableLocalKey.DATA_SOURCE, ''));
+        if (Object.values(NDataSource).includes(explicit)) {
+            return explicit;
+        }
+        return NDataSource.AUTO;
+    }
+
+    /**
+     * Extrait le type d'opération normalisé depuis `type`.
+     * @private
+     * @param {Object} request - Requête brute.
+     * @param {string} fallback - Valeur par défaut.
+     * @returns {string} Opération.
+     *
+     * @example <caption>Exemple 1 : type en chaîne</caption>
+     * // NTableRequest.#resolveOperation({ type: 'GET' }, NTableOperation.FIND_ONE);
+     *
+     * @example <caption>Exemple 2 : type en tableau</caption>
+     * // NTableRequest.#resolveOperation({ type: ['INSERT', 'users'] }, NTableOperation.FIND_ONE);
+     */
+    static #resolveOperation(request, fallback) {
+        if (!NTableRequest.#isPlainObject(request)) return fallback;
+        const raw = NJson.get(request, 'type', null);
+        if (NStr.isString(raw)) {
+            return NStr.toUpper(NStr.trim(raw)) || fallback;
+        }
+        if (NArray.isArray(raw)) {
+            const knownOperations = Object.values(NTableOperation);
+            let firstText = '';
+            for (const item of raw) {
+                if (!NStr.isString(item)) continue;
+                const clean = NStr.toUpper(NStr.trim(item));
+                if (NStr.isEmpty(clean)) continue;
+                if (!firstText) firstText = clean;
+                if (knownOperations.includes(clean)) return clean;
             }
+            return firstText || fallback;
         }
-
-        // 2. Si aucune donnée distante ou en mode local, lire la base SQL locale
-        if (result.dataList.length === 0 && sql) {
-            const rows = asList
-                ? await this.db.sql.selectAsList(sql, params)
-                : await this.db.sql.select(sql, params);
-
-            result.dataList = rows || [];
-
-            // Calcul du compte
-            const sqlCount = req.sqlCount || req.SQLCOUNT || `SELECT COUNT(\`${this.#primaryKey}\`) AS countAll FROM \`${this.#table}\``;
-            const countRow = await this.db.sql.selectOne(sqlCount, req.paramsCount || params);
-            result.countAll = countRow ? Number(countRow.countAll || countRow.COUNTALL || 0) : result.dataList.length;
-
-            result.totalRows = await this.db.sql.countRows(this.#table);
-        }
-
-        return result;
+        return fallback;
     }
 
     /**
-     * Alias de la méthode `gets`.
+     * Vérifie que la valeur de `type` est une chaîne ou un tableau valide.
+     * @private
+     * @param {any} value - Valeur de `type`.
+     * @returns {boolean} Résultat du contrôle.
      *
-     * @async
-     * @method getDatas
-     * @param {Object} req - Paramètres de la sélection.
-     * @returns {Promise<Object>}
+     * @example <caption>Exemple 1 : contrôle d'une chaîne</caption>
+     * // NTableRequest.#hasValidType('GET');
      *
-     * @example <caption>Exemple 1 : Obtenir une collection d'enregistrements</caption>
-     * const rows = await tr.getDatas({ sql: 'SELECT * FROM products WHERE price > 100' });
-     *
-     * @example <caption>Exemple 2 : Avec paramètre nommé</caption>
-     * const rows = await tr.getDatas({ sql: 'SELECT * FROM logs WHERE level = :lvl', params: { lvl: 'warn' } });
+     * @example <caption>Exemple 2 : contrôle d'un tableau</caption>
+     * // NTableRequest.#hasValidType(['GET', 'users']);
      */
-    async getDatas(req = {}) {
-        return this.gets(req);
+    static #hasValidType(value) {
+        if (NStr.isString(value)) {
+            return !NStr.isEmpty(NStr.trim(value));
+        }
+        return NArray.isArray(value) && value.length > 0;
+    }
+
+    /**
+     * Extrait la charge utile réseau de la requête.
+     * @private
+     * @param {Object} request - Requête brute.
+     * @returns {Object} Charge utile réseau.
+     *
+     * @example <caption>Exemple 1 : filtrer les clés locales</caption>
+     * // NTableRequest.#stripLocalKeys({ type: 'GET', sql: 'SELECT 1' });
+     *
+     * @example <caption>Exemple 2 : requête simple</caption>
+     * // NTableRequest.#stripLocalKeys({ type: 'INSERT', data: { name: 'Alice' } });
+     */
+    static #stripLocalKeys(request) {
+        return NJson.omit(request, NTableRequest.#LOCAL_ONLY_KEYS);
     }
 
     // =========================================================================
-    // Mutations (Insert, Update, Delete)
+    // Lectures locales
     // =========================================================================
 
     /**
-     * Insère un nouvel enregistrement dans la table.
-     * Gère l'écriture locale avec statut de synchronisation (`n_local = 2`) et déclenche
-     * la synchronisation distante en tâche de fond si le réseau est disponible.
+     * Exécute une sélection multiple dans la base locale.
+     * @private
+     * @param {NTableQuery} query - Requête normalisée.
+     * @returns {Promise<NTableListResult>} Résultat paginé local.
      *
-     * @async
-     * @method insert
-     * @param {Object} req - Paramètres d'insertion.
-     * @param {Object} req.data - Données à insérer.
-     * @param {boolean} [req.isLocalOnly=false] - Forcer l'insertion uniquement locale.
-     * @returns {Promise<Object|null>} Objet inséré contenant son nouvel ID.
+     * @example <caption>Exemple 1 : sélection locale complète</caption>
+     * // await this.#findManyLocal(query);
      *
-     * @example <caption>Exemple 1 : Insertion standard</caption>
-     * const created = await tr.insert({ data: { name: 'Pain de campagne', price: 250 } });
-     * console.log('Créé avec ID :', created.id);
-     *
-     * @example <caption>Exemple 2 : Insertion strictement locale</caption>
-     * const localOnly = await tr.insert({ data: { name: 'Brouillon' }, isLocalOnly: true });
+     * @example <caption>Exemple 2 : sélection locale avec comptage</caption>
+     * // await this.#findManyLocal(pagedQuery);
      */
-    async insert(req = {}) {
-        const data = req.data || req.DATA;
-        if (!NJson.isPlainObject(data)) {
+    async #findManyLocal(query) {
+        const sql = this.sql;
+        if (!sql || !query.sql || !this.#hasValidTable()) {
+            return NTableRequest.#emptyList(NDataSource.LOCAL);
+        }
+
+        const params = query.params ?? [];
+        const rows = query.asList
+            ? await sql.selectAsList(query.sql, params)
+            : await sql.select(query.sql, params);
+        const items = NArray.isArray(rows) ? rows : [];
+
+        const countSql = query.countSql || `SELECT COUNT(${this.#quotedKey}) AS total FROM ${this.#quotedTable}`;
+        const countParams = query.countSql ? (query.countParams ?? params) : [];
+        const countRow = await sql.selectOne(countSql, countParams);
+        const total = countRow
+            ? NNumber.toInt(NJson.get(countRow, 'total', null) ?? NJson.get(countRow, 'countAll', null), items.length)
+            : items.length;
+
+        return {
+            items,
+            total,
+            tableTotal: NNumber.toInt(await sql.countRows(this.#table), 0),
+            isUpToDate: query.dataSource === NDataSource.LOCAL || !this.#isOnline(),
+            origin: NDataSource.LOCAL
+        };
+    }
+
+    /**
+     * Convertit une réponse serveur en résultat de liste normalisé.
+     * @private
+     * @param {any} raw - Réponse brute.
+     * @param {string} origin - Valeur de `NDataSource`.
+     * @returns {NTableListResult|null} Résultat de liste.
+     *
+     * @example <caption>Exemple 1 : réponse paginée</caption>
+     * // NTableRequest.#toListResult({ items: [], total: 0 }, NDataSource.REMOTE);
+     *
+     * @example <caption>Exemple 2 : réponse sous forme de tableau</caption>
+     * // NTableRequest.#toListResult([{ id: 1 }], NDataSource.REMOTE);
+     */
+    static #toListResult(raw, origin) {
+        if (!raw) return null;
+        const items = NArray.isArray(raw)
+            ? raw
+            : (NJson.get(raw, 'items', null) ?? NJson.get(raw, 'dataList', null));
+        if (!NArray.isArray(items)) return null;
+        return {
+            items,
+            total: NNumber.toInt(NJson.get(raw, 'total', null) ?? NJson.get(raw, 'countAll', null), items.length),
+            tableTotal: NNumber.toInt(NJson.get(raw, 'tableTotal', null) ?? NJson.get(raw, 'totalRows', null), items.length),
+            isUpToDate: true,
+            origin
+        };
+    }
+
+    /**
+     * Construit un résultat de liste vide.
+     * @private
+     * @param {string} origin - Valeur de `NDataSource`.
+     * @returns {NTableListResult} Résultat vide.
+     *
+     * @example <caption>Exemple 1 : repli local</caption>
+     * // NTableRequest.#emptyList(NDataSource.LOCAL);
+     *
+     * @example <caption>Exemple 2 : repli réseau</caption>
+     * // NTableRequest.#emptyList(NDataSource.REMOTE);
+     */
+    static #emptyList(origin) {
+        return { items: [], total: 0, tableTotal: 0, isUpToDate: false, origin };
+    }
+
+    // =========================================================================
+    // Écritures locales (mode hors-ligne)
+    // =========================================================================
+
+    /**
+     * Insère un enregistrement en base locale.
+     * @private
+     * @param {NTableQuery} query - Requête normalisée.
+     * @returns {Promise<Object|null>} Enregistrement inséré.
+     *
+     * @example <caption>Exemple 1 : insertion locale simple</caption>
+     * // await this.#insertLocal(query);
+     *
+     * @example <caption>Exemple 2 : insertion locale avec fichiers</caption>
+     * // await this.#insertLocal(fileQuery);
+     */
+    async #insertLocal(query) {
+        if (!this.#hasValidTable()) return null;
+        if (!query.data) {
             NLog.error('NTableRequest.insert : le champ data est obligatoire.', {
-                code: 'INVALID_DATA',
-                req
+                code: NTableErrorCode.INVALID_DATA,
+                request: query
             });
             return null;
         }
+        const sql = this.sql;
+        if (!sql) return null;
 
-        const isLocalOnly = Boolean(req.isLocalOnly || req.N_REQUEST_LOCAL);
-        const record = { ...data };
-
-        // 1. Insertion locale
-        const insertedId = await this.db.sql.insert(this.#table, record);
-
-        let finalRecord = null;
-        if (insertedId) {
-            finalRecord = await this.db.sql.selectOne(
-                `SELECT * FROM \`${this.#table}\` WHERE \`${this.#primaryKey}\` = :id LIMIT 1`,
-                { id: insertedId }
-            );
+        const record = NJson.omit(query.data, []);
+        await this.#reconcileFileFields(record, query.fileFields, query.files);
+        if (this.#tracksSyncState()) {
+            NJson.set(record, NTableColumn.SYNC_STATE, NSyncState.PENDING_INSERT);
         }
 
-        if (this.#syncEnabled && this.synchronizer) {
-            await this.synchronizer.trackChange(
-                this.#getSyncCollectionId(),
-                'create',
-                finalRecord || record
-            );
+        const insertedId = await sql.insert(this.#table, record);
+        if (insertedId === null || insertedId === undefined || insertedId === false) {
+            return null;
         }
 
-        // 2. Synchronisation distante immédiate si en ligne et non restreint
-        if (!isLocalOnly && this.#isOnline()) {
-            this.syncDatas().catch((err) => {
-                NLog.warn(`NTableRequest.insert : échec de synchronisation automatique.`, {
-                    error: err?.message || String(err)
-                });
-            });
-        }
-
-        return finalRecord || record;
+        const primaryKeyValue = NJson.has(record, this.#primaryKey)
+            ? NJson.get(record, this.#primaryKey, null)
+            : insertedId;
+        const saved = (await this.#findRowByKey(sql, primaryKeyValue))
+            ?? NJson.set(NJson.omit(record, []), this.#primaryKey, primaryKeyValue);
+        await this.#recordJournal({
+            recordId: NJson.has(saved, this.#primaryKey) ? NJson.get(saved, this.#primaryKey, primaryKeyValue) : primaryKeyValue,
+            type: NJournalEventType.INSERT
+        });
+        this.#scheduleSync();
+        this.notifyChange(saved);
+        return saved;
     }
 
     /**
-     * Alias de la méthode `insert`.
+     * Met à jour un enregistrement en base locale.
+     * @private
+     * @param {NTableQuery} query - Requête normalisée.
+     * @returns {Promise<Object|null>} Enregistrement mis à jour.
      *
-     * @async
-     * @method insertData
-     * @param {Object} req - Paramètres d'insertion.
-     * @returns {Promise<Object|null>}
+     * @example <caption>Exemple 1 : mise à jour locale simple</caption>
+     * // await this.#updateLocal(query);
      *
-     * @example <caption>Exemple 1 : Insérer un utilisateur</caption>
-     * const user = await tr.insertData({ data: { username: 'alice', email: 'alice@test.com' } });
-     *
-     * @example <caption>Exemple 2 : Insertion d'un article</caption>
-     * const art = await tr.insertData({ data: { title: 'Nouvel article', content: 'Texte...' } });
+     * @example <caption>Exemple 2 : mise à jour locale avec fichiers</caption>
+     * // await this.#updateLocal(fileQuery);
      */
-    async insertData(req = {}) {
-        return this.insert(req);
-    }
-
-    /**
-     * Met à jour des enregistrements dans la table selon une condition.
-     * Enregistre le changement auprès du `NDataSynchronizer` si activé.
-     *
-     * @async
-     * @method update
-     * @param {Object} req - Paramètres de mise à jour.
-     * @param {Object} req.data - Données à modifier.
-     * @param {string} req.where - Clause conditionnelle SQL (ex: 'id = :id').
-     * @param {Array|Object} [req.params] - Paramètres de la condition.
-     * @param {boolean} [req.isLocalOnly=false] - Forcer uniquement local.
-     * @returns {Promise<number>} Nombre de lignes modifiées.
-     *
-     * @example <caption>Exemple 1 : Mettre à jour un produit par son ID</caption>
-     * const updated = await tr.update({ data: { price: 300 }, where: 'id = :id', params: { id: 5 } });
-     * console.log(`${updated} ligne(s) modifiée(s)`);
-     *
-     * @example <caption>Exemple 2 : Mise à jour avec paramètres nommés</caption>
-     * await tr.update({ data: { active: 1 }, where: 'code = :code', params: { code: 'ABC' } });
-     */
-    async update(req = {}) {
-        const data = req.data || req.DATA;
-        const where = req.where || req.WHERE;
-        const params = req.params || req.PARAMS || {};
-        const isLocalOnly = Boolean(req.isLocalOnly || req.N_REQUEST_LOCAL);
-
-        if (!data || !where) {
+    async #updateLocal(query) {
+        if (!this.#hasValidTable()) return null;
+        if (!query.data || !query.where) {
             NLog.error('NTableRequest.update : data et where sont obligatoires.', {
-                code: 'INVALID_UPDATE_REQUEST',
-                req
+                code: NTableErrorCode.INVALID_UPDATE_REQUEST,
+                request: query
             });
-            return 0;
+            return null;
         }
+        const sql = this.sql;
+        if (!sql) return null;
 
-        const affectedRows = await this.db.sql.update(this.#table, data, where, params);
+        const previous = await sql.selectOne(
+            `SELECT * FROM ${this.#quotedTable} WHERE ${query.where} LIMIT 1`,
+            query.params ?? {}
+        );
+        if (!this.#hasPrimaryKey(previous)) return null;
 
-        if (this.#syncEnabled && affectedRows > 0 && this.synchronizer) {
-            const updatedRows = await this.db.sql.select(
-                `SELECT * FROM \`${this.#table}\` WHERE ${where}`,
-                params
+        const recordId = NJson.get(previous, this.#primaryKey, null);
+        const changes = NJson.omit(query.data, []);
+        await this.#reconcileFileFields(changes, query.fileFields, query.files, previous);
+
+        if (this.#tracksSyncState()) {
+            NJson.set(
+                changes,
+                NTableColumn.SYNC_STATE,
+                NTableRequest.#syncStateOf(previous) === NSyncState.PENDING_INSERT
+                    ? NSyncState.PENDING_INSERT
+                    : NSyncState.PENDING_UPDATE
             );
-            const colId = this.#getSyncCollectionId();
-            for (const row of updatedRows || []) {
-                await this.synchronizer.trackChange(colId, 'update', row);
-            }
         }
 
-        if (!isLocalOnly && affectedRows > 0 && this.#isOnline()) {
-            this.syncDatas().catch(() => { });
-        }
+        const affectedRows = await sql.update(this.#table, changes, `${this.#quotedKey} = :id`, { id: recordId });
+        if (!(affectedRows > 0)) return null;
 
-        return affectedRows;
+        const updated = await this.#findRowByKey(sql, recordId);
+        if (!this.#hasPrimaryKey(updated)) return null;
+
+        await this.#recordJournal({ recordId, type: NJournalEventType.UPDATE, before: previous, after: updated });
+        await this.#releaseFileLinks(previous, query.fileFields, updated);
+        this.#scheduleSync();
+        this.notifyChange(updated);
+        return updated;
     }
 
     /**
-     * Alias de la méthode `update`.
+     * Supprime des enregistrements en base locale.
+     * @private
+     * @param {NTableQuery} query - Requête normalisée.
+     * @returns {Promise<NTableDeleteResult|null>} Résultat de suppression.
      *
-     * @async
-     * @method updateData
-     * @param {Object} req - Paramètres de mise à jour.
-     * @returns {Promise<number>}
+     * @example <caption>Exemple 1 : suppression locale simple</caption>
+     * // await this.#deleteLocal(query);
      *
-     * @example <caption>Exemple 1 : Mettre à jour des données</caption>
-     * await tr.updateData({ data: { status: 'validated' }, where: 'id = :id', params: { id: 1 } });
-     *
-     * @example <caption>Exemple 2 : Mise à jour groupée</caption>
-     * await tr.updateData({ data: { read: 1 }, where: 'read = :r', params: { r: 0 } });
+     * @example <caption>Exemple 2 : suppression locale avec fichiers</caption>
+     * // await this.#deleteLocal(fileQuery);
      */
-    async updateData(req = {}) {
-        return this.update(req);
-    }
-
-    /**
-     * Supprime des enregistrements de la table selon une condition.
-     * Enregistre les identifiants supprimés pour synchronisation distante des suppressions.
-     *
-     * @async
-     * @method delete
-     * @param {Object} req - Paramètres de suppression.
-     * @param {string} req.where - Clause conditionnelle SQL de suppression (avec paramètres nommés).
-     * @param {Object} [req.params={}] - Paramètres nommés de la clause.
-     * @param {boolean} [req.isLocalOnly=false] - Forcer uniquement local.
-     * @returns {Promise<number>} Nombre de lignes supprimées.
-     *
-     * @example <caption>Exemple 1 : Supprimer par ID</caption>
-     * const deleted = await tr.delete({ where: 'id = :id', params: { id: 10 } });
-     * console.log('Lignes supprimées :', deleted);
-     *
-     * @example <caption>Exemple 2 : Supprimer selon une condition nommée</caption>
-     * await tr.delete({ where: 'expired_at < :now', params: { now: Date.now() } });
-     */
-    async delete(req = {}) {
-        const where = req.where || req.WHERE;
-        const params = req.params || req.PARAMS || {};
-        const isLocalOnly = Boolean(req.isLocalOnly || req.N_REQUEST_LOCAL);
-
-        if (!where) {
+    async #deleteLocal(query) {
+        if (!this.#hasValidTable()) return null;
+        if (!query.where) {
             NLog.error('NTableRequest.delete : la clause where est obligatoire.', {
-                code: 'INVALID_DELETE_REQUEST',
-                req
+                code: NTableErrorCode.INVALID_DELETE_REQUEST,
+                request: query
             });
-            return 0;
+            return null;
         }
+        const sql = this.sql;
+        if (!sql) return null;
 
-        // Enregistrer les IDs à supprimer pour la synchronisation distante
-        const selectCols = this.#syncEnabled ? '*' : `\`${this.#primaryKey}\``;
-        const toDeleteRows = await this.db.sql.select(
-            `SELECT ${selectCols} FROM \`${this.#table}\` WHERE ${where}`,
-            params
+        const rows = await sql.select(
+            `SELECT * FROM ${this.#quotedTable} WHERE ${query.where}`,
+            query.params ?? {}
         );
 
-        const affectedRows = await this.db.sql.delete(this.#table, where, params);
+        const deletedIds = [];
+        const deletedRows = [];
+        const serverPendingDeleteIds = [];
+        for (const row of NArray.isArray(rows) ? rows : []) {
+            const recordId = NJson.get(row, this.#primaryKey, null);
+            if (recordId === null || recordId === undefined) continue;
 
-        if (affectedRows > 0 && toDeleteRows.length > 0) {
-            if (this.#syncEnabled && this.synchronizer) {
-                const colId = this.#getSyncCollectionId();
-                const versionField = this.#syncConfig.versionField || 'version';
-                for (const row of toDeleteRows) {
-                    await this.synchronizer.trackChange(colId, 'delete', row[this.#primaryKey], {
-                        baseVersion: row[versionField] ?? null
-                    });
+            const syncState = NTableRequest.#syncStateOf(row);
+            const affectedRows = await sql.delete(this.#table, `${this.#quotedKey} = :id`, { id: recordId });
+            if (!(affectedRows > 0)) continue;
+
+            deletedIds.push(recordId);
+            deletedRows.push(row);
+            if (syncState !== NSyncState.PENDING_INSERT) {
+                serverPendingDeleteIds.push(recordId);
+            }
+            await this.#recordJournal({ recordId, type: NJournalEventType.DELETE, before: row, after: null });
+            await this.#releaseFileLinks(row, query.fileFields);
+        }
+
+        if (deletedIds.length === 0) return null;
+
+        if (this.#syncInfo() && serverPendingDeleteIds.length > 0) {
+            const syncStore = this.#port('syncStore');
+            if (syncStore) await syncStore.addPendingDeletes(this.#table, serverPendingDeleteIds);
+        }
+
+        const result = { [this.#primaryKey]: deletedIds, data: deletedRows };
+        this.#scheduleSync();
+        this.notifyChange(result);
+        return result;
+    }
+
+    // =========================================================================
+    // Écritures réseau
+    // =========================================================================
+
+    /**
+     * Envoie une insertion ou mise à jour au serveur et persiste la réponse.
+     * @private
+     * @param {NTableQuery} query - Requête normalisée.
+     * @returns {Promise<Object|null>} Enregistrement persisté.
+     *
+     * @example <caption>Exemple 1 : écriture distante</caption>
+     * // await this.#writeRemote(query);
+     *
+     * @example <caption>Exemple 2 : écriture distante avec fichiers</caption>
+     * // await this.#writeRemote(fileQuery);
+     */
+    async #writeRemote(query) {
+        if (!this.#isOnline()) return null;
+
+        const response = await this.#fetchRemote(query.remotePayload, '', query.files);
+        if (!this.#hasPrimaryKey(response)) {
+            return response ?? null;
+        }
+
+        const stored = await this.#persistRemoteRecord(response);
+        await this.#completeJournalEntry(NJson.get(stored, this.#primaryKey, null), NJournalStatus.DONE);
+        this.notifyChange(stored);
+        return stored;
+    }
+
+    /**
+     * Supprime des enregistrements sur le serveur puis en base locale.
+     * @private
+     * @param {NTableQuery} query - Requête normalisée.
+     * @returns {Promise<Object|null>} Réponse serveur.
+     *
+     * @example <caption>Exemple 1 : suppression distante standard</caption>
+     * // await this.#deleteRemote(query);
+     *
+     * @example <caption>Exemple 2 : confirmation de suppression synchronisée</caption>
+     * // await this.#deleteRemote(syncDeleteQuery);
+     */
+    async #deleteRemote(query) {
+        if (!this.#isOnline()) return null;
+
+        const response = await this.#fetchRemote(query.remotePayload);
+        if (!this.#hasPrimaryKey(response)) {
+            return response ?? null;
+        }
+
+        const deletedIds = NTableRequest.#toArray(NJson.get(response, this.#primaryKey, null));
+        for (const recordId of deletedIds) {
+            await this.#completeJournalEntry(recordId, NJournalStatus.DELETED);
+        }
+
+        const sql = this.sql;
+        if (sql && query.operation !== NTableOperation.SYNC_DELETE) {
+            for (const recordId of deletedIds) {
+                await sql.delete(this.#table, `${this.#quotedKey} = :id`, { id: recordId });
+            }
+        }
+
+        this.notifyChange(response);
+        return response;
+    }
+
+    // =========================================================================
+    // Fichiers liés aux enregistrements (comptage de références)
+    // =========================================================================
+
+    /**
+     * Prépare et normalise les colonnes de fichiers avant une écriture locale.
+     * @private
+     * @param {Object} record - Données à écrire.
+     * @param {Array<string>|null} fileFields - Colonnes de fichiers.
+     * @param {Array|null} uploads - Fichiers fournis avec la requête.
+     * @param {Object|null} [previousRow=null] - Ligne avant modification.
+     * @returns {Promise<void>}
+     *
+     * @example <caption>Exemple 1 : réconcilier à l'insertion</caption>
+     * // await this.#reconcileFileFields(record, ['photo'], uploads);
+     *
+     * @example <caption>Exemple 2 : réconcilier à la mise à jour</caption>
+     * // await this.#reconcileFileFields(changes, ['photo'], uploads, previousRow);
+     */
+    async #reconcileFileFields(record, fileFields, uploads, previousRow = null) {
+        if (!fileFields) return;
+        const fileStore = this.#port('fileStore');
+
+        for (const field of fileFields) {
+            if (!NJson.has(record, field)) continue;
+
+            const previousLinks = new Set(NFileLinks.split(NJson.get(previousRow, field, null)));
+            const resolved = [];
+
+            for (const link of NFileLinks.split(NJson.get(record, field, null))) {
+                let storedName = fileStore ? await NTableRequest.#saveUploadedFile(fileStore, link, uploads) : '';
+                if (!storedName) {
+                    const isNewReference = !previousLinks.has(link);
+                    if (fileStore && isNewReference && await fileStore.has(link)) {
+                        await fileStore.retain(link);
+                    }
+                    storedName = link;
                 }
-            } else {
-                const deletedIds = toDeleteRows.map((r) => r[this.#primaryKey]);
-                await this.#recordDeletedIds(deletedIds);
+                resolved.push(storedName);
             }
-
-            if (!isLocalOnly && this.#isOnline()) {
-                this.syncDatas().catch(() => { });
-            }
+            NJson.set(record, field, NFileLinks.join(resolved));
         }
-
-        return affectedRows;
     }
 
     /**
-     * Alias de la méthode `delete`.
+     * Enregistre dans le stockage local le fichier associé au lien donné.
+     * @private
+     * @param {Object} fileStore - Stockage de fichiers.
+     * @param {string} link - Lien recherché.
+     * @param {Array|null} uploads - Fichiers fournis avec la requête.
+     * @returns {Promise<string>} Nom stocké.
      *
-     * @async
-     * @method deleteData
-     * @param {Object} req - Paramètres de suppression.
-     * @returns {Promise<number>}
+     * @example <caption>Exemple 1 : sauvegarder un upload correspondant</caption>
+     * // await NTableRequest.#saveUploadedFile(fileStore, 'blob://1', uploads);
      *
-     * @example <caption>Exemple 1 : Supprimer une donnée</caption>
-     * await tr.deleteData({ where: 'id = :id', params: { id: 4 } });
-     *
-     * @example <caption>Exemple 2 : Supprimer selon une condition</caption>
-     * await tr.deleteData({ where: 'active = :a', params: { a: 0 } });
+     * @example <caption>Exemple 2 : appel avec liste vide</caption>
+     * // await NTableRequest.#saveUploadedFile(fileStore, 'a.png', []);
      */
-    async deleteData(req = {}) {
-        return this.delete(req);
-    }
-
-    // =========================================================================
-    // Synchronisation Bidirectionnelle
-    // =========================================================================
-
-    /**
-     * Active et configure la synchronisation bidirectionnelle de la table via `NDataSynchronizer`.
-     * Enregistre la collection associée et attache les écouteurs `'apply'` et `'confirmed'`.
-     *
-     * @method enableSync
-     * @param {Object} [config={}] - Configuration de synchronisation de la collection.
-     * @param {string} [config.collection] - Identifiant de collection (nom de la table par défaut).
-     * @param {string} [config.endpoint] - URL ou chemin d'endpoint distant (`/api/<table>` par défaut).
-     * @param {string} [config.versionField='version'] - Champ de version utilisé pour la détection de conflits.
-     * @param {'serverWins'|'clientWins'|'manual'|'merge'} [config.conflictStrategy='serverWins'] - Stratégie de résolution de conflits.
-     * @param {Function} [config.mergeResolver] - Fonction de fusion personnalisée pour la stratégie `'merge'`.
-     * @param {number} [config.batchSize=50] - Taille de lot Push.
-     * @param {number} [config.pullLimit=100] - Taille de page Pull.
-     * @param {number} [config.maxPages=50] - Nombre maximal de pages Pull par cycle.
-     * @returns {this} L'instance courante pour chaînage.
-     *
-     * @example <caption>Exemple 1 : Activer la synchronisation avec endpoint personnalisé</caption>
-     * tr.enableSync({ endpoint: '/sync/clients', conflictStrategy: 'serverWins' });
-     *
-     * @example <caption>Exemple 2 : Activer la synchronisation avec stratégie de fusion</caption>
-     * tr.enableSync({
-     *     endpoint: '/sync/produits',
-     *     conflictStrategy: 'merge',
-     *     mergeResolver: ({ clientRecord, serverRecord }) => ({ ...serverRecord, ...clientRecord })
-     * });
-     */
-    enableSync(config = {}) {
-        const cfg = NJson.isPlainObject(config) ? config : {};
-        this.#syncConfig = {
-            collection: NJson.getString(cfg, 'collection', '').trim() || this.#table,
-            endpoint: NJson.getString(cfg, 'endpoint', '').trim() || `/api/${this.#table}`,
-            primaryKey: NJson.getString(cfg, 'primaryKey', '').trim() || this.#primaryKey,
-            versionField: NJson.getString(cfg, 'versionField', '').trim() || 'version',
-            conflictStrategy: NJson.getString(cfg, 'conflictStrategy', 'serverWins') || 'serverWins',
-            mergeResolver: typeof cfg.mergeResolver === 'function' ? cfg.mergeResolver : undefined,
-            batchSize: cfg.batchSize,
-            pullLimit: cfg.pullLimit,
-            maxPages: cfg.maxPages,
-            enabled: true
-        };
-        this.#syncEnabled = true;
-        this.#bindSynchronizer();
-        return this;
+    static async #saveUploadedFile(fileStore, link, uploads) {
+        if (!NArray.isArray(uploads)) return '';
+        const upload = uploads.find((item) => NJson.getString(item, 'url', '') === link);
+        const file = NJson.get(upload, 'file', null);
+        if (!file) return '';
+        const fileName = NJson.getString(file, 'name', '') || NJson.getString(upload, 'name', '');
+        const isBrowserFile = (typeof File !== 'undefined' && file instanceof File)
+            || (typeof Blob !== 'undefined' && file instanceof Blob);
+        const isNodeFile = NJson.isNJson(file) && !NStr.isEmpty(fileName);
+        if (!isBrowserFile && !isNodeFile) return '';
+        return (await fileStore.save(fileName, file)) || '';
     }
 
     /**
-     * Désactive la synchronisation via `NDataSynchronizer` pour cette table,
-     * détache les écouteurs et désenregistre la collection du synchroniseur.
+     * Retire une référence sur les fichiers détachés de la ligne.
+     * @private
+     * @param {Object} previousRow - Ligne avant modification ou suppression.
+     * @param {Array<string>|null} fileFields - Colonnes de fichiers.
+     * @param {Object|null} [currentRow=null] - Ligne après modification.
+     * @returns {Promise<void>}
      *
-     * @method disableSync
-     * @returns {this} L'instance courante pour chaînage.
+     * @example <caption>Exemple 1 : libérer à la suppression</caption>
+     * // await this.#releaseFileLinks(oldRow, ['photo']);
      *
-     * @example <caption>Exemple 1 : Désactiver la synchronisation de la table</caption>
-     * tr.disableSync();
-     * console.log(tr.syncEnabled); // false
-     *
-     * @example <caption>Exemple 2 : Désactivation chaînée</caption>
-     * tr.disableSync();
+     * @example <caption>Exemple 2 : libérer après mise à jour</caption>
+     * // await this.#releaseFileLinks(oldRow, ['photo'], newRow);
      */
-    disableSync() {
-        this.#unbindSynchronizer();
-        this.#syncEnabled = false;
-        return this;
-    }
+    async #releaseFileLinks(previousRow, fileFields, currentRow = null) {
+        const fileStore = this.#port('fileStore');
+        if (!fileStore || !fileFields) return;
 
-    /**
-     * Lance la synchronisation bidirectionnelle des données de la table avec le serveur distant.
-     * Délègue à `NDataSynchronizer` lorsque la synchronisation est activée.
-     *
-     * @async
-     * @method syncDatas
-     * @param {Object} [options={}] - Options de synchronisation.
-     * @returns {Promise<boolean>} True si la synchronisation a réussi.
-     *
-     * @example <caption>Exemple 1 : Déclencher la synchronisation complète</caption>
-     * const ok = await tr.syncDatas();
-     * console.log('Synchronisé :', ok);
-     *
-     * @example <caption>Exemple 2 : Synchronisation avec direction ciblée</caption>
-     * await tr.syncDatas({ direction: 'push' });
-     */
-    async syncDatas(options = {}) {
-        if (!this.#isOnline() || this.#isSyncing) {
-            return false;
-        }
-
-        if (this.#syncEnabled && this.synchronizer) {
-            this.#isSyncing = true;
-            try {
-                const report = await this.synchronizer.sync(this.#getSyncCollectionId(), options);
-                return Boolean(report?.ok);
-            } catch (err) {
-                NLog.warn(`NTableRequest.syncDatas : échec de synchronisation sur "${this.#table}".`, {
-                    error: err?.message || String(err)
-                });
-                return false;
-            } finally {
-                this.#isSyncing = false;
+        for (const field of fileFields) {
+            const keptLinks = new Set(NFileLinks.split(NJson.get(currentRow, field, null)));
+            for (const link of NFileLinks.split(NJson.get(previousRow, field, null))) {
+                if (!keptLinks.has(link)) {
+                    await fileStore.release(link);
+                }
             }
         }
+    }
 
-        this.#isSyncing = true;
-        try {
-            await this.#syncPendingDeletions();
-            return true;
-        } catch (err) {
-            NLog.warn(`NTableRequest.syncDatas : échec de synchronisation sur "${this.#table}".`, {
-                error: err?.message || String(err)
-            });
-            return false;
-        } finally {
-            this.#isSyncing = false;
+    // =========================================================================
+    // Journal d'événements
+    // =========================================================================
+
+    /**
+     * Recherche la dernière entrée du journal associée à une ligne locale.
+     * @private
+     * @param {Object} row - Ligne locale.
+     * @returns {Promise<NJournalEntry|null>} Entrée du journal trouvée.
+     *
+     * @example <caption>Exemple 1 : rechercher l'entrée d'une ligne</caption>
+     * // await this.#findJournalEntry({ id: 1, nevent_id: 4 });
+     *
+     * @example <caption>Exemple 2 : ligne initiale</caption>
+     * // await this.#findJournalEntry({ id: 2 });
+     */
+    async #findJournalEntry(row) {
+        const journal = this.#port('journal');
+        if (!journal || typeof journal.findLastEntry !== 'function') return null;
+        const entry = await journal.findLastEntry({
+            afterId: NJson.getInt(row, NTableColumn.JOURNAL_ID, 0),
+            table: this.#table,
+            recordId: NJson.get(row, this.#primaryKey, null)
+        });
+        return NJson.has(entry, 'id') && NJson.get(entry, 'id', null) !== null ? entry : null;
+    }
+
+    /**
+     * Ajoute une entrée dans le journal d'événements.
+     * @private
+     * @param {Object} entry - Données de l'entrée.
+     * @returns {Promise<void>}
+     *
+     * @example <caption>Exemple 1 : journaliser une insertion</caption>
+     * // await this.#recordJournal({ recordId: 1, type: NJournalEventType.INSERT });
+     *
+     * @example <caption>Exemple 2 : journaliser une suppression</caption>
+     * // await this.#recordJournal({ recordId: 1, type: NJournalEventType.DELETE });
+     */
+    async #recordJournal(entry) {
+        const journal = this.#port('journal');
+        if (!journal || typeof journal.record !== 'function') return;
+        await journal.record({ table: this.#table, status: NJournalStatus.DONE, ...entry });
+    }
+
+    /**
+     * Met à jour le statut d'une entrée du journal.
+     * @private
+     * @param {number} entryId - Identifiant de l'entrée.
+     * @param {number} status - Valeur de `NJournalStatus`.
+     * @returns {Promise<void>}
+     *
+     * @example <caption>Exemple 1 : marquer en cours</caption>
+     * // await this.#setJournalStatus(5, NJournalStatus.IN_PROGRESS);
+     *
+     * @example <caption>Exemple 2 : marquer traité</caption>
+     * // await this.#setJournalStatus(5, NJournalStatus.DONE);
+     */
+    async #setJournalStatus(entryId, status) {
+        const journal = this.#port('journal');
+        if (journal && typeof journal.setStatus === 'function') {
+            await journal.setStatus(entryId, status);
+        }
+    }
+
+    /**
+     * Met à jour le statut de la dernière entrée associée à un enregistrement distant.
+     * @private
+     * @param {string|number} recordId - Identifiant de la ligne.
+     * @param {number} status - Valeur de `NJournalStatus`.
+     * @returns {Promise<void>}
+     *
+     * @example <caption>Exemple 1 : finaliser une insertion distante</caption>
+     * // await this.#completeJournalEntry(1, NJournalStatus.DONE);
+     *
+     * @example <caption>Exemple 2 : confirmer une suppression distante</caption>
+     * // await this.#completeJournalEntry(1, NJournalStatus.DELETED);
+     */
+    async #completeJournalEntry(recordId, status) {
+        const journal = this.#port('journal');
+        if (!journal || typeof journal.findLastEntry !== 'function') return;
+        const entry = await journal.findLastEntry({
+            afterId: journal.previousLastId,
+            table: this.#table,
+            recordId
+        });
+        const entryId = NJson.get(entry, 'id', null);
+        if (entryId !== null && typeof journal.setStatus === 'function') {
+            await journal.setStatus(entryId, status);
         }
     }
 
     // =========================================================================
-    // Méthodes Internes Privées
+    // Persistance locale d'un enregistrement serveur
     // =========================================================================
 
     /**
-     * Vérifie si le mode en ligne est actif (navigateur connecté et `NRequestManager` en ligne).
+     * Enregistre en base locale une ligne reçue du serveur.
+     * @private
+     * @param {Object} record - Ligne reçue du serveur.
+     * @returns {Promise<Object>} Ligne persistée.
+     *
+     * @example <caption>Exemple 1 : persister un enregistrement reçu</caption>
+     * // await this.#persistRemoteRecord({ id: 1, name: 'Alice' });
+     *
+     * @example <caption>Exemple 2 : mettre à jour une ligne existante</caption>
+     * // await this.#persistRemoteRecord({ id: 1, name: 'Alice Mod' });
+     */
+    async #persistRemoteRecord(record) {
+        const journal = this.#port('journal');
+        const stored = NJson.omit(record, []);
+        if (this.#tracksSyncState()) {
+            NJson.set(stored, NTableColumn.JOURNAL_ID, journal ? journal.lastId : 0);
+            NJson.set(stored, NTableColumn.SYNC_STATE, NSyncState.SYNCED);
+        }
+
+        const sql = this.sql;
+        if (!sql || !this.#hasPrimaryKey(stored) || !this.#hasValidTable()) return stored;
+
+        const recordId = NJson.get(stored, this.#primaryKey, null);
+        const existing = await this.#findRowByKey(sql, recordId);
+        if (this.#hasPrimaryKey(existing)) {
+            await sql.update(this.#table, stored, `${this.#quotedKey} = :id`, { id: recordId });
+        } else {
+            await sql.insert(this.#table, stored);
+        }
+        return stored;
+    }
+
+    /**
+     * Recherche une ligne locale par sa clé primaire.
+     * @private
+     * @param {NSql} sql - Instance SQL.
+     * @param {string|number} recordId - Valeur de la clé primaire.
+     * @returns {Promise<Object|null>} Ligne trouvée.
+     *
+     * @example <caption>Exemple 1 : rechercher par identifiant numérique</caption>
+     * // await this.#findRowByKey(sql, 42);
+     *
+     * @example <caption>Exemple 2 : rechercher par code</caption>
+     * // await this.#findRowByKey(sql, 'PRD-998');
+     */
+    async #findRowByKey(sql, recordId) {
+        const row = await sql.selectOne(
+            `SELECT * FROM ${this.#quotedTable} WHERE ${this.#quotedKey} = :id LIMIT 1`,
+            { id: recordId }
+        );
+        return row ?? null;
+    }
+
+    // =========================================================================
+    // Réseau & connectivité
+    // =========================================================================
+
+    /**
+     * Exécute l'appel réseau vers la passerelle ou via `NNetwork.post`.
      *
      * @private
-     * @method #isOnline
-     * @returns {boolean} `true` si la connectivité réseau est active.
+     * @param {Object} payload - Charge utile.
+     * @param {string} [requestKey] - Identifiant de dédoublonnage.
+     * @param {Array|null} [files] - Fichiers à téléverser.
+     * @returns {Promise<any>} Données du serveur.
      *
-     * @example <caption>Exemple 1 : Vérifier avant un appel réseau</caption>
-     * if (this.#isOnline()) { await this.#fetchRemote(req); }
+     * @example <caption>Exemple 1 : appel réseau simple</caption>
+     * // await this.#fetchRemote({ type: 'GET' });
      *
-     * @example <caption>Exemple 2 : Vérifier avant synchronisation</caption>
-     * if (!this.#isOnline()) return false;
+     * @example <caption>Exemple 2 : appel avec fichiers</caption>
+     * // await this.#fetchRemote({ type: 'INSERT', data: {} }, 'req_1', files);
+     */
+    async #fetchRemote(payload, requestKey = '', files = null) {
+        try {
+            const gateway = this.#gateway();
+            if (gateway && typeof gateway.fetchRemote === 'function') {
+                return await gateway.fetchRemote(payload, requestKey || undefined, files || undefined);
+            }
+            if (!this.#hasValidTable()) {
+                return null;
+            }
+            let body = payload;
+            if (NArray.isArray(files) && files.length > 0 && typeof FormData !== 'undefined') {
+                const formData = new FormData();
+                formData.append('data', NJson.stringify(payload));
+                for (const item of files) {
+                    if (item && item.file) {
+                        formData.append('file', item.file, item.name || item.file.name || 'file');
+                    }
+                }
+                body = formData;
+            }
+            const response = await NNetwork.post({ url: `/api/${this.#table}`, body });
+            return response && response.status ? response.data : null;
+        } catch (error) {
+            NLog.error(`NTableRequest : requête réseau échouée (${this.#table}).`, {
+                code: NTableErrorCode.REMOTE_REQUEST_FAILED,
+                table: this.#table,
+                error
+            });
+            return null;
+        }
+    }
+
+    /**
+     * Attend le résultat d'une requête réseau déjà en cours.
+     * @private
+     * @param {string} requestKey - Identifiant de la requête.
+     * @returns {Promise<any>} Résultat de la requête attendue.
+     *
+     * @example <caption>Exemple 1 : attendre une lecture unitaire</caption>
+     * // await this.#awaitPendingRequest('users_id_1');
+     *
+     * @example <caption>Exemple 2 : appel générique</caption>
+     * // await this.#awaitPendingRequest('sync_key');
+     */
+    async #awaitPendingRequest(requestKey) {
+        const gateway = this.#gateway();
+        if (!gateway || typeof gateway.hasPendingRequest !== 'function' || !gateway.hasPendingRequest(requestKey)) {
+            return null;
+        }
+        try {
+            return (await gateway.awaitPendingRequest(requestKey)) ?? null;
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * Vérifie que la connectivité réseau est active.
+     * @private
+     * @returns {boolean} État de la connectivité.
+     *
+     * @example <caption>Exemple 1 : contrôler la connexion</caption>
+     * // const online = this.#isOnline();
+     *
+     * @example <caption>Exemple 2 : conditionner un appel réseau</caption>
+     * // if (this.#isOnline()) { ... }
      */
     #isOnline() {
-        const isBrowserOnline = NEnv.isOnline;
-        if (this.#request && typeof this.#request.isOnlineMode === 'function') {
-            return isBrowserOnline && this.#request.isOnlineMode();
-        }
-        return isBrowserOnline;
+        if (!NEnv.isOnline) return false;
+        const gateway = this.#gateway();
+        return gateway && typeof gateway.isOnlineMode === 'function' ? Boolean(gateway.isOnlineMode()) : true;
     }
 
     /**
-     * Envoie une requête réseau distante.
-     *
+     * Retourne la passerelle réseau configurée.
      * @private
-     * @async
-     * @method #fetchRemote
-     * @param {Object} payload - Charge utile de la requête.
-     * @param {string} [requestCode] - Identifiant optionnel de requête.
-     * @returns {Promise<any>} Données retournées par le serveur.
+     * @returns {NRemoteGateway|null} Passerelle réseau.
      *
-     * @example <caption>Exemple 1 : Récupérer un enregistrement distant</caption>
-     * const row = await this.#fetchRemote({ sql: 'SELECT * FROM users WHERE id = 1' });
+     * @example <caption>Exemple 1 : obtenir la passerelle</caption>
+     * // const gw = this.#gateway();
      *
-     * @example <caption>Exemple 2 : Envoyer une suppression distante</caption>
-     * await this.#fetchRemote({ type: 'SYNC_DELETE', table: 'users', ids: [1, 2] });
+     * @example <caption>Exemple 2 : vérifier sa présence</caption>
+     * // if (this.#gateway()) { ... }
      */
-    async #fetchRemote(payload, requestCode) {
-        if (this.#request && typeof this.#request.fetchRemote === 'function') {
-            return this.#request.fetchRemote(payload, requestCode);
-        }
-        // Fallback direct sur NNetwork
-        const endpoint = `/api/${this.#table}`;
-        const res = await NNetwork.post(endpoint, payload);
-        return res?.data ?? res;
+    #gateway() {
+        return NJson.get(this.#dependencies, 'remote', null) ?? this.request() ?? null;
     }
 
+    // =========================================================================
+    // Synchronisation (composition)
+    // =========================================================================
+
     /**
-     * Enregistre les identifiants supprimés localement dans `NStorage` pour synchronisation ultérieure.
-     *
+     * Crée et configure à la demande le moteur de synchronisation.
      * @private
-     * @async
-     * @method #recordDeletedIds
-     * @param {Array<any>} ids - Liste des identifiants supprimés.
-     * @returns {Promise<void>}
+     * @returns {NTableSyncEngine} Instance du moteur.
      *
-     * @example <caption>Exemple 1 : Mémoriser des suppressions</caption>
-     * await this.#recordDeletedIds([10, 11]);
+     * @example <caption>Exemple 1 : obtenir le moteur</caption>
+     * // const engine = this.#getSyncEngine();
      *
-     * @example <caption>Exemple 2 : Mémoriser un identifiant unique</caption>
-     * await this.#recordDeletedIds(['usr_42']);
+     * @example <caption>Exemple 2 : lancer via le moteur</caption>
+     * // await this.#getSyncEngine().run();
      */
-    async #recordDeletedIds(ids) {
-        try {
-            const key = `sync_deleted_${this.#table}`;
-            const existing = NStorage.getArray(key, []);
-            const updated = Array.from(new Set([...existing, ...ids]));
-            NStorage.set(key, updated);
-        } catch (err) {
-            NLog.warn(`NTableRequest.#recordDeletedIds : échec d'enregistrement pour "${this.#table}".`, {
-                error: err?.message || String(err)
+    #getSyncEngine() {
+        if (!this.#syncEngine) {
+            const owner = this;
+            const options = this.#syncOptions ?? {};
+            this.#syncEngine = new NTableSyncEngine({
+                batchSize: NJson.get(options, 'batchSize', undefined),
+                throttleMs: NJson.get(options, 'throttleMs', undefined),
+                prefetchDelayMs: NJson.get(options, 'prefetchDelayMs', undefined),
+                context: {
+                    get table() { return owner.#table; },
+                    get primaryKey() { return owner.#primaryKey; },
+                    repository: owner,
+                    getPorts: () => ({
+                        sql: owner.sql,
+                        journal: owner.#port('journal'),
+                        syncStore: owner.#port('syncStore'),
+                        fileStore: owner.#port('fileStore')
+                    }),
+                    getSyncInfo: () => owner.#syncInfo(),
+                    isOnline: () => owner.#isOnline(),
+                    fetchRemote: (payload, requestCode, files) => owner.#fetchRemote(payload, requestCode, files),
+                    persistRemoteRecord: (record) => owner.#persistRemoteRecord(record),
+                    notifySynced: () => {
+                        const gateway = owner.#gateway();
+                        if (gateway && typeof gateway.notifyTableSynced === 'function') {
+                            gateway.notifyTableSynced(owner.#table);
+                        }
+                    }
+                }
             });
         }
+        return this.#syncEngine;
     }
 
     /**
-     * Envoie les suppressions locales enregistrées au serveur distant.
-     *
+     * Déclenche une synchronisation en arrière-plan.
      * @private
-     * @async
-     * @method #syncPendingDeletions
-     * @returns {Promise<void>}
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Purger les suppressions en attente</caption>
-     * await this.#syncPendingDeletions();
+     * @example <caption>Exemple 1 : planifier après insertion</caption>
+     * // this.#scheduleSync();
      *
-     * @example <caption>Exemple 2 : Synchronisation avant envoi des insertions</caption>
-     * await this.#syncPendingDeletions();
+     * @example <caption>Exemple 2 : planifier après suppression</caption>
+     * // this.#scheduleSync();
      */
-    async #syncPendingDeletions() {
-        const key = `sync_deleted_${this.#table}`;
-        const ids = NStorage.getArray(key, []);
-        if (Array.isArray(ids) && ids.length > 0) {
-            try {
-                await this.#fetchRemote({
-                    type: 'SYNC_DELETE',
-                    table: this.#table,
-                    ids
-                });
-                NStorage.remove(key);
-            } catch (err) {
-                NLog.warn(`NTableRequest.#syncPendingDeletions : échec d'envoi pour "${this.#table}".`, {
-                    error: err?.message || String(err)
-                });
-            }
-        }
-    }
-
-    /**
-     * Téléverse un enregistrement local vers le serveur distant.
-     *
-     * @private
-     * @async
-     * @method #uploadLocalRecord
-     * @param {Object} record - Enregistrement local à envoyer.
-     * @param {'insert'|'update'} action - Type d'opération distante.
-     * @returns {Promise<void>}
-     *
-     * @example <caption>Exemple 1 : Envoyer une création locale</caption>
-     * await this.#uploadLocalRecord({ id: 1, name: 'Pain' }, 'insert');
-     *
-     * @example <caption>Exemple 2 : Envoyer une mise à jour locale</caption>
-     * await this.#uploadLocalRecord({ id: 1, name: 'Pain complet' }, 'update');
-     */
-    async #uploadLocalRecord(record, action) {
-        const payload = { ...record };
-
-        await this.#fetchRemote({
-            type: action === 'insert' ? 'SYNC_INSERT' : 'SYNC_UPDATE',
-            table: this.#table,
-            data: payload
+    #scheduleSync() {
+        if (!this.#syncInfo()) return;
+        this.sync().catch((error) => {
+            NLog.error(`NTableRequest : synchronisation en arrière-plan échouée (${this.#table}).`, {
+                code: NTableErrorCode.BACKGROUND_SYNC_FAILED,
+                table: this.#table,
+                error
+            });
         });
     }
 
     /**
-     * Retourne l'identifiant de collection utilisé auprès de `NDataSynchronizer`.
-     *
+     * Retourne la configuration de synchronisation de la table.
      * @private
-     * @method #getSyncCollectionId
-     * @returns {string} Identifiant de collection.
+     * @returns {{fileFields?: Array<string>}|null} Configuration de synchronisation.
      *
-     * @example <caption>Exemple 1 : Récupérer la collection configurée</caption>
-     * const col = this.#getSyncCollectionId();
+     * @example <caption>Exemple 1 : consulter la configuration</caption>
+     * // const info = this.#syncInfo();
      *
-     * @example <caption>Exemple 2 : Repli sur le nom de la table</caption>
-     * console.log(this.#getSyncCollectionId()); // 'users'
+     * @example <caption>Exemple 2 : vérifier les champs fichiers</caption>
+     * // const fields = this.#syncInfo()?.fileFields;
      */
-    #getSyncCollectionId() {
-        return this.#syncConfig.collection || this.#table;
+    #syncInfo() {
+        if (this.#syncOptions) return this.#syncOptions;
+        const manager = this.request();
+        if (manager && typeof manager.getSyncTableInfo === 'function') {
+            return manager.getSyncTableInfo(this.#table) ?? null;
+        }
+        return null;
     }
 
     /**
-     * Enregistre la collection auprès du `NDataSynchronizer` actif et attache les écouteurs `'apply'` et `'confirmed'`.
+     * Indique si les colonnes de suivi de synchronisation sont alimentées.
+     * @private
+     * @returns {boolean} État du suivi de synchronisation.
+     *
+     * @example <caption>Exemple 1 : vérifier l'activation</caption>
+     * // if (this.#tracksSyncState()) { ... }
+     *
+     * @example <caption>Exemple 2 : journaliser l'état</caption>
+     * // console.log(this.#tracksSyncState());
+     */
+    #tracksSyncState() {
+        return this.#trackSyncState ?? Boolean(this.#port('journal'));
+    }
+
+    // =========================================================================
+    // Utilitaires privés
+    // =========================================================================
+
+    /**
+     * Résout une dépendance injectée ou fournie par le gestionnaire.
      *
      * @private
-     * @method #bindSynchronizer
-     * @returns {void}
+     * @param {'sql'|'journal'|'syncStore'|'fileStore'} name - Nom de la dépendance.
+     * @returns {any|null} Dépendance résolue.
      *
-     * @example <caption>Exemple 1 : Lier le synchroniseur lors de enableSync</caption>
-     * this.#bindSynchronizer();
+     * @example <caption>Exemple 1 : obtenir le journal</caption>
+     * // const journal = this.#port('journal');
      *
-     * @example <caption>Exemple 2 : Réattacher après changement de NRequestManager</caption>
-     * this.#bindSynchronizer();
+     * @example <caption>Exemple 2 : obtenir le stockage de fichiers</caption>
+     * // const store = this.#port('fileStore');
      */
-    #bindSynchronizer() {
-        const sync = this.synchronizer;
-        if (!sync) return;
+    #port(name) {
+        const injected = NJson.get(this.#dependencies, name, null);
+        if (injected !== null) return injected;
 
-        if (this.#boundSynchronizer && this.#boundSynchronizer !== sync) {
-            this.#unbindSynchronizer();
+        const manager = this.request();
+        if (!manager) return null;
+        const candidate = manager[name];
+        return typeof candidate === 'function' ? (candidate.call(manager) ?? null) : (candidate ?? null);
+    }
+
+    /**
+     * Vérifie si la suppression de l'enregistrement est en file d'attente.
+     * @private
+     * @param {string|number} recordId - Identifiant de ligne.
+     * @returns {Promise<boolean>} Résultat du contrôle.
+     *
+     * @example <caption>Exemple 1 : vérifier un entier</caption>
+     * // await this.#isPendingDelete(42);
+     *
+     * @example <caption>Exemple 2 : vérifier une chaîne</caption>
+     * // await this.#isPendingDelete('PRD-998');
+     */
+    async #isPendingDelete(recordId) {
+        const syncStore = this.#port('syncStore');
+        if (!syncStore) return false;
+        if (typeof syncStore.hasPendingDelete === 'function') {
+            return Boolean(await syncStore.hasPendingDelete(this.#table, recordId));
         }
+        const pending = await syncStore.getPendingDeletes(this.#table);
+        return NArray.isArray(pending)
+            && pending.some((id) => id === recordId || NStr.equals(String(id), String(recordId)));
+    }
 
-        const collectionId = this.#getSyncCollectionId();
-        if (collectionId) {
-            sync.register(collectionId, {
-                ...this.#syncConfig,
-                enabled: true
+    /**
+     * Vérifie que l'objet contient la clé primaire de la table.
+     * @private
+     * @param {any} row - Valeur à tester.
+     * @returns {boolean} Résultat du contrôle.
+     *
+     * @example <caption>Exemple 1 : objet valide</caption>
+     * // this.#hasPrimaryKey({ id: 1 });
+     *
+     * @example <caption>Exemple 2 : objet incomplet</caption>
+     * // this.#hasPrimaryKey({ name: 'Alice' });
+     */
+    #hasPrimaryKey(row) {
+        return NTableRequest.#isPlainObject(row) && NJson.has(row, this.#primaryKey);
+    }
+
+    /**
+     * Retourne le nom de la table échappé pour SQL.
+     * @private
+     * @returns {string} Nom de table protégé.
+     *
+     * @example <caption>Exemple 1 : lire la table protégée</caption>
+     * // const sqlTable = this.#quotedTable;
+     *
+     * @example <caption>Exemple 2 : composer une requête</caption>
+     * // const q = `SELECT * FROM ${this.#quotedTable}`;
+     */
+    get #quotedTable() {
+        return `\`${this.#table}\``;
+    }
+
+    /**
+     * Retourne le nom de la clé primaire échappé pour SQL.
+     * @private
+     * @returns {string} Clé primaire protégée.
+     *
+     * @example <caption>Exemple 1 : lire la clé protégée</caption>
+     * // const sqlKey = this.#quotedKey;
+     *
+     * @example <caption>Exemple 2 : composer une condition</caption>
+     * // const cond = `${this.#quotedKey} = :id`;
+     */
+    get #quotedKey() {
+        return `\`${this.#primaryKey}\``;
+    }
+
+    /**
+     * Retourne l'état de synchronisation d'une ligne locale.
+     * @private
+     * @param {Object} row - Ligne locale.
+     * @returns {number} Valeur de `NSyncState`.
+     *
+     * @example <caption>Exemple 1 : lire l'état d'une ligne</caption>
+     * // NTableRequest.#syncStateOf({ n_local: 2 });
+     *
+     * @example <caption>Exemple 2 : ligne synchronisée</caption>
+     * // NTableRequest.#syncStateOf({ n_local: 1 });
+     */
+    static #syncStateOf(row) {
+        return NJson.getInt(row, NTableColumn.SYNC_STATE, 0);
+    }
+
+    /**
+     * Normalise une valeur scalaire ou un tableau en tableau.
+     * @private
+     * @param {any} value - Valeur source.
+     * @returns {Array<any>} Tableau normalisé.
+     *
+     * @example <caption>Exemple 1 : valeur unique</caption>
+     * // NTableRequest.#toArray(42);
+     *
+     * @example <caption>Exemple 2 : tableau existant</caption>
+     * // NTableRequest.#toArray([1, 2]);
+     */
+    static #toArray(value) {
+        if (NArray.isArray(value)) return value;
+        return value === null || value === undefined ? [] : [value];
+    }
+
+    /**
+     * Vérifie que la valeur est un objet JSON simple.
+     * @private
+     * @param {any} value - Valeur à inspecter.
+     * @returns {boolean} Résultat du contrôle.
+     *
+     * @example <caption>Exemple 1 : objet simple</caption>
+     * // NTableRequest.#isPlainObject({ id: 1 });
+     *
+     * @example 2 : tableau JSON</caption>
+     * // NTableRequest.#isPlainObject([1, 2]);
+     */
+    static #isPlainObject(value) {
+        return NJson.isNJson(value) && !NArray.isArray(value);
+    }
+
+    /**
+     * Vérifie que le nom de table est renseigné.
+     * @private
+     * @returns {boolean} Indique si la table est définie.
+     *
+     * @example <caption>Exemple 1 : contrôle avant lecture</caption>
+     * // if (!this.#hasValidTable()) return null;
+     *
+     * @example <caption>Exemple 2 : contrôle avant écriture</caption>
+     * // if (this.#hasValidTable()) { ... }
+     */
+    #hasValidTable() {
+        if (!NStr.isEmpty(this.#table)) return true;
+        NLog.error('NTableRequest : le nom de la table est obligatoire.', {
+            code: NTableErrorCode.INVALID_DATA
+        });
+        return false;
+    }
+
+    /**
+     * Valide un identifiant SQL.
+     * @private
+     * @param {string} value - Valeur à contrôler.
+     * @param {string} label - Libellé pour le message d'erreur.
+     * @param {string} [fallback=''] - Valeur de repli.
+     * @returns {string} Valeur validée ou valeur de repli.
+     *
+     * @example <caption>Exemple 1 : identifiant valide</caption>
+     * // NTableRequest.#validateIdentifier('users', 'table', '');
+     *
+     * @example <caption>Exemple 2 : identifiant avec repli</caption>
+     * // NTableRequest.#validateIdentifier('id', 'primaryKey', 'id');
+     */
+    static #validateIdentifier(value, label, fallback = '') {
+        const clean = NStr.isString(value) ? NStr.trim(value) : '';
+        if (NStr.isEmpty(clean)) {
+            return fallback;
+        }
+        if (!NTableRequest.#SQL_IDENTIFIER.test(clean)) {
+            NLog.error(`NTableRequest : ${label} invalide "${clean}".`, {
+                code: NTableErrorCode.INVALID_DATA,
+                label,
+                value: clean
             });
+            return fallback;
         }
-
-        if (this.#boundSynchronizer !== sync) {
-            this.#onSyncApply = (ev) => this.#handleSyncApply(ev);
-            this.#onSyncConfirmed = (ev) => {
-                this.#handleSyncConfirmed(ev).catch((err) => {
-                    NLog.warn(`NTableRequest : échec de confirmation locale pour "${this.#table}".`, {
-                        error: err?.message || String(err)
-                    });
-                });
-            };
-            sync.on('apply', this.#onSyncApply);
-            sync.on('confirmed', this.#onSyncConfirmed);
-            this.#boundSynchronizer = sync;
-        }
-    }
-
-    /**
-     * Détache les écouteurs et désenregistre la collection du synchroniseur lié.
-     *
-     * @private
-     * @method #unbindSynchronizer
-     * @returns {void}
-     *
-     * @example <caption>Exemple 1 : Détacher lors de disableSync</caption>
-     * this.#unbindSynchronizer();
-     *
-     * @example <caption>Exemple 2 : Détacher avant destruction</caption>
-     * this.#unbindSynchronizer();
-     */
-    #unbindSynchronizer() {
-        if (!this.#boundSynchronizer) return;
-        if (this.#onSyncApply) {
-            this.#boundSynchronizer.off('apply', this.#onSyncApply);
-        }
-        if (this.#onSyncConfirmed) {
-            this.#boundSynchronizer.off('confirmed', this.#onSyncConfirmed);
-        }
-        const collectionId = this.#getSyncCollectionId();
-        if (collectionId) {
-            this.#boundSynchronizer.unregister(collectionId);
-        }
-        this.#onSyncApply = null;
-        this.#onSyncConfirmed = null;
-        this.#boundSynchronizer = null;
-    }
-
-    /**
-     * Applique dans la base SQL locale les changements reçus lors du Pull `NDataSynchronizer`.
-     *
-     * @private
-     * @method #handleSyncApply
-     * @param {Object} ev - Événement `'apply'` émis par `NDataSynchronizer`.
-     * @returns {void}
-     *
-     * @example <caption>Exemple 1 : Appliquer une insertion distante</caption>
-     * this.#handleSyncApply({ collection: 'users', action: 'create', recordId: 1, record: { id: 1, name: 'A' } });
-     *
-     * @example <caption>Exemple 2 : Appliquer une suppression distante</caption>
-     * this.#handleSyncApply({ collection: 'users', action: 'delete', recordId: 1 });
-     */
-    #handleSyncApply(ev) {
-        if (!this.#syncEnabled || !ev || ev.collection !== this.#getSyncCollectionId()) {
-            return;
-        }
-
-        const task = (async () => {
-            if (ev.action === 'delete') {
-                await this.db.sql.delete(
-                    this.#table,
-                    `\`${this.#primaryKey}\` = :id`,
-                    { id: ev.recordId }
-                );
-                return;
-            }
-
-            if (NJson.isPlainObject(ev.record)) {
-                const pkVal = ev.record[this.#primaryKey] ?? ev.recordId;
-                const payload = { ...ev.record };
-                const existing = await this.db.sql.selectOne(
-                    `SELECT * FROM \`${this.#table}\` WHERE \`${this.#primaryKey}\` = :id LIMIT 1`,
-                    { id: pkVal }
-                );
-                if (existing && existing[this.#primaryKey] !== undefined) {
-                    await this.db.sql.update(
-                        this.#table,
-                        payload,
-                        `\`${this.#primaryKey}\` = :id`,
-                        { id: pkVal }
-                    );
-                } else {
-                    await this.db.sql.insert(this.#table, payload);
-                }
-            }
-        })();
-
-        if (typeof ev.waitUntil === 'function') {
-            ev.waitUntil(task);
-        }
-    }
-
-    /**
-     * Traite la confirmation de synchronisation émise par `NDataSynchronizer`.
-     *
-     * @private
-     * @async
-     * @method #handleSyncConfirmed
-     * @param {Object} ev - Événement `'confirmed'` émis par `NDataSynchronizer`.
-     * @returns {Promise<void>}
-     *
-     * @example <caption>Exemple 1 : Traiter une confirmation de collection</caption>
-     * await this.#handleSyncConfirmed({ collection: 'users', confirmed: [{ action: 'create', recordId: 1 }] });
-     *
-     * @example <caption>Exemple 2 : Ignorer une autre collection</caption>
-     * await this.#handleSyncConfirmed({ collection: 'other', confirmed: [] });
-     */
-    async #handleSyncConfirmed(ev) {
-        if (!this.#syncEnabled || !ev || ev.collection !== this.#getSyncCollectionId()) {
-            return;
-        }
-    }
-
-    /**
-     * Libère les références vers le gestionnaire parent et la base de données.
-     *
-     * @method destroy
-     * @returns {void}
-     *
-     * @example <caption>Exemple 1 : Détruire l'instance NTableRequest</caption>
-     * const tr = new NTableRequest({ table: 'users' });
-     * tr.destroy();
-     * console.log(tr.isDestroyed); // true
-     *
-     * @example <caption>Exemple 2 : Nettoyage après fin d'utilisation</caption>
-     * if (!tr.isDestroyed) {
-     *     tr.destroy();
-     * }
-     */
-    destroy() {
-        this.disableSync();
-        if (this.#ownsSynchronizer && this.#synchronizer && !this.#synchronizer.isDestroyed) {
-            this.#synchronizer.destroy();
-        }
-        this.#synchronizer = null;
-        this.#request = null;
-        this.#db = null;
-        this.#isSyncing = false;
-        super.destroy();
+        return clean;
     }
 }
 
 export default NTableRequest;
-

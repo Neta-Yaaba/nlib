@@ -12,11 +12,11 @@ import { NStr } from '../utils/NStr.js';
 import { NEnv } from '../environment/NEnv.js';
 import { NLog } from '../log/NLog.js';
 import { NConfig } from '../config/NConfig.js';
-import { NIDB } from '../database/NIDB.js';
+import { NIndexedDB } from '../database/NIndexedDB.js';
 import { NSql } from '../database/NSql.js';
 import { NLang } from '../language/NLang.js';
 import { NNetwork } from '../requests/NNetwork.js';
-import { NRequestManager } from '../requests/NRequestManager.js';
+import { NRequest } from '../requests/NRequest.js';
 
 /**
  * @class NWorker
@@ -472,20 +472,20 @@ export class NWorker {
 
         try {
             const response = isHead
-                ? await NNetwork.head(url, requestOpts)
-                : await NNetwork.request(url, requestOpts);
-            if (!response || !response.ok) {
-                NLog.error(`NWorker [loadFile]: Échec HTTP ${response?.status ?? 0} ${response?.statusText || ''} pour "${url}".`.trim(), {
+                ? await NNetwork.head({ ...requestOpts, url })
+                : await NNetwork.request({ ...requestOpts, url });
+            if (!response || !response.status) {
+                NLog.error(`NWorker [loadFile]: Échec HTTP ${response?.httpStatus ?? 0} ${response?.statusText || ''} pour "${url}".`.trim(), {
                     code: 'WORKER_LOAD_FILE_HTTP_ERROR',
                     url,
-                    status: response?.status ?? 0,
+                    status: response?.httpStatus ?? 0,
                     statusText: response?.statusText ?? ''
                 });
             }
             if (isHead) {
                 return {
-                    ok: Boolean(response?.ok),
-                    status: response?.status ?? 0,
+                    ok: Boolean(response?.status),
+                    status: response?.httpStatus ?? 0,
                     statusText: response?.statusText ?? '',
                     headers: response?.headers ?? {},
                     data: null
@@ -557,7 +557,7 @@ export class NWorker {
             headOnly: true
         }));
         NWorker.register('addLanguage', NWorker.#addLanguageHandler);
-        NWorker.register('request', NRequestManager);
+        NWorker.register('request', NRequest);
     }
 
     // =========================================================================
@@ -1294,11 +1294,23 @@ export class NWorker {
                         if (NJson.isPlainObject(data.params)) {
                             NConfig.configure(data.params);
                         }
-                        await NIDB.open();
+
+                        const baseUrl = NConfig.getString('baseUrl', null);
+                        NNetwork.configure({
+                            baseUrl,
+                            driver: 'auto',
+                            timeout: 30000,
+                            modulusLength: 4096,
+                            cryptoHash: 'SHA-1'
+                        });
+
+                        const idb = new NIndexedDB();
+                        await idb.open();
 
                         const sqlOpt = NConfig.getObject('sql', null);
                         if (sqlOpt) {
-                            await NSql.init();
+                            const sql = new NSql();
+                            await sql.init(sqlOpt);
                         }
 
                         const langOpt = NConfig.getObject('language', null);

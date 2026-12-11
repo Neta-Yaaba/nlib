@@ -56,10 +56,8 @@ export class NAdminWelcomeFrame extends NFrame {
                 style: { margin: '12px 0 24px' }
             }),
             new NButton({
-                textId: 'welcome.continue',
-                variant: 'primary',
-                onClick: () => this.proceed()
-            })
+                textId: 'welcome.continue'
+            }).on('click', () => this.proceed())
         );
 
         this.append(card);

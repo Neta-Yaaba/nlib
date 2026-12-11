@@ -1,12 +1,13 @@
 /**
  * @file NConfig.js
  * @module @nlib/js-backend/config/NConfig
- * @description Classe statique de gestion de la configuration applicative JSON (clé littérale `string` ou chemin imbriqué `['a', 'b']`, verrouillage et accesseurs typés).
+ * @description Gestionnaire statique de configuration applicative JSON.
  * @see NJson
  */
 
-import NJson from '../utils/NJson.js';
-import { NLog } from '../log/NLog.js';
+import { NJson } from '../utils/NJson.js';
+import { NStr } from '../utils/NStr.js';
+import { NArray } from '../utils/NArray.js';
 
 /**
  * @class NConfig
@@ -72,7 +73,7 @@ export class NConfig {
      * console.log(NConfig.getString('env')); // 'production'
      */
     static configure(config = {}) {
-        if (!NConfig.#ensureNotFrozen('configurer')) {
+        if (!NConfig.#ensureNotFrozen()) {
             return NConfig;
         }
         return NConfig.merge(config);
@@ -83,7 +84,7 @@ export class NConfig {
     // =========================================================================
 
     /**
-     * Indique si la configuration est verrouillée en lecture seule (`true` après `freeze()`).
+     * Indique si la configuration est verrouillée en lecture seule.
      *
      * @static
      * @readonly
@@ -120,46 +121,16 @@ export class NConfig {
     }
 
     // =========================================================================
-    // Méthodes privées internes
+    // Méthodes publiques — Lecture & Accesseurs Typés (Chemin `['a', 'b']` ou Clé)
     // =========================================================================
 
     /**
-     * Vérifie si la configuration est verrouillée avant une opération d'écriture.
-     *
-     * @static
-     * @private
-     * @method #ensureNotFrozen
-     * @param {string} [operation='modifier'] - Nom de l'opération tentée.
-     * @returns {boolean} `true` si l'écriture est autorisée, sinon `false`.
-     *
-     * @example <caption>Exemple 1 : Configuration non verrouillée</caption>
-     * // NConfig.#ensureNotFrozen('modifier') -> true
-     *
-     * @example <caption>Exemple 2 : Configuration verrouillée</caption>
-     * // NConfig.#ensureNotFrozen('modifier') -> false
-     */
-    static #ensureNotFrozen(operation = 'modifier') {
-        if (NConfig.#frozen) {
-            NLog.warn(`NConfig: Impossible de ${operation} la configuration, elle est verrouillée (frozen).`, {
-                code: 'WARN_CONFIG_FROZEN',
-                operation
-            });
-            return false;
-        }
-        return true;
-    }
-
-    // =========================================================================
-    // Méthodes publiques — Lecture & Accesseurs Typés (Chemin `a.b.c` ou Clé)
-    // =========================================================================
-
-    /**
-     * Vérifie si une clé ou un chemin imbriqué (ex: `'server.port'`, `['users', 0]`) existe dans la configuration.
+     * Vérifie la présence d'une clé ou d'un chemin imbriqué dans la configuration.
      *
      * @static
      * @method has
-     * @param {string|number|Array<string|number>} path - Clé ou chemin en notation pointée.
-     * @returns {boolean} `true` si le chemin existe, sinon `false`.
+     * @param {string|number|Array<string|number>} path - Clé littérale ou chemin hiérarchique.
+     * @returns {boolean} Statut de présence du chemin.
      *
      * @example <caption>Exemple 1 : Vérifier un chemin imbriqué</caption>
      * NConfig.set(['db', 'host'], 'localhost');
@@ -176,14 +147,13 @@ export class NConfig {
     }
 
     /**
-     * Récupère une valeur de configuration à partir de sa clé ou de son chemin (`'app.name'`, `'items.0'`),
-     * ou retourne `fallback` si elle n'existe pas.
+     * Récupère une valeur de configuration à partir de sa clé ou de son chemin.
      *
      * @static
      * @method get
-     * @param {string|number|Array<string|number>} path - Clé ou chemin en notation pointée.
-     * @param {any} [fallback=undefined] - Valeur de repli si introuvable.
-     * @returns {any} Valeur trouvée ou `fallback`.
+     * @param {string|number|Array<string|number>} path - Clé littérale ou chemin hiérarchique.
+     * @param {any} [fallback=undefined] - Valeur par défaut.
+     * @returns {any} Valeur trouvée ou valeur par défaut.
      *
      * @example <caption>Exemple 1 : Lire une valeur imbriquée</caption>
      * NConfig.set(['api', 'url'], 'https://api.nlib.dev');
@@ -196,7 +166,8 @@ export class NConfig {
         if (!NConfig.#data) {
             return fallback;
         }
-        return NJson.get(NConfig.#data, path, fallback);
+        const value = NJson.get(NConfig.#data, path, fallback);
+        return NJson.isNJson(value) ? NJson.clone(value) : value;
     }
 
     /**
@@ -292,13 +263,13 @@ export class NConfig {
     }
 
     /**
-     * Récupère une valeur de configuration et la convertit en booléen (`true`, `'true'`, `'1'`, `'yes'`, `'oui'`).
+     * Récupère une valeur de configuration convertie en booléen.
      *
      * @static
      * @method getBoolean
      * @param {string|number|Array<string|number>} path - Clé ou chemin.
      * @param {boolean} [fallback=false] - Booléen par défaut.
-     * @returns {boolean} Booléen ou `fallback`.
+     * @returns {boolean} Booléen ou valeur par défaut.
      *
      * @example <caption>Exemple 1 : Lire un booléen</caption>
      * NConfig.set(['app', 'debug'], 'true');
@@ -321,7 +292,7 @@ export class NConfig {
      * @method getArray
      * @param {string|number|Array<string|number>} path - Clé ou chemin.
      * @param {Array} [fallback=[]] - Tableau par défaut.
-     * @returns {Array} Tableau trouvé ou `fallback`.
+     * @returns {Array} Copie du tableau trouvé ou `fallback`.
      *
      * @example <caption>Exemple 1 : Lire une liste</caption>
      * NConfig.set(['cors', 'origins'], ['https://a.com']);
@@ -334,7 +305,7 @@ export class NConfig {
         if (!NConfig.#data) {
             return fallback;
         }
-        return NJson.getArray(NConfig.#data, path, fallback);
+        return NJson.clone(NJson.getArray(NConfig.#data, path, fallback));
     }
 
     /**
@@ -344,7 +315,7 @@ export class NConfig {
      * @method getObject
      * @param {string|number|Array<string|number>} path - Clé ou chemin.
      * @param {Object} [fallback={}] - Objet par défaut.
-     * @returns {Object} Sous-objet ou `fallback`.
+     * @returns {Object} Copie du sous-objet ou `fallback`.
      *
      * @example <caption>Exemple 1 : Lire toute la section database</caption>
      * NConfig.merge({ db: { host: 'localhost', port: 3306 } });
@@ -357,7 +328,7 @@ export class NConfig {
         if (!NConfig.#data) {
             return fallback;
         }
-        return NJson.getObject(NConfig.#data, path, fallback);
+        return NJson.clone(NJson.getObject(NConfig.#data, path, fallback));
     }
 
     // =========================================================================
@@ -381,13 +352,14 @@ export class NConfig {
      * NConfig.set(['app', 'name'], 'NLib').set(['app', 'version'], '1.0.0');
      */
     static set(path, value) {
-        if (!NConfig.#ensureNotFrozen('modifier')) {
+        if (!NConfig.#ensureNotFrozen()) {
             return NConfig;
         }
         if (!NConfig.#data) {
             NConfig.#data = {};
         }
-        NJson.set(NConfig.#data, path, value);
+        const stored = NJson.isNJson(value) ? NJson.clone(value) : value;
+        NJson.set(NConfig.#data, path, stored);
         return NConfig;
     }
 
@@ -408,11 +380,13 @@ export class NConfig {
      * NConfig.merge('{"env":"production"}');
      */
     static merge(configObject) {
-        if (!NConfig.#ensureNotFrozen('fusionner')) {
+        if (!NConfig.#ensureNotFrozen()) {
             return NConfig;
         }
-        const obj = NJson.isPlainObject(configObject) ? configObject : NJson.parse(configObject, null);
-        if (!NJson.isPlainObject(obj)) {
+        const obj = NJson.isNJson(configObject) && !NArray.isArray(configObject)
+            ? configObject
+            : NJson.parse(configObject, null);
+        if (!NJson.isNJson(obj) || NArray.isArray(obj)) {
             return NConfig;
         }
         NConfig.#data = NConfig.#data
@@ -427,7 +401,7 @@ export class NConfig {
      * @static
      * @method remove
      * @param {string|number|Array<string|number>} path - Clé ou chemin à supprimer.
-     * @returns {boolean} `true` si la clé existait et a été supprimée, sinon `false`.
+     * @returns {boolean} Statut de suppression de la clé.
      *
      * @example <caption>Exemple 1 : Supprimer une clé imbriquée</caption>
      * NConfig.merge({ db: { host: 'localhost', password: '123' } });
@@ -438,7 +412,7 @@ export class NConfig {
      * console.log(NConfig.remove('inconnu')); // false
      */
     static remove(path) {
-        if (!NConfig.#ensureNotFrozen('supprimer une clé dans')) {
+        if (!NConfig.#ensureNotFrozen()) {
             return false;
         }
         if (!NConfig.#data) {
@@ -493,11 +467,11 @@ export class NConfig {
     }
 
     /**
-     * Retourne une copie complète des données de configuration (ou de la sous-section `sectionPath`).
+     * Retourne une copie complète des données de configuration ou d'une sous-section.
      *
      * @static
      * @method all
-     * @param {string} [sectionPath=''] - Chemin optionnel vers une sous-section.
+     * @param {string|number|Array<string|number>} [sectionPath=''] - Clé ou chemin optionnel vers une sous-section.
      * @returns {Object<string, any>} Copie des données de configuration.
      *
      * @example <caption>Exemple 1 : Obtenir toute la configuration</caption>
@@ -512,11 +486,14 @@ export class NConfig {
         if (!NConfig.#data) {
             return {};
         }
-        if (Array.isArray(sectionPath) && sectionPath.length > 0) {
-            return NJson.clone(NConfig.getObject(sectionPath, {}));
+        if (typeof sectionPath === 'number') {
+            return NConfig.getObject(sectionPath, {});
         }
-        if (typeof sectionPath === 'string' && sectionPath.trim().length > 0) {
-            return NJson.clone(NConfig.getObject(sectionPath.trim(), {}));
+        if (NArray.isArray(sectionPath) && !NArray.isEmpty(sectionPath)) {
+            return NConfig.getObject(sectionPath, {});
+        }
+        if (!NStr.isEmpty(sectionPath)) {
+            return NConfig.getObject(NStr.trim(sectionPath), {});
         }
         return NJson.clone(NConfig.#data);
     }
@@ -526,12 +503,12 @@ export class NConfig {
     // =========================================================================
 
     /**
-     * Vérifie que toutes les clés ou chemins listés dans `requiredPaths` sont présents dans la configuration.
+     * Vérifie que toutes les clés ou chemins obligatoires sont présents dans la configuration.
      *
      * @static
      * @method require
-     * @param {Array<string|number|Array<string|number>>|string} [requiredPaths=[]] - Liste des chemins obligatoires (tableau ou JSON).
-     * @returns {boolean} `true` si tous les chemins sont présents, sinon `false`.
+     * @param {Array<string|number|Array<string|number>>|string} [requiredPaths=[]] - Chemins obligatoires (tableau, JSON ou clé).
+     * @returns {boolean} Statut de validation des chemins obligatoires.
      *
      * @example <caption>Exemple 1 : Vérifier les clés obligatoires présentes</caption>
      * NConfig.merge({ db: { host: 'localhost', name: 'nlib' } });
@@ -539,22 +516,21 @@ export class NConfig {
      *
      * @example <caption>Exemple 2 : Clé absente</caption>
      * NConfig.clear();
-     * console.log(NConfig.require(['db.password'])); // false
+     * console.log(NConfig.require([['db', 'password']])); // false
      */
     static require(requiredPaths = []) {
-        const paths = Array.isArray(requiredPaths) ? requiredPaths : NJson.parse(requiredPaths, []);
-        if (!Array.isArray(paths) || paths.length === 0) {
+        let paths = [];
+        if (NArray.isArray(requiredPaths)) {
+            paths = requiredPaths;
+        } else if (NStr.isString(requiredPaths) && !NStr.isEmpty(NStr.trim(requiredPaths))) {
+            const parsed = NJson.parse(requiredPaths, null);
+            paths = NArray.isArray(parsed) ? parsed : [NStr.trim(requiredPaths)];
+        }
+        if (NArray.isEmpty(paths)) {
             return true;
         }
         const missing = paths.filter((p) => !NConfig.has(p));
-        if (missing.length > 0) {
-            NLog.error(`NConfig.require: Clés de configuration obligatoires manquantes : ${missing.join(', ')}`, {
-                code: 'ENV_OR_CONFIG_MISSING',
-                missing
-            });
-            return false;
-        }
-        return true;
+        return NArray.isEmpty(missing);
     }
 
     /**
@@ -577,6 +553,28 @@ export class NConfig {
             frozen: NConfig.#frozen,
             data: NConfig.all()
         };
+    }
+
+    // =========================================================================
+    // Méthodes privées internes
+    // =========================================================================
+
+    /**
+     * Vérifie si la configuration autorise une opération d'écriture.
+     *
+     * @static
+     * @private
+     * @method #ensureNotFrozen
+     * @returns {boolean} Statut d'autorisation d'écriture.
+     *
+     * @example <caption>Exemple 1 : Configuration modifiable</caption>
+     * // NConfig.#ensureNotFrozen() -> true
+     *
+     * @example <caption>Exemple 2 : Configuration verrouillée</caption>
+     * // NConfig.#ensureNotFrozen() -> false
+     */
+    static #ensureNotFrozen() {
+        return !NConfig.#frozen;
     }
 }
 

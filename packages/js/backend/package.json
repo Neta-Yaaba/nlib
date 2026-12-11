@@ -31,8 +31,6 @@
         "utils",
         "worker"
     ],
-  "sideEffects": [
-    "./utils/NUtil.js"
-  ],
+  "sideEffects": [],
   "license": "MIT"
 }
