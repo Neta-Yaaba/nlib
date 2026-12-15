@@ -15,14 +15,14 @@ import { NTag } from './NTag.js';
  * @see NTag
  *
  * @example <caption>Exemple 1 : Liste déroulante simple</caption>
- * const country = new NSelect({
+ * const country = NSelect.create({
  *     name: 'country',
  *     options: [{ value: 'fr', label: 'France' }, { value: 'sn', label: 'Sénégal' }],
  *     value: 'sn'
  * });
  *
  * @example <caption>Exemple 2 : Ajouter des options dynamiquement</caption>
- * const sel = new NSelect();
+ * const sel = NSelect.create();
  * sel.addOption('a', 'Option A').addOption('b', 'Option B', { selected: true });
  */
 export class NSelect extends NTag {
@@ -35,6 +35,22 @@ export class NSelect extends NTag {
      * Crée une nouvelle instance `NSelect`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Liste avec options initiales</caption>
+     * const role = NSelect.create({ options: ['user', 'admin'], value: 'admin' });
+     *
+     * @example <caption>Exemple 2 : Liste multiple</caption>
+     * const tags = NSelect.create({ multiple: true, size: 4, options: ['js', 'css', 'html'] });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise la liste déroulante `<select>` et applique les options de configuration.
+     *
+     * @method init
+     * @protected
      * @param {Object} [options={}] - Options de configuration.
      * @param {string} [options.name] - Nom du champ.
      * @param {Array<string|{value: string, label?: string, disabled?: boolean, selected?: boolean}>} [options.options] - Options initiales.
@@ -44,16 +60,22 @@ export class NSelect extends NTag {
      * @param {boolean} [options.disabled=false] - Désactive la liste.
      * @param {boolean} [options.required=false] - Rend la sélection obligatoire.
      * @param {boolean} [options.autofocus=false] - Focus automatique.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Liste avec options initiales</caption>
-     * const role = new NSelect({ options: ['user', 'admin'], value: 'admin' });
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CountrySelect extends NSelect {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('country-select');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Liste multiple</caption>
-     * const tags = new NSelect({ multiple: true, size: 4, options: ['js', 'css', 'html'] });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const sel = NSelect.create({ options: ['fr', 'en'], value: 'fr' });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = options && typeof options === 'object' ? options : {};
-        super({ ...opts, tagName: 'select', text: undefined, html: undefined });
+        super.init({ ...opts, tagName: 'select', text: undefined, html: undefined });
 
         this.addClass('n-select');
 
@@ -87,7 +109,7 @@ export class NSelect extends NTag {
      * console.log(sel.name);
      *
      * @example <caption>Exemple 2 : Liste sans nom</caption>
-     * console.log(new NSelect().name); // ''
+     * console.log(NSelect.create().name); // ''
      */
     get name() {
         return this.element?.name ?? '';
@@ -115,7 +137,7 @@ export class NSelect extends NTag {
      * console.log(sel.value);
      *
      * @example <caption>Exemple 2 : Liste vide</caption>
-     * console.log(new NSelect().value); // ''
+     * console.log(NSelect.create().value); // ''
      */
     get value() {
         return this.getValue();
@@ -508,6 +530,24 @@ export class NSelect extends NTag {
             this.element.selectedIndex = -1;
         }
         return this;
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NSelect`.
+     *
+     * @static
+     * @method create
+     * @param {Object} [options={}] - Options de configuration.
+     * @returns {NSelect} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const sel = NSelect.create({ options: ['fr', 'en'], value: 'fr' });
+     *
+     * @example <caption>Exemple 2 : Création sans options</caption>
+     * const sel = NSelect.create();
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

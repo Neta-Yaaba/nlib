@@ -6,7 +6,7 @@
  * @see NWindow
  */
 
-import { NLang, NStr, NUtil } from '../../../../backend/index.js';
+import { NJson, NLang, NStr } from '../../../../backend/index.js';
 import { NTag } from '../../elements/NTag.js';
 import { NImage } from '../../elements/NImage.js';
 
@@ -19,7 +19,7 @@ import { NImage } from '../../elements/NImage.js';
  * @see NWindow
  *
  * @example <caption>Exemple 1 : Créer une page simple avec titre et URL</caption>
- * const page = new NFrame({
+ * const page = NFrame.create({
  *     title: 'Accueil',
  *     url: 'https://app.example.com/home',
  *     text: 'Bienvenue'
@@ -27,12 +27,17 @@ import { NImage } from '../../elements/NImage.js';
  *
  * @example <caption>Exemple 2 : Créer une sous-classe de page personnalisée</caption>
  * class ProfileFrame extends NFrame {
- *     init() {
+ *     init(options = {}) {
+ *         super.init(options);
  *         this.setTitle('Profil');
- *         this.append(new NTag({ tagName: 'h1', text: 'Mon profil' }));
+ *         this.append(NTag.create({ tagName: 'h1', text: 'Mon profil' }));
  *     }
  * }
- * const profile = new ProfileFrame();
+ * const profile = ProfileFrame.create();
+ *
+ * @example <caption>Exemple 3 : Page en mode overlay avec alerte</caption>
+ * const modal = NFrame.create({ title: 'Détails', overlay: true });
+ * modal.showAlert('Aucune donnée disponible');
  */
 export class NFrame extends NTag {
 
@@ -142,9 +147,24 @@ export class NFrame extends NTag {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NFrame`.
+     * Crée une instance brute de `NFrame` sans initialisation.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Instanciation via la fabrique statique</caption>
+     * const frame = NFrame.create({ title: 'Paramètres', url: 'https://app.example.com/settings', overlay: true });
+     *
+     * @example <caption>Exemple 2 : Instanciation rapide par nom de balise</caption>
+     * const section = NFrame.create('section');
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise la frame et configure ses propriétés de base.
+     *
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
      * @param {string} [options.tagName='div'] - Nom de la balise HTML racine.
      * @param {string} [options.title=''] - Titre de la frame.
@@ -154,14 +174,25 @@ export class NFrame extends NTag {
      * @param {string} [options.backUrl=''] - URL de retour arrière.
      * @param {boolean} [options.overlay=false] - Active le mode superposition (`overlay`).
      * @param {boolean} [options.pullToRefresh=false] - Active le pull-to-refresh.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instanciation avec options</caption>
-     * const frame = new NFrame({ title: 'Paramètres', url: 'https://app.example.com/settings', overlay: true });
+     * @example <caption>Exemple 1 : Redéfinir init() dans une sous-classe</caption>
+     * class DashboardFrame extends NFrame {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.setTitle('Tableau de bord');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Instanciation rapide par nom de balise</caption>
-     * const section = new NFrame('section');
+     * @example <caption>Exemple 2 : Appeler super.init() lors d'un héritage</caption>
+     * class AdminDashboardFrame extends DashboardFrame {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('admin-view');
+     *     }
+     * }
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -172,12 +203,12 @@ export class NFrame extends NTag {
             titleTextParams = null,
             url = '',
             backUrl = '',
-            overlay = Boolean(new.target.overlay),
+            overlay = Boolean(this.constructor.overlay),
             pullToRefresh = false,
             ...tagOpts
         } = opts;
 
-        super({ tagName: 'div', ...tagOpts });
+        super.init({ tagName: 'div', ...tagOpts });
 
         this.addClass('n-frame');
 
@@ -197,35 +228,6 @@ export class NFrame extends NTag {
         if (pullToRefresh) {
             this.setPullToRefresh(true);
         }
-        queueMicrotask(() => {
-            this.init();
-        });
-    }
-
-    /**
-     * Point d'extension protégé hérité de `NObject`, appelé automatiquement en micro-tâche après la construction.
-     * Destiné à être redéfini dans les sous-classes pour construire le contenu de la page.
-     *
-     * @protected
-     * @returns {void}
-     *
-     * @example <caption>Exemple 1 : Redéfinir init() dans une sous-classe</caption>
-     * class DashboardFrame extends NFrame {
-     *     init() {
-     *         this.setTitle('Tableau de bord');
-     *     }
-     * }
-     *
-     * @example <caption>Exemple 2 : Appeler super.init() lors d'un héritage</caption>
-     * class AdminDashboardFrame extends DashboardFrame {
-     *     init() {
-     *         super.init();
-     *         this.addClass('admin-view');
-     *     }
-     * }
-     */
-    init() {
-        // Point d'extension protégé pour les sous-classes
     }
 
     // =========================================================================
@@ -233,7 +235,7 @@ export class NFrame extends NTag {
     // =========================================================================
 
     /**
-     * Définit le titre de la frame et met à jour `document.title` si elle est la frame active de `NWindow`.
+     * Définit le titre de la frame et synchronise le titre du document si elle est active.
      *
      * @param {string} title - Nouveau titre de la frame.
      * @returns {this} L'instance courante pour chaînage.
@@ -245,9 +247,6 @@ export class NFrame extends NTag {
      * frame.setTitle('Utilisateurs').setUrl('https://app.example.com/users');
      */
     setTitle(title) {
-        if (this.isDestroyed) {
-            return this;
-        }
         if (!this.#applyingTitleLanguage && (this.#titleTextId !== null || this.#titleTextParams !== null)) {
             this.#titleTextId = null;
             this.#titleTextParams = null;
@@ -264,7 +263,7 @@ export class NFrame extends NTag {
     }
 
     /**
-     * Associe une clé de traduction `NLang` et ses paramètres au titre de la frame (`#title` et `document.title`).
+     * Associe une clé de traduction et ses paramètres au titre de la frame.
      *
      * @param {string|string[]|null} textId - Clé de traduction ou `null` pour dissocier.
      * @param {Object<string, any>|null} [params=null] - Paramètres dynamiques transmis à `NLang.get()`.
@@ -277,9 +276,6 @@ export class NFrame extends NTag {
      * frame.setTitleTextId(null);
      */
     setTitleTextId(textId, params = null) {
-        if (this.isDestroyed) {
-            return this;
-        }
         const isValid = Array.isArray(textId)
             ? textId.length > 0
             : (typeof textId === 'string' && textId.trim().length > 0);
@@ -305,7 +301,7 @@ export class NFrame extends NTag {
      * console.log(frame.getTitleTextId()); // 'pages.home'
      *
      * @example <caption>Exemple 2 : Frame sans clé de titre</caption>
-     * console.log(new NFrame().getTitleTextId()); // null
+     * console.log(NFrame.create().getTitleTextId()); // null
      */
     getTitleTextId() {
         return this.#titleTextId;
@@ -321,14 +317,14 @@ export class NFrame extends NTag {
      * console.log(frame.getTitleTextParams()); // { user: 'Madi' }
      *
      * @example <caption>Exemple 2 : Frame sans paramètres</caption>
-     * console.log(new NFrame().getTitleTextParams()); // null
+     * console.log(NFrame.create().getTitleTextParams()); // null
      */
     getTitleTextParams() {
         return this.#titleTextParams ? { ...this.#titleTextParams } : null;
     }
 
     /**
-     * Applique la langue courante sur les éléments hérités de `NTag` et sur le titre de la frame (`#title`).
+     * Applique la langue courante sur la frame et son titre.
      *
      * @returns {this} L'instance courante pour chaînage.
      *
@@ -340,9 +336,6 @@ export class NFrame extends NTag {
      * frame.applyLanguage();
      */
     applyLanguage() {
-        if (this.isDestroyed) {
-            return this;
-        }
         super.applyLanguage();
         if (this.#titleTextId !== null) {
             this.#applyingTitleLanguage = true;
@@ -361,11 +354,11 @@ export class NFrame extends NTag {
      * @returns {string} Titre de la frame.
      *
      * @example <caption>Exemple 1 : Lire le titre</caption>
-     * const f = new NFrame({ title: 'Accueil' });
+     * const f = NFrame.create({ title: 'Accueil' });
      * console.log(f.getTitle()); // 'Accueil'
      *
      * @example <caption>Exemple 2 : Titre par défaut</caption>
-     * console.log(new NFrame().getTitle()); // ''
+     * console.log(NFrame.create().getTitle()); // ''
      */
     getTitle() {
         return this.#title;
@@ -384,9 +377,7 @@ export class NFrame extends NTag {
      * frame.setUrl('');
      */
     setUrl(url) {
-        if (!this.isDestroyed) {
-            this.#url = (url === null || url === undefined) ? '' : String(url);
-        }
+        this.#url = (url === null || url === undefined) ? '' : String(url);
         return this;
     }
 
@@ -396,11 +387,11 @@ export class NFrame extends NTag {
      * @returns {string} URL ou chaîne vide.
      *
      * @example <caption>Exemple 1 : Lire l'URL</caption>
-     * const f = new NFrame({ url: 'https://app.example.com/home' });
+     * const f = NFrame.create({ url: 'https://app.example.com/home' });
      * console.log(f.getUrl()); // 'https://app.example.com/home'
      *
      * @example <caption>Exemple 2 : URL par défaut</caption>
-     * console.log(new NFrame().getUrl()); // ''
+     * console.log(NFrame.create().getUrl()); // ''
      */
     getUrl() {
         return this.#url;
@@ -414,7 +405,7 @@ export class NFrame extends NTag {
      * @returns {boolean} `true` si la frame correspond à cette URL.
      *
      * @example <caption>Exemple 1 : Comparaison exacte par défaut</caption>
-     * const f = new NFrame({ url: 'https://app.example.com/home' });
+     * const f = NFrame.create({ url: 'https://app.example.com/home' });
      * console.log(f.matchesUrl('https://app.example.com/home')); // true
      *
      * @example <caption>Exemple 2 : Redéfinir matchesUrl pour partager une frame sur plusieurs URLs</caption>
@@ -441,9 +432,7 @@ export class NFrame extends NTag {
      * frame.setBackUrl('');
      */
     setBackUrl(url) {
-        if (!this.isDestroyed) {
-            this.#backUrl = (url === null || url === undefined) ? '' : String(url);
-        }
+        this.#backUrl = (url === null || url === undefined) ? '' : String(url);
         return this;
     }
 
@@ -453,11 +442,11 @@ export class NFrame extends NTag {
      * @returns {string} URL de retour ou `''`.
      *
      * @example <caption>Exemple 1 : Lire l'URL de retour</caption>
-     * const f = new NFrame({ backUrl: 'https://app.example.com/home' });
+     * const f = NFrame.create({ backUrl: 'https://app.example.com/home' });
      * console.log(f.getBackUrl()); // 'https://app.example.com/home'
      *
      * @example <caption>Exemple 2 : Valeur par défaut</caption>
-     * console.log(new NFrame().getBackUrl()); // ''
+     * console.log(NFrame.create().getBackUrl()); // ''
      */
     getBackUrl() {
         return this.#backUrl;
@@ -469,7 +458,7 @@ export class NFrame extends NTag {
      * @returns {boolean} `true` si la navigation arrière est autorisée.
      *
      * @example <caption>Exemple 1 : Vérification par défaut</caption>
-     * console.log(new NFrame().canGoBack()); // true
+     * console.log(NFrame.create().canGoBack()); // true
      *
      * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
      * class FormFrame extends NFrame {
@@ -486,7 +475,7 @@ export class NFrame extends NTag {
     // =========================================================================
 
     /**
-     * Active ou désactive le mode superposition (`overlay`) de la frame via la classe CSS `.n-frame--overlay`.
+     * Active ou désactive le mode superposition de la frame.
      *
      * @param {boolean} [overlay=true] - `true` pour afficher la frame en superposition.
      * @returns {this} L'instance courante pour chaînage.
@@ -499,9 +488,6 @@ export class NFrame extends NTag {
      * frame.setOverlay(false);
      */
     setOverlay(overlay = true) {
-        if (this.isDestroyed) {
-            return this;
-        }
         this.#overlay = Boolean(overlay);
         this.toggleClass('n-frame--overlay', this.#overlay);
         return this;
@@ -513,10 +499,10 @@ export class NFrame extends NTag {
      * @returns {boolean} `true` si la frame est en mode overlay.
      *
      * @example <caption>Exemple 1 : Mode normal par défaut</caption>
-     * console.log(new NFrame().isOverlay()); // false
+     * console.log(NFrame.create().isOverlay()); // false
      *
      * @example <caption>Exemple 2 : Après activation</caption>
-     * const modal = new NFrame({ overlay: true });
+     * const modal = NFrame.create({ overlay: true });
      * console.log(modal.isOverlay()); // true
      */
     isOverlay() {
@@ -536,9 +522,7 @@ export class NFrame extends NTag {
      * frame.setPullToRefresh(false);
      */
     setPullToRefresh(enabled = true) {
-        if (!this.isDestroyed) {
-            this.#pullToRefresh = Boolean(enabled);
-        }
+        this.#pullToRefresh = Boolean(enabled);
         return this;
     }
 
@@ -548,10 +532,10 @@ export class NFrame extends NTag {
      * @returns {boolean} `true` si actif.
      *
      * @example <caption>Exemple 1 : Vérifier l'état par défaut</caption>
-     * console.log(new NFrame().isPullToRefresh()); // false
+     * console.log(NFrame.create().isPullToRefresh()); // false
      *
      * @example <caption>Exemple 2 : Vérifier après activation</caption>
-     * const f = new NFrame({ pullToRefresh: true });
+     * const f = NFrame.create({ pullToRefresh: true });
      * console.log(f.isPullToRefresh()); // true
      */
     isPullToRefresh() {
@@ -571,9 +555,7 @@ export class NFrame extends NTag {
      * frame.onPullToRefresh().hideAlert();
      */
     onPullToRefresh() {
-        if (!this.isDestroyed) {
-            this.emit('pullToRefresh', { target: this });
-        }
+        this.emit('pullToRefresh', { target: this });
         return this;
     }
 
@@ -582,7 +564,7 @@ export class NFrame extends NTag {
     // =========================================================================
 
     /**
-     * Initialise la zone d'alerte interne (`.n-frame__alert`) dans `parentTag` (masquée par défaut).
+     * Initialise la zone d'alerte interne dans le conteneur cible.
      *
      * @param {NTag} [parentTag=this] - Conteneur cible recevant la zone d'alerte.
      * @returns {this} L'instance courante pour chaînage.
@@ -591,27 +573,27 @@ export class NFrame extends NTag {
      * frame.initAlert();
      *
      * @example <caption>Exemple 2 : Initialiser dans un conteneur enfant</caption>
-     * const body = new NTag('div').mount(frame.element);
+     * const body = NTag.create('div').mount(frame.element);
      * frame.initAlert(body);
      */
     initAlert(parentTag = this) {
-        if (this.isDestroyed || this.#alertZone) {
+        if (this.#alertZone) {
             return this;
         }
         const target = parentTag instanceof NTag ? parentTag : this;
 
-        const alertZone = new NTag({
+        const alertZone = NTag.create({
             tagName: 'div',
             classes: ['n-frame__alert']
         });
         alertZone.hide();
 
-        const alertIcon = new NImage({
+        const alertIcon = NImage.create({
             classes: ['n-frame__alert-icon'],
             attrs: { 'aria-hidden': 'true' }
         });
 
-        const alertText = new NTag({
+        const alertText = NTag.create({
             tagName: 'p',
             classes: ['n-frame__alert-text']
         });
@@ -626,8 +608,7 @@ export class NFrame extends NTag {
     }
 
     /**
-     * Affiche la zone d'alerte interne avec un message et une URL d'icône optionnelle.
-     * Initialise automatiquement la zone si `initAlert()` n'a pas encore été appelé.
+     * Affiche la zone d'alerte interne avec un message et une icône optionnelle.
      *
      * @param {string} message - Message à afficher.
      * @param {string|null} [icon=null] - URL de l'icône à afficher.
@@ -640,9 +621,6 @@ export class NFrame extends NTag {
      * frame.showAlert('Connexion requise');
      */
     showAlert(message, icon = null) {
-        if (this.isDestroyed) {
-            return this;
-        }
         if (!this.#alertZone) {
             this.initAlert();
         }
@@ -673,18 +651,17 @@ export class NFrame extends NTag {
      * frame.showAlert('Chargement...').hideAlert();
      */
     hideAlert() {
-        if (this.#alertZone && !this.isDestroyed) {
+        if (this.#alertZone) {
             this.#alertZone.hide();
         }
         return this;
     }
 
     /**
-     * Analyse une réponse de données (`{ error, message }` ou collection/tableau vide)
-     * et affiche ou masque automatiquement la zone d'alerte.
+     * Vérifie des données ou une réponse d'erreur et met à jour la zone d'alerte.
      *
      * @param {any} data - Données ou réponse à vérifier.
-     * @param {string} [emptyMessage='Aucune donnée'] - Message affiché si les données sont vides.
+     * @param {string} [emptyMessage=''] - Message affiché si les données sont vides.
      * @returns {boolean} `true` si une alerte a été affichée, sinon `false`.
      *
      * @example <caption>Exemple 1 : Tableau vide affiche l'alerte</caption>
@@ -701,7 +678,8 @@ export class NFrame extends NTag {
             this.showAlert(String(data.message || data.error), data.icon ?? null);
             return true;
         }
-        if (NUtil.isEmpty(data)) {
+        const isEmpty = NStr.isString(data) ? NStr.isEmpty(data) : NJson.isEmpty(data);
+        if (isEmpty) {
             this.showAlert(emptyMessage);
             return true;
         }
@@ -747,7 +725,7 @@ export class NFrame extends NTag {
     }
 
     /**
-     * Restaure la position de défilement selon les paramètres de navigation (`scrollToTag`, `scrollTo`, `isBack`).
+     * Restaure la position de défilement selon les paramètres de navigation.
      *
      * @param {Object} [params={}] - Paramètres de transition fournis par `NWindow`.
      * @returns {this} L'instance courante pour chaînage.
@@ -799,8 +777,7 @@ export class NFrame extends NTag {
     }
 
     /**
-     * Appelé par `NWindow` lorsque la frame passe au premier plan (devient active).
-     * Restaure la position de défilement et émet l'événement `'activate'`.
+     * Active la frame au premier plan et émet l'événement `'activate'`.
      *
      * @param {Object} [params={}] - Paramètres de transition.
      * @returns {this} L'instance courante pour chaînage.
@@ -812,16 +789,13 @@ export class NFrame extends NTag {
      * frame.onActivate({ isNew: true });
      */
     onActivate(params = {}) {
-        if (!this.isDestroyed) {
-            this.restoreScrollPosition(params);
-            this.emit('activate', { params, target: this });
-        }
+        this.restoreScrollPosition(params);
+        this.emit('activate', { params, target: this });
         return this;
     }
 
     /**
-     * Appelé par `NWindow` lorsque la frame passe en arrière-plan.
-     * Sauvegarde la position de défilement et émet l'événement `'deactivate'`.
+     * Passe la frame en arrière-plan et émet l'événement `'deactivate'`.
      *
      * @param {Object} [params={}] - Paramètres de transition.
      * @returns {this} L'instance courante pour chaînage.
@@ -833,10 +807,8 @@ export class NFrame extends NTag {
      * frame.onDeactivate();
      */
     onDeactivate(params = {}) {
-        if (!this.isDestroyed) {
-            this.saveScrollPosition();
-            this.emit('deactivate', { params, target: this });
-        }
+        this.saveScrollPosition();
+        this.emit('deactivate', { params, target: this });
         return this;
     }
 
@@ -915,20 +887,20 @@ export class NFrame extends NTag {
      *
      * @example <caption>Exemple 1 : Détruire une frame</caption>
      * frame.destroy();
-     * console.log(frame.isDestroyed); // true
      *
      * @example <caption>Exemple 2 : Nettoyage conditionnel</caption>
-     * if (!frame.isDestroyed) frame.destroy();
+     * frame.destroy();
      */
     destroy() {
-        if (this.isDestroyed) {
-            return;
-        }
+        const alertZone = this.#alertZone;
         this.#titleTextId = null;
         this.#titleTextParams = null;
         this.#alertZone = null;
         this.#alertIcon = null;
         this.#alertText = null;
+        if (alertZone) {
+            alertZone.destroy();
+        }
         super.destroy();
     }
 
@@ -937,7 +909,7 @@ export class NFrame extends NTag {
     // =========================================================================
 
     /**
-     * Synchronise la classe `'n-lang'` sur la frame selon `#titleTextId` et `getTextId()`.
+     * Synchronise la classe de traduction sur la frame.
      * @private
      *
      * @example <caption>Exemple 1 : Activer la classe lors de l'ajout d'une clé de titre</caption>
@@ -948,7 +920,13 @@ export class NFrame extends NTag {
      * this.#syncTitleLangClass();
      */
     #syncTitleLangClass() {
-        const hasLang = this.#titleTextId !== null || this.getTextId() !== null;
+        const hasAttrLang = Boolean(
+            this.getAttrTextId('title')
+            || this.getAttrTextId('aria-label')
+            || this.getAttrTextId('placeholder')
+            || this.getAttrTextId('alt')
+        );
+        const hasLang = this.#titleTextId !== null || this.getTextId() !== null || hasAttrLang;
         this.toggleClass('n-lang', hasLang);
     }
 
@@ -984,7 +962,7 @@ export class NFrame extends NTag {
     /**
      * Fabrique statique créant une nouvelle instance de frame à partir de `params`.
      *
-     * @param {Object} [params={}] - Options et paramètres transmis au constructeur.
+     * @param {Object|string} [params={}] - Options et paramètres transmis à `init()`.
      * @returns {NFrame|null} Instance créée ou `null` si annulée.
      *
      * @example <caption>Exemple 1 : Création via la fabrique statique</caption>
@@ -997,9 +975,11 @@ export class NFrame extends NTag {
      * console.log(home instanceof HomeFrame); // true
      */
     static create(params = {}) {
-        const opts = (params && typeof params === 'object') ? params : {};
+        const opts = typeof params === 'string'
+            ? { tagName: params }
+            : (params && typeof params === 'object' ? { ...params } : {});
         opts.isNew = true;
-        return new this(opts);
+        return super.create(opts);
     }
 }
 

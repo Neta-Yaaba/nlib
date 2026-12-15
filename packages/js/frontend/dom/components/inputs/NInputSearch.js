@@ -17,13 +17,13 @@ import { NInputText } from './NInputText.js';
  * @see NButton
  *
  * @example <caption>Exemple 1 : Champ de recherche avec écouteur search</caption>
- * const searchField = new NInputSearch({ placeholder: 'Rechercher un utilisateur...' });
+ * const searchField = NInputSearch.create({ placeholder: 'Rechercher un utilisateur...' });
  * searchField.on('search', (ev) => {
  *     console.log('Recherche :', ev.detail.value);
  * });
  *
  * @example <caption>Exemple 2 : Déclenchement par code</caption>
- * const searchField = new NInputSearch({ value: 'alice' });
+ * const searchField = NInputSearch.create({ value: 'alice' });
  * searchField.onSearchButtonClick();
  */
 export class NInputSearch extends NInputText {
@@ -47,12 +47,44 @@ export class NInputSearch extends NInputText {
      * @param {string} [options.searchIcon='🔍'] - Texte ou symbole affiché dans le bouton de recherche.
      *
      * @example <caption>Exemple 1 : Instanciation standard</caption>
-     * const search = new NInputSearch({ label: 'Recherche', placeholder: 'Mot-clé...' });
+     * const search = NInputSearch.create({ label: 'Recherche', placeholder: 'Mot-clé...' });
      *
      * @example <caption>Exemple 2 : Instanciation avec bouton personnalisé</caption>
-     * const search = new NInputSearch({ searchIcon: 'OK' });
+     * const search = NInputSearch.create({ searchIcon: 'OK' });
      */
-    constructor(options = {}) {
+    /**
+     * Crée une instance brute de `NInputSearch` sans initialisation.
+     *
+     * @constructor
+     *
+     * @example <caption>Exemple 1 : Instanciation simple</caption>
+     * const search = NInputSearch.create({ label: 'Recherche', placeholder: 'Mot-clé...' });
+     *
+     * @example <caption>Exemple 2 : Instanciation avec icône personnalisée</caption>
+     * const search = NInputSearch.create({ searchIcon: 'OK' });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le champ de recherche et son bouton loupe.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const search = NInputSearch.create({ placeholder: 'Rechercher...' });
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputSearch extends NInputSearch {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -62,7 +94,7 @@ export class NInputSearch extends NInputText {
             ...textOpts
         } = opts;
 
-        super({
+        super.init({
             inputType: 'search',
             clearable: true,
             ...textOpts
@@ -203,7 +235,6 @@ export class NInputSearch extends NInputText {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * searchField.destroy();
-     * console.log(searchField.isDestroyed); // true
      */
     destroy() {
         if (this.#searchButtonTag && this.#onSearchClickHandler) {
@@ -212,6 +243,22 @@ export class NInputSearch extends NInputText {
         this.#onSearchClickHandler = null;
         this.#searchButtonTag = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputSearch`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputSearch} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const search = NInputSearch.create({ placeholder: 'Rechercher...' });
+     *
+     * @example <caption>Exemple 2 : Création avec valeur initiale</caption>
+     * const search = NInputSearch.create({ value: 'alice' });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

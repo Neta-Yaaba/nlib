@@ -23,7 +23,7 @@ import { NInput } from './NInput.js';
  * @see NRadioOption
  *
  * @example <caption>Exemple 1 : Groupe de choix radio</caption>
- * const shipping = new NInputRadio({
+ * const shipping = NInputRadio.create({
  *     label: 'Mode de livraison',
  *     dataList: [
  *         { ID: 1, ITEM_TITLE: 'Standard', ITEM_VALUE: 'standard' },
@@ -33,7 +33,7 @@ import { NInput } from './NInput.js';
  * });
  *
  * @example <caption>Exemple 2 : Groupe avec hauteur maximale défilante</caption>
- * const choices = new NInputRadio({ label: 'Option', maxHeight: 180 });
+ * const choices = NInputRadio.create({ label: 'Option', maxHeight: 180 });
  */
 export class NInputRadio extends NInput {
 
@@ -53,21 +53,44 @@ export class NInputRadio extends NInput {
     /**
      * Crée une nouvelle instance `NInputRadio`.
      *
+    /**
+     * Crée une instance brute de `NInputRadio` sans initialisation.
+     *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
-     * @param {Array} [options.dataList] - Liste initiale des options radio.
-     * @param {number|null} [options.maxHeight=null] - Hauteur maximale (en px) avant défilement vertical.
      *
      * @example <caption>Exemple 1 : Instanciation avec données</caption>
-     * const radioGroup = new NInputRadio({
+     * const radioGroup = NInputRadio.create({
      *     label: 'Civilité',
      *     dataList: [{ ITEM_TITLE: 'Mme', ITEM_VALUE: 'F' }, { ITEM_TITLE: 'M.', ITEM_VALUE: 'M' }]
      * });
      *
      * @example <caption>Exemple 2 : Instanciation vide</caption>
-     * const radioGroup = new NInputRadio({ label: 'Choix' });
+     * const radioGroup = NInputRadio.create({ label: 'Choix' });
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le groupe de boutons radio, son panneau et ses options.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @param {Array} [options.dataList] - Liste initiale des options radio.
+     * @param {number|null} [options.maxHeight=null] - Hauteur maximale (en px) avant défilement vertical.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const radioGroup = NInputRadio.create({ label: 'Choix' });
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputRadio extends NInputRadio {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -79,7 +102,7 @@ export class NInputRadio extends NInput {
             ...inputOpts
         } = opts;
 
-        super({
+        super.init({
             input: false,
             ...inputOpts
         });
@@ -87,7 +110,7 @@ export class NInputRadio extends NInput {
         this.addClass('n-inputradio');
         this.enableStyleContainer(false);
 
-        this.#radiosContainer = new NTag({
+        this.#radiosContainer = NTag.create({
             tagName: 'div',
             classes: ['n-inputradio__container']
         });
@@ -100,7 +123,7 @@ export class NInputRadio extends NInput {
             this.getContainerTag()?.append(this.#radiosContainer);
         }
 
-        this.#radiosPanel = new NPanel({
+        this.#radiosPanel = NPanel.create({
             classes: ['n-inputradio__panel'],
             limit: -1,
             itemClass: NRadioOption
@@ -332,7 +355,6 @@ export class NInputRadio extends NInput {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * radioGroup.destroy();
-     * console.log(radioGroup.isDestroyed); // true
      */
     destroy() {
         for (const fn of this.#itemCleanupFns) {
@@ -352,6 +374,22 @@ export class NInputRadio extends NInput {
         this.#radiosContainer = null;
 
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputRadio`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputRadio} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const radioGroup = NInputRadio.create({ label: 'Civilité' });
+     *
+     * @example <caption>Exemple 2 : Création avec hauteur maximale</caption>
+     * const radioGroup = NInputRadio.create({ label: 'Option', maxHeight: 180 });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

@@ -2,13 +2,13 @@ import { describe, it, assert } from '../../../index.js';
 import { NButton, NDateTimePanel, NDateTimePicker, NDialog } from '../../../../index.js';
 
 describe('NDateTimePicker (dom/components/frames/NDateTimePicker.js)', () => {
-    it('hérite de NDialog, embarque NDateTimePanel et restitue la valeur sur Définir', () => {
+    it('hérite de NDialog, embarque NDateTimePanel et restitue la valeur sur Définir', async () => {
         let chosen = null;
-        const picker = new NDateTimePicker({
-            type: 'datetime-local',
-            value: '2026-08-15T18:45:00',
-            responseFunction: (val) => { chosen = val; }
-        });
+        const picker = NDateTimePicker.create();
+        await Promise.resolve();
+        picker.setResponseFunction((val) => { chosen = val; })
+            .setPickerType('datetime-local')
+            .parseAndSetValue('2026-08-15T18:45:00');
 
         assert.equal(picker instanceof NDialog, true);
         assert.equal(NDateTimePicker.overlay, true);
@@ -42,11 +42,11 @@ describe('NDateTimePicker (dom/components/frames/NDateTimePicker.js)', () => {
 
         assert.deepEqual(NDateTimePicker.canActivate(), { status: 'allow' });
         const created = NDateTimePicker.create({ type: 'time', value: '09:15:00' });
+        await Promise.resolve();
         assert.equal(created instanceof NDateTimePicker, true);
         assert.equal(created.getValue(), '09:15:00');
 
         picker.destroy();
         created.destroy();
-        assert.equal(picker.isDestroyed, true);
     });
 });

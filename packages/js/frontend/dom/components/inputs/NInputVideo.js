@@ -24,7 +24,7 @@ import { NInputFiles } from './NInputFiles.js';
  * @see NPopup
  *
  * @example <caption>Exemple 1 : Champ vidéo avec indication et menu d'options</caption>
- * const clip = new NInputVideo({
+ * const clip = NInputVideo.create({
  *     label: 'Vidéo de présentation',
  *     videoHint: 'Cliquez pour choisir une vidéo',
  *     optionButton: true,
@@ -32,7 +32,7 @@ import { NInputFiles } from './NInputFiles.js';
  * });
  *
  * @example <caption>Exemple 2 : Champ vidéo initialisé avec une URL</caption>
- * const demo = new NInputVideo({
+ * const demo = NInputVideo.create({
  *     label: 'Démo',
  *     value: '/videos/demo.mp4'
  * });
@@ -61,9 +61,29 @@ export class NInputVideo extends NInputFiles {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NInputVideo`.
+     * Crée une instance brute de `NInputVideo` sans initialisation.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Instanciation simple</caption>
+     * const videoInput = NInputVideo.create({ label: 'Vidéo' });
+     *
+     * @example <caption>Exemple 2 : Instanciation avec hint et menu contextuel</caption>
+     * const videoInput = NInputVideo.create({
+     *     label: 'Tutoriel',
+     *     videoHint: 'Ajouter une vidéo',
+     *     optionButton: true,
+     *     popupOptions: true
+     * });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le champ vidéo, son lecteur et ses options.
+     *
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
      * @param {boolean|string} [options.videoHint=false] - Active la zone d'indication (ou définit directement son texte).
      * @param {boolean} [options.optionButton=false] - Active le bouton d'action sur l'aperçu vidéo.
@@ -71,19 +91,19 @@ export class NInputVideo extends NInputFiles {
      * @param {boolean} [options.controls=true] - Affiche les contrôles de lecture sur `NVideo`.
      * @param {string} [options.typeFiles='video/*'] - Types MIME acceptés.
      * @param {number} [options.maxFile=1] - Nombre maximal de vidéos.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instanciation simple</caption>
-     * const videoInput = new NInputVideo({ label: 'Vidéo' });
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const videoInput = NInputVideo.create({ label: 'Vidéo' });
      *
-     * @example <caption>Exemple 2 : Instanciation avec hint et menu contextuel</caption>
-     * const videoInput = new NInputVideo({
-     *     label: 'Tutoriel',
-     *     videoHint: 'Ajouter une vidéo',
-     *     optionButton: true,
-     *     popupOptions: true
-     * });
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputVideo extends NInputVideo {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -101,7 +121,7 @@ export class NInputVideo extends NInputFiles {
             ...inputOpts
         } = opts;
 
-        super({
+        super.init({
             typeFiles,
             maxFile,
             filesContainer,
@@ -112,7 +132,7 @@ export class NInputVideo extends NInputFiles {
         this.addClass('n-inputvideo');
         this.enableStyleContainer(false);
 
-        this.#videoContainer = new NTag({
+        this.#videoContainer = NTag.create({
             tagName: 'div',
             classes: ['n-inputvideo__container']
         });
@@ -125,7 +145,7 @@ export class NInputVideo extends NInputFiles {
             this.getContainerTag()?.append(this.#videoContainer);
         }
 
-        this.#videoTag = new NVideo({
+        this.#videoTag = NVideo.create({
             classes: ['n-inputvideo__video'],
             controls: Boolean(controls)
         });
@@ -236,7 +256,7 @@ export class NInputVideo extends NInputFiles {
     enableVideoHint(enabled = true) {
         if (enabled) {
             if (!this.#videoHintTag) {
-                const hint = new NTag({
+                const hint = NTag.create({
                     tagName: 'div',
                     classes: ['n-inputvideo__hint']
                 });
@@ -344,7 +364,7 @@ export class NInputVideo extends NInputFiles {
     enableOptionButton(enabled = true) {
         if (enabled) {
             if (!this.#optionButtonTag) {
-                const button = new NButton({
+                const button = NButton.create({
                     classes: ['n-inputvideo__option-btn'],
                     text: '⋯',
                     attrs: { 'aria-label': 'Options de la vidéo' }
@@ -422,7 +442,7 @@ export class NInputVideo extends NInputFiles {
     enablePopupOptions(enabled = true) {
         if (enabled) {
             if (!this.#popupOptionsTag) {
-                const popup = new NPopup({
+                const popup = NPopup.create({
                     classes: ['n-inputvideo__popup'],
                     floatPositionX: 'leftright',
                     floatPositionY: 'bottomtop',
@@ -431,11 +451,11 @@ export class NInputVideo extends NInputFiles {
                     indexedTag: this.#optionButtonTag
                 });
 
-                const modifyBtn = new NButton({
+                const modifyBtn = NButton.create({
                     classes: ['n-inputvideo__popup-btn'],
                     text: 'Modifier'
                 });
-                const deleteBtn = new NButton({
+                const deleteBtn = NButton.create({
                     classes: ['n-inputvideo__popup-btn'],
                     text: 'Supprimer'
                 });
@@ -609,7 +629,6 @@ export class NInputVideo extends NInputFiles {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * videoInput.destroy();
-     * console.log(videoInput.isDestroyed); // true
      */
     destroy() {
         this.enablePopupOptions(false);
@@ -620,6 +639,22 @@ export class NInputVideo extends NInputFiles {
         this.#videoTag = null;
         this.#videoContainer = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputVideo`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputVideo} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const videoInput = NInputVideo.create({ label: 'Vidéo' });
+     *
+     * @example <caption>Exemple 2 : Création avec contrôles masqués</caption>
+     * const videoInput = NInputVideo.create({ label: 'Aperçu', controls: false });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

@@ -3,7 +3,7 @@ import { NInputImage, NInputSignature, NSignatureDialog } from '../../../../inde
 
 describe('NInputSignature (dom/components/inputs/NInputSignature.js)', () => {
     it('hérite de NInputImage, masque Choisir et ouvre NSignatureDialog', () => {
-        const signature = new NInputSignature({
+        const signature = NInputSignature.create({
             label: 'Signature',
             imageHint: 'Cliquez pour signer',
             optionButton: true,
@@ -33,6 +33,5 @@ describe('NInputSignature (dom/components/inputs/NInputSignature.js)', () => {
 
         dialog.destroy();
         signature.destroy();
-        assert.equal(signature.isDestroyed, true);
     });
 });

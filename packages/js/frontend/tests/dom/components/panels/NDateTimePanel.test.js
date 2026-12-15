@@ -3,7 +3,7 @@ import { NDateTimePanel, NTag } from '../../../../index.js';
 
 describe('NDateTimePanel (dom/components/panels/NDateTimePanel.js)', () => {
     it('gère les types date, time et datetime ainsi que la sélection de valeurs', () => {
-        const panel = new NDateTimePanel({
+        const panel = NDateTimePanel.create({
             type: NDateTimePanel.TYPES.DATETIME,
             value: '2026-05-15 14:30:45'
         });
@@ -38,6 +38,5 @@ describe('NDateTimePanel (dom/components/panels/NDateTimePanel.js)', () => {
         assert.equal(panel.getValue(), '09:15:05');
 
         panel.destroy();
-        assert.equal(panel.isDestroyed, true);
     });
 });

@@ -22,7 +22,7 @@ import { NInputText } from './NInputText.js';
  * @see NPhone
  *
  * @example <caption>Exemple 1 : Champ téléphone avec liste complète des 254 pays</caption>
- * const phone = new NInputPhone({
+ * const phone = NInputPhone.create({
  *     label: 'Téléphone',
  *     codePhone: '+226',
  *     buttonDisplay: 'both',
@@ -30,7 +30,7 @@ import { NInputText } from './NInputText.js';
  * });
  *
  * @example <caption>Exemple 2 : Champ téléphone limité à quelques pays avec drapeau</caption>
- * const phone = new NInputPhone({
+ * const phone = NInputPhone.create({
  *     label: 'Mobile',
  *     codePhone: '+33',
  *     buttonDisplay: 'flag',
@@ -337,19 +337,16 @@ export class NInputPhone extends NInputText {
     /**
      * Crée une nouvelle instance `NInputPhone`.
      *
+    /**
+     * Crée une instance brute de `NInputPhone` sans initialisation.
+     *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
-     * @param {string} [options.codePhone='+226'] - Indicatif téléphonique initial.
-     * @param {'code'|'flag'|'both'|Function} [options.buttonDisplay='code'] - Format d'affichage du bouton après sélection.
-     * @param {Array<Object|string>} [options.countries] - Sous-ensemble de pays (objets `{ name, code, flag }`, indicatifs ou noms) pour la liste.
-     * @param {boolean} [options.choosePays=false] - Délègue la sélection de pays à l'événement/navigation `choosepays`.
-     * @param {NDataList|Array|boolean} [options.codePhoneDataList] - Liste des indicatifs téléphoniques associée au bouton.
      *
      * @example <caption>Exemple 1 : Champ téléphone standard</caption>
-     * const phone = new NInputPhone({ label: 'Téléphone', codePhone: '+226' });
+     * const phone = NInputPhone.create({ label: 'Téléphone', codePhone: '+226' });
      *
      * @example <caption>Exemple 2 : Champ avec drapeau + code et sous-ensemble de pays</caption>
-     * const phone = new NInputPhone({
+     * const phone = NInputPhone.create({
      *     label: 'Contact',
      *     codePhone: '+33',
      *     buttonDisplay: 'both',
@@ -357,7 +354,33 @@ export class NInputPhone extends NInputText {
      *     codePhoneDataList: true
      * });
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le champ téléphone, son bouton d'indicatif et sa liste de pays.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @param {string} [options.codePhone='+226'] - Indicatif téléphonique initial.
+     * @param {'code'|'flag'|'both'|Function} [options.buttonDisplay='code'] - Format d'affichage du bouton après sélection.
+     * @param {Array<Object|string>} [options.countries] - Sous-ensemble de pays (objets `{ name, code, flag }`, indicatifs ou noms) pour la liste.
+     * @param {boolean} [options.choosePays=false] - Délègue la sélection de pays à l'événement/navigation `choosepays`.
+     * @param {NDataList|Array|boolean} [options.codePhoneDataList] - Liste des indicatifs téléphoniques associée au bouton.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const phone = NInputPhone.create({ label: 'Téléphone' });
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputPhone extends NInputPhone {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -372,7 +395,7 @@ export class NInputPhone extends NInputText {
             ...textOpts
         } = opts;
 
-        super({
+        super.init({
             inputType: 'tel',
             ...textOpts
         });
@@ -726,12 +749,12 @@ export class NInputPhone extends NInputText {
      * phone.enableCodePhoneDatalist(true);
      *
      * @example <caption>Exemple 2 : Associer une NDataList personnalisée</caption>
-     * phone.enableCodePhoneDatalist(true, new NDataList());
+     * phone.enableCodePhoneDatalist(true, NDataList.create());
      */
     enableCodePhoneDatalist(enabled = true, datalist = null) {
         if (enabled) {
             if (!this.#codePhoneDatalistTag) {
-                const dl = datalist instanceof NDataList ? datalist : new NDataList();
+                const dl = datalist instanceof NDataList ? datalist : NDataList.create();
                 dl.addClass('n-inputphone__datalist');
                 dl.setFloatPosition('center', 'bottomtop');
                 dl.setFloatSize('adapted', 'resizable');
@@ -1028,7 +1051,6 @@ export class NInputPhone extends NInputText {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * phone.destroy();
-     * console.log(phone.isDestroyed); // true
      */
     destroy() {
         if (this.#codePhoneButtonTag && this.#onCodeButtonClickHandler) {
@@ -1038,6 +1060,22 @@ export class NInputPhone extends NInputText {
         this.#codePhoneButtonTag = null;
         this.enableCodePhoneDatalist(false);
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputPhone`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputPhone} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const phone = NInputPhone.create({ label: 'Téléphone', codePhone: '+33' });
+     *
+     * @example <caption>Exemple 2 : Création avec liste d'indicatifs</caption>
+     * const phone = NInputPhone.create({ codePhoneDataList: true });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

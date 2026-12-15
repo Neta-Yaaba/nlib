@@ -1,0 +1,264 @@
+﻿
+=== NObject (core/NObject.js) ===
+  [OK] instancie NObject et supporte l'héritage et create() (1ms)
+  [OK] passe options à init() via create(options) et neutralise un second appel à init() (1ms)
+  [OK] identifie les instances avec NObject.isNObject() (0ms)
+  [OK] retourne des valeurs par défaut sûres avant toute initialisation d'événement (1ms)
+  [OK] délègue on(), emit(), off(), hasListener(), listenerCount(), eventNames() et clearEvents() (1ms)
+  [OK] émet beforeDestroy et nettoie les écouteurs lors de destroy() (0ms)
+  [OK] gère setTimeout() avec annulation via cancel() et clear() (78ms)
+
+=== NEvent (core/NEvent.js) ===
+  [OK] enregistre, compte et déclenche des écouteurs avec on / emit / off (0ms)
+  [OK] supporte clear() (0ms)
+  [OK] gère NEvent.create(), NEvent.isNEvent(), listenerCount() global, eventNames() et has(event, cb) (0ms)
+  [OK] isole les erreurs des écouteurs et ignore les arguments invalides (0ms)
+
+=== NLog (log/NLog.js) ===
+  [OK] gère LEVEL, setConsoleEnabled, setTraceEnabled et fichiers sans limite (18ms)
+  [OK] enregistre les niveaux debug, info, warn, error et write() dans les fichiers (5ms)
+  [OK] effectue la rotation automatique des fichiers de logs et la purge maxFiles (4ms)
+  [OK] capture les exceptions via captureException() (3ms)
+  [OK] filtre avec getLogs(), vide avec clear() et exporte en json, text et raw (5ms)
+  [OK] capture les appels console via captureGlobal() et restaure proprement (5ms)
+
+=== NJournal (log/NJournal.js) ===
+  [OK] retourne les entrées enregistrées et le dernier identifiant (32ms)
+  [OK] définit et récupère le dernier identifiant en ligne (1ms)
+  [OK] conserve uniquement la mutation la plus récente pour chaque ligne (2ms)
+  [OK] enregistre plusieurs entrées en lot et ne conserve que la dernière par clé (1ms)
+  [OK] remplace les événements table seule sans supprimer ceux des lignes (3ms)
+  [OK] récupère les événements après un curseur et vide une table sans toucher aux autres (1ms)
+  [OK] met à jour une entrée existante sans créer de nouvelle ligne ni modifier lastId (2ms)
+  [OK] fusionne une entrée avec l'existant via buildJournal() (2ms)
+
+=== NConfig (config/NConfig.js) ===
+  [OK] lit et écrit des valeurs typées avec chemins hiérarchiques via configure() (2ms)
+  [OK] vérifie require et verrouille avec freeze (1ms)
+  [OK] retourne les fallbacks sans les cloner lorsque la valeur est absente (0ms)
+  [OK] gère getFloat, getObject, merge, remove, clear, all, toJSON et JSON (2ms)
+
+=== NEnv (environment/NEnv.js) ===
+  [OK] détecte correctement le contexte, le système et retourne un objet info complet (70ms)
+  [OK] garantit la cohérence entre les indicateurs OS, runtime et info (3ms)
+  [OK] détecte les serveurs locaux via isLocalServer() (8ms)
+
+=== NSys (system/NSys.js) ===
+  [OK] expose les métriques matérielles, mesure la durée et génère un snapshot (24ms)
+  [OK] gère les cas d erreur de measure, presse-papiers, navigation, invokeNative et toJSON (8ms)
+
+=== NCrypto (utils/NCrypto.js) ===
+  [OK] encode/décode Base64 et UTF-8 avec gestion des entrées invalides (1ms)
+  [OK] calcule sha256 (hex, base64, bytes) et génère randomBytes via Web Crypto (14ms)
+  [OK] chiffre et déchiffre avec une paire ECDH P-256 (19ms)
+  [OK] importe et exporte les clés ECDH au format PEM (11ms)
+  [OK] chiffre et déchiffre avec un mot de passe et les limites PBKDF2 (342ms)
+node : NCrypto: la clé locale AES-GCM est conservée uniquement en mémoire; NIDB/IndexedDB est indisponible. Les 
+données chiffrées seront illisibles après rechargement.
+Au caractère Ligne:1 : 275
++ ... ults | Out-Null; node packages/js/backend/tests/index.js 2>&1 | Out-F ...
++                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (NCrypto: la clé...s rechargement.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  [OK] crée automatiquement la clé locale et chiffre les textes en AES-GCM (49ms)
+
+=== NStr (utils/NStr.js) ===
+  [OK] valide les chaînes et caractères alphanumériques (1ms)
+  [OK] compare, recherche et compte les occurrences avec options objet ou JSON (2ms)
+  [OK] transforme la casse et nettoie les chaînes (6ms)
+  [OK] découpe, formate, interpole, masque et génère des chaînes (8ms)
+  [OK] fonctionne lorsque les méthodes sont appelées détachées de la classe (0ms)
+  [OK] ne lève jamais d'exception sur un Symbol ou une valeur absente (1ms)
+  [OK] traite trim, truncate et mask sans dépasser les bornes (0ms)
+  [OK] renvoie les positions d'origine dans indexOf (0ms)
+  [OK] conserve le texte littéral dans replace et replaceAll (0ms)
+  [OK] inverse par graphème et garde les accents combinants (0ms)
+  [OK] remplace les lettres sans décomposition et garde le slug en ASCII (1ms)
+  [OK] borne les tailles et ignore les comptes invalides (25ms)
+
+=== NNumber (utils/NNumber.js) ===
+  [OK] valide, compare et convertit les nombres (1ms)
+  [OK] convertit en entier de façon stricte dans toInt (0ms)
+  [OK] lit les séparateurs français et anglais dans toFloat (0ms)
+  [OK] effectue les arrondis, bornage, pourcentages, statistiques et tirages aléatoires (1ms)
+  [OK] formate les nombres, les tailles en octets et les zéros en tête (3ms)
+  [OK] fonctionne lorsque les méthodes sont appelées détachées de la classe (1ms)
+
+=== NDate (utils/NDate.js) ===
+  [OK] génère la date courante et crée/convertit des dates (now, nowDate, nowTime, timestamp, create, toDate) (3ms)
+  [OK] refuse les formats non explicites dans toDate et accepte les fuseaux ISO (1ms)
+  [OK] valide les composants de create et conserve les années 0 à 99 (0ms)
+  [OK] valide et compare les dates (isValid, isLeapYear, isWeekend, isWeekday, isToday, isPast, isFuture, equals, isBefore, isAfter, isBetween) (2ms)
+  [OK] extrait les composants et traite les nombres comme timestamps, sauf pour les années (0ms)
+  [OK] effectue les ajouts, bornes de périodes, écarts, âge et formatage (2ms)
+  [OK] fonctionne lorsque les méthodes sont appelées détachées de la classe (1ms)
+  [OK] refuse une heure absente lors du passage à l'heure d'été, quel que soit le fuseau (0ms)
+
+=== NAmount (utils/NAmount.js) ===
+  [OK] valide les montants avec isValid() (57ms)
+  [OK] rejette avec isValid() les chaînes qui ne sont pas des montants (1ms)
+  [OK] analyse les chaînes monétaires avec parse() (1ms)
+  [OK] gère les séparateurs multiples et les formes ambiguës dans parse() (0ms)
+  [OK] gère les signes et les négatifs comptables dans parse() (0ms)
+  [OK] formate les montants et devises avec format() (2ms)
+  [OK] arrondit les demis en s'éloignant de zéro, de façon symétrique (0ms)
+  [OK] normalise decimals sans lever d'exception (0ms)
+  [OK] insère les séparateurs tels quels et refuse les montants hors plage précise (0ms)
+  [OK] fonctionne depuis une sous-classe ou une méthode détachée (2ms)
+  [OK] relit avec parse() ce que produit format() (0ms)
+
+=== NEmail (utils/NEmail.js) ===
+  [OK] valide, classifie et vérifie le domaine (isValid, isFreeProvider, isDisposable, isBusiness, hasDomain) (3ms)
+  [OK] normalise, compare et décompose les adresses (normalize, equals, parse, getLocalPart, getDomain, getTld) (1ms)
+  [OK] masque une adresse sans casser les caractères Unicode (0ms)
+  [OK] formate un nom d'affichage sans jamais injecter de retour à la ligne (0ms)
+  [OK] extrait les adresses d'un texte sans les tronquer (6ms)
+  [OK] fonctionne lorsque les méthodes sont appelées détachées de la classe (0ms)
+
+=== NPhone (utils/NPhone.js) ===
+  [OK] nettoie et valide les numéros (clean, isValid, isE164) (2ms)
+  [OK] normalise et compare (toE164, toNational, equals) (1ms)
+  [OK] formate, masque et génère les liens (format, mask, toTelUri, toWhatsAppUrl) (1ms)
+
+=== NUrl (utils/NUrl.js) ===
+  [OK] valide les URLs avec options objet ou JSON et vérifie les protocoles (1ms)
+  [OK] analyse les URLs et gère les paramètres de requête (2ms)
+  [OK] construit, joint et normalise les URLs (2ms)
+  [OK] encode, décode (RFC 3986, Base64URL) et obfusque les identifiants (1ms)
+
+=== NJson (utils/NJson.js) ===
+  [OK] valide, parse, sérialise, formate, clone, compare et fusionne (4ms)
+  [OK] lit et convertit avec get, getNumber, getInt, getFloat, getString, getArray, getObject, size, count et has (1ms)
+  [OK] modifie, supprime, filtre, aplatit et parcourt (set, remove, pick, omit, flatten, unflatten, forEach) (2ms)
+  [OK] préserve les clés spéciales comme propriétés propres (1ms)
+  [OK] renvoie le fallback pour une date invalide et un nombre décimal mal formé (0ms)
+  [OK] parcourt de façon asynchrone avec forEachAsync() (0ms)
+
+=== NPassword (utils/NPassword.js) ===
+  [OK] valide, évalue, calcule l'entropie et détecte les mots de passe courants (1ms)
+  [OK] génère des mots de passe, des codes PIN et compare des chaînes (2ms)
+  [OK] échoue explicitement si la source cryptographique est indisponible (0ms)
+  [OK] hache et vérifie les mots de passe en PBKDF2-SHA256 (924ms)
+
+=== NArray (utils/NArray.js) ===
+  [OK] valide, mesure et compare avec isArray, isEmpty, size, count, equals et contains (1ms)
+  [OK] lit de façon immuable avec get, first et last (1ms)
+  [OK] ne convertit pas les index non entiers dans get() et removeAt() (0ms)
+  [OK] renvoie toujours un tableau dès que count est fourni à first() et last() (0ms)
+  [OK] insère et supprime de façon immuable, avec index négatif comme splice (0ms)
+  [OK] insère dans une grande liste sans dépasser la pile d'appels (36ms)
+  [OK] trie, mélange, fusionne et parcourt avec sortBy, shuffle, union et forEach (4ms)
+  [OK] compare structurellement avec equals() sans sérialisation (1ms)
+  [OK] gère les cycles dans equals() sans lever d'exception (0ms)
+  [OK] trie avec sortBy() de façon cohérente, avec clé et valeurs absentes en fin (1ms)
+  [OK] trie des objets sans clé en conservant leur ordre initial (0ms)
+  [OK] reconnaît NaN dans contains() et removeValue(), avec ou sans clé (0ms)
+  [OK] ignore les arguments non tableaux dans union() et gère de grands tableaux (147ms)
+  [OK] fonctionne lorsque les méthodes sont détachées de la classe (1ms)
+  [OK] ne lève aucune exception sur des entrées invalides (0ms)
+  [OK] parcourt de façon asynchrone avec forEachAsync() (0ms)
+
+=== NSql (database/NSql.js) ===
+  [OK] hérite de NObject, expose ses propriétés d'instance et valide les entrées (5ms)
+  [OK] construit les clauses SQL de recherche paramétrée et de pagination (1ms)
+  [OK] gère scheduleAutoSave / cancelAutoSave / flushAutoSave et execute quand la base est fermée (1ms)
+  [OK] initialise avec dbBinaryData, gère CRUD, execute, schéma, export, flushAutoSave, clear et deleteDb (18ms)
+  [OK] persiste la base dans NIDB et la recharge à la réouverture (43ms)
+
+=== NIndexedDB (database/NIndexedDB.js) ===
+  [OK] hérite de NObject et gère les options par défaut et personnalisées (1ms)
+  [OK] exécute CRUD, index, chiffrement AES-GCM, putMany sans doublons et cursor asynchrone (29ms)
+
+=== NIDB (database/NIDB.js) ===
+  [OK] utilise le nom NConfig.name normalisé avant dbName (0ms)
+  [OK] expose les valeurs par défaut et permet de configurer dbName et version (1ms)
+  [OK] gère le cycle de vie open, close et deleteDatabase (2ms)
+  [OK] effectue les opérations CRUD et gère les clés invalides (3ms)
+  [OK] gère putMany, deleteMany et cursor (2ms)
+
+=== NStorage (database/NStorage.js) ===
+  [OK] dérive son contexte de NConfig.name et le respecte lors du vidage (6ms)
+  [OK] stocke, lit, gère les contextes et manipule les clés via setContext (2ms)
+  [OK] sélectionne automatiquement un pilote disponible (1ms)
+
+=== NCookie (database/NCookie.js) ===
+  [OK] gère les cookies en mode repli mémoire hors navigateur (3ms)
+  [OK] gère document.cookie et les attributs (Max-Age, Path, Domain, SameSite, Secure) (3ms)
+
+=== NFile (filesystem/NFile.js) ===
+  [OK] manipule les chemins, extensions, types MIME et conversions binaires (2ms)
+(node:10200) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [OK] gère les opérations CRUD, append, copy, move, rename, checksum et intégration NDir en mode idb (14ms)
+  [OK] gère les opérations OPFS lorsque le pilote fs est actif (0ms)
+  [OK] convertit un Blob ou un File en URL objet avec toUrl() (1ms)
+
+=== NDir (filesystem/NDir.js) ===
+  [OK] normalise et décompose les chemins de répertoires (1ms)
+  [OK] gère les opérations CRUD en mode idb et refuse la suppression de la racine ou d'un dossier absent (10ms)
+  [OK] gère les opérations OPFS lorsque le pilote fs est actif (0ms)
+
+=== NCache (cache/NCache.js) ===
+  [OK] gère la configuration et le comportement sûr sans CacheStorage (68ms)
+  [OK] enregistre, lit, liste et supprime les réponses réseau dans CacheStorage (12ms)
+
+=== NNetwork (requests/NNetwork.js) ===
+  [FAIL] configure baseUrl, driver et chiffrement asymétrique CryptoKey -> Assertion assert.equal échouée — attendu: 
+true, reçu: false
+  [OK] configure() applique les options globales via NJson (0ms)
+  [OK] gère les requêtes annulées avant envoi et les paramètres invalides (3ms)
+  [FAIL] mutualise requestAuthentication() via une promesse unique et retourne la réponse standardisée sur erreur HTTP 
+et getFileInfo() -> Assertion assert.equal échouée — attendu: 1, reçu: 0
+  [OK] convertit automatiquement un body JSON (objet ou chaîne) en FormData dans post() (4ms)
+  [OK] exécute le flux en deux étapes via postWithFiles() et bloque l upload si la validation échoue (7ms)
+  [OK] uploadFile(), uploadFiles() et postWithFiles() supportent { url, file } en monobloc et par chunks sans confondre url (8ms)
+
+=== NTableRequest (requests/NTableRequest.js) ===
+  [OK] initialise table, primaryKey, isSync et action par défaut (0ms)
+  [FAIL] exécute insertRow, updateRow, getRow, getRows et deleteRow en local (isLocal: true) -> Cannot read properties 
+of null (reading 'dataList')
+  [FAIL] exécute les opérations réseau (getRowByPrimaryKey, gets, insert, update, delete) et ne mute pas request -> 
+Assertion assert.equal échouée — attendu: false, reçu: undefined
+  [OK] synchronise les données distantes avec sync() et télécharge les fichiers manquants avec downloadRowFiles() (2ms)
+
+=== NActionRequest (requests/NActionRequest.js) ===
+  [OK] hérite de NObject, expose request() et execute() redéfinissables (1ms)
+
+=== NRequest (requests/NRequest.js) ===
+  [OK] appelle automatiquement init() lors de create() (1ms)
+  [OK] retourne null par défaut depuis sqlDb() (0ms)
+  [OK] enregistre une action, instancie paresseusement avec liaison request() et supprime proprement (1ms)
+  [OK] délègue sync() aux instances ayant isSync: true (0ms)
+  [OK] récupère le journal serveur via getJournal et l'enregistre dans NJournal (2ms)
+  [OK] retourne les curseurs résolus lorsque le journal serveur est vide (0ms)
+
+=== NService (requests/NService.js) ===
+  [OK] configure lastId (int), persiste dans NIDB et sélectionne un seul driver (4ms)
+  [OK] synchronise via refreshId et send en mode polling (1ms)
+  [OK] gère les moteurs websocket et sse avec mise à jour de lastId (2ms)
+
+=== NWorker (worker/NWorker.js) ===
+  [OK] enregistre des handlers statiques et exécute des requêtes avec repli local ou Worker (3ms)
+  [OK] met en attente request() pendant le ping puis exécute via Worker ou repli local en cas d'échec (57ms)
+  [OK] limite le ping et respecte le timeout de request() pendant le handshake (24ms)
+  [OK] nettoie le timeout local lorsque le handler rejette (2ms)
+  [OK] enregistre par défaut l'action loadFile via NNetwork selon url et responseType sans lever d'erreur (8ms)
+  [OK] enregistre par défaut l'action addLanguage pour ajouter un dictionnaire dans NLang (1ms)
+
+=== NServiceWorker (worker/NServiceWorker.js) ===
+  [OK] configure entryPoint, routes, événements et active/désactive le mode Monkey Patch (4ms)
+  [OK] gère precache, resolveFileUrl, stratégies de cache et expiration TTL (7ms)
+
+=== NLang (language/NLang.js) ===
+  [OK] gère les dictionnaires et le repli transparent sur defaults (2ms)
+  [OK] interpole les paramètres dynamiques sans récursion ni évaluation (0ms)
+  [OK] gère la pluralisation directement dans get() et le repli sur defaults (0ms)
+  [OK] ignore les tableaux lorsque des objets de configuration sont attendus (1ms)
+  [OK] gère setDefaults, getDefaults, addLanguage, setLanguage et removeLanguage (1ms)
+  [OK] gère availableLanguages, isLanguageAvailable et resolveAvailableLanguage (1ms)
+  [OK] accepte les tags BCP 47 avec sous-tags de langue longs et extensions (0ms)
+
+----------------------------------------
+Total : 178 tests | Réussis : 174 | Échoués : 4
+----------------------------------------

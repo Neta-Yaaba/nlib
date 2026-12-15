@@ -19,7 +19,7 @@ import { NInput } from './NInput.js';
  * @see NDataList
  *
  * @example <caption>Exemple 1 : Sélecteur avec options déclaratives</caption>
- * const country = new NInputSelect({
+ * const country = NInputSelect.create({
  *     label: 'Pays',
  *     options: [
  *         { value: 'FR', title: 'France' },
@@ -28,7 +28,7 @@ import { NInput } from './NInput.js';
  * });
  *
  * @example <caption>Exemple 2 : Ajout dynamique d'options et sélection</caption>
- * const select = new NInputSelect({ label: 'Rôle' });
+ * const select = NInputSelect.create({ label: 'Rôle' });
  * select.addOption('admin', 'Administrateur');
  * select.setValue('admin');
  */
@@ -52,16 +52,41 @@ export class NInputSelect extends NInput {
      *
      * @constructor
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
-     * @param {boolean} [options.editable=false] - Autorise la saisie libre dans le champ texte.
-     * @param {Array<string|{ value: string, title?: string, image?: string, text?: string }>} [options.options] - Options initiales ajoutées à la liste.
+    /**
+     * Crée une instance brute de `NInputSelect` sans initialisation.
+     *
+     * @constructor
      *
      * @example <caption>Exemple 1 : Sélecteur en lecture seule par défaut</caption>
-     * const select = new NInputSelect({ label: 'Statut' });
+     * const select = NInputSelect.create({ label: 'Statut' });
      *
      * @example <caption>Exemple 2 : Sélecteur avec saisie libre autorisée</caption>
-     * const combo = new NInputSelect({ label: 'Ville', editable: true });
+     * const combo = NInputSelect.create({ label: 'Ville', editable: true });
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le sélecteur, son bouton flèche et sa liste d'options.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @param {boolean} [options.editable=false] - Autorise la saisie libre dans le champ texte.
+     * @param {Array<string|{ value: string, title?: string, image?: string, text?: string }>} [options.options] - Options initiales ajoutées à la liste.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const select = NInputSelect.create({ label: 'Statut' });
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputSelect extends NInputSelect {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -73,7 +98,7 @@ export class NInputSelect extends NInput {
             ...inputOpts
         } = opts;
 
-        super({
+        super.init({
             input: true,
             inputTagName: 'input',
             inputType: 'text',
@@ -439,7 +464,6 @@ export class NInputSelect extends NInput {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * select.destroy();
-     * console.log(select.isDestroyed); // true
      */
     destroy() {
         if (this.#arrowButtonTag && this.#onArrowClickHandler) {
@@ -459,6 +483,22 @@ export class NInputSelect extends NInput {
         this.#onPopupHideHandler = null;
         this.#arrowButtonTag = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputSelect`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputSelect} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const select = NInputSelect.create({ label: 'Statut' });
+     *
+     * @example <caption>Exemple 2 : Création avec options</caption>
+     * const select = NInputSelect.create({ label: 'Rôle', options: ['Admin', 'User'] });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

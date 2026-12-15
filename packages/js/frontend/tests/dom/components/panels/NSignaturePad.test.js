@@ -3,7 +3,7 @@ import { NSignaturePad, NTag } from '../../../../index.js';
 
 describe('NSignaturePad (dom/components/panels/NSignaturePad.js)', () => {
     it('gère les modes draw/type/upload, couleur, police, valeur et confirm', () => {
-        const pad = new NSignaturePad();
+        const pad = NSignaturePad.create();
 
         assert.equal(pad instanceof NTag, true);
         assert.equal(pad.hasClass('n-signaturepad'), true);
@@ -43,6 +43,5 @@ describe('NSignaturePad (dom/components/panels/NSignaturePad.js)', () => {
         assert.equal(pad.getValue(), null);
 
         pad.destroy();
-        assert.equal(pad.isDestroyed, true);
     });
 });

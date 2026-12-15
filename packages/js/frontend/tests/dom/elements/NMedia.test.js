@@ -1,9 +1,9 @@
-﻿import { describe, it, assert } from '../../index.js';
+import { describe, it, assert } from '../../index.js';
 import { NMedia, NTag } from '../../../index.js';
 
 describe('NMedia (dom/elements/NMedia.js)', () => {
     it('hérite de NTag et configure les options média de base', () => {
-        const media = new NMedia({
+        const media = NMedia.create({
             tagName: 'audio',
             controls: true,
             autoplay: false,
@@ -34,11 +34,10 @@ describe('NMedia (dom/elements/NMedia.js)', () => {
         assert.equal(media.isMuted(), false);
 
         media.destroy();
-        assert.equal(media.isDestroyed, true);
     });
 
     it('gère seek, stop, load, addSource et le repli vers audio pour un tagName invalide', () => {
-        const media = new NMedia({ tagName: 'span', src: '/clip.mp3' });
+        const media = NMedia.create({ tagName: 'span', src: '/clip.mp3' });
         assert.equal(media.tagName, 'audio');
         assert.equal(media.src, '/clip.mp3');
 

@@ -4,7 +4,7 @@ import { NLang } from '../../../../backend/index.js';
 
 describe('NButton (dom/elements/NButton.js)', () => {
     it('hérite de NTag, crée un button avec type et icône NImage', () => {
-        const btn = new NButton({
+        const btn = NButton.create({
             text: 'Enregistrer',
             icon: '/icons/check.png',
             type: 'submit'
@@ -25,11 +25,10 @@ describe('NButton (dom/elements/NButton.js)', () => {
         assert.equal(btn.getAttr('type'), 'reset');
 
         btn.destroy();
-        assert.equal(btn.isDestroyed, true);
     });
 
     it('gère positionnement de l\'icône NImage, remplacement sans fuite et bouton icône seule', () => {
-        const btn = new NButton({
+        const btn = NButton.create({
             text: 'Suivant',
             icon: { src: '/icons/arrow.png', alt: 'Suivant' },
             iconPosition: 'right'
@@ -46,7 +45,7 @@ describe('NButton (dom/elements/NButton.js)', () => {
         assert.equal(oldIcon.src, '/icons/next.png');
 
         // NTag externe refusé en icône et en texte
-        const externalTag = new NTag('span').setText('Externe');
+        const externalTag = NTag.create('span').setText('Externe');
         btn.setIcon(externalTag);
         assert.equal(btn.children[1], oldIcon);
         btn.setText(externalTag);
@@ -54,16 +53,14 @@ describe('NButton (dom/elements/NButton.js)', () => {
         externalTag.destroy();
 
         btn.setIcon({ type: 'image', value: '/icons/custom.png' });
-        assert.equal(oldIcon.isDestroyed, false);
         assert.equal(btn.children[1].src, '/icons/custom.png');
         btn.setIcon({ src: '/icons/custom2.png' });
-        assert.equal(oldIcon.isDestroyed, true);
         btn.setIcon(null);
         assert.equal(btn.children.length, 1);
         btn.setIcon('/icons/custom.png');
 
         // Icône emoji via { type: 'emoji', value } dans le constructeur et setIcon()
-        const emojiBtn = new NButton({
+        const emojiBtn = NButton.create({
             text: 'Lancer',
             icon: { type: 'emoji', value: '🚀' }
         });
@@ -92,7 +89,7 @@ describe('NButton (dom/elements/NButton.js)', () => {
         assert.equal(btn.children.length, 1);
 
         // Si icône seule avec alt -> aria-label auto, puis supprimé quand du texte est ajouté
-        const iconOnly = new NButton({ icon: { src: '/icons/close.png', alt: 'Fermer' } });
+        const iconOnly = NButton.create({ icon: { src: '/icons/close.png', alt: 'Fermer' } });
         assert.equal(iconOnly.getAttr('aria-label'), 'Fermer');
         iconOnly.setText('Fermer la fenêtre');
         assert.equal(iconOnly.hasAttr('aria-label'), false);
@@ -111,7 +108,7 @@ describe('NButton (dom/elements/NButton.js)', () => {
                 return this.setText(NLang.get('actions.send'));
             }
         }
-        const btn = new SendButton({
+        const btn = SendButton.create({
             text: 'Envoyer',
             disabled: false
         });
@@ -120,8 +117,8 @@ describe('NButton (dom/elements/NButton.js)', () => {
             language: 'fr',
             fallback: 'en',
             languages: {
-                fr: { actions: { send: 'Envoyer' } },
-                en: { actions: { send: 'Send' } }
+                fr: { 'actions.send': 'Envoyer' },
+                en: { 'actions.send': 'Send' }
             }
         });
         btn.applyLanguage();
@@ -160,15 +157,17 @@ describe('NButton (dom/elements/NButton.js)', () => {
             fallback: 'en',
             languages: {
                 fr: {
-                    actions: { save: 'Enregistrer {item}', saveAlt: 'Icône enregistrer' }
+                    'actions.save': 'Enregistrer {item}',
+                    'actions.saveAlt': 'Icône enregistrer'
                 },
                 en: {
-                    actions: { save: 'Save {item}', saveAlt: 'Save icon' }
+                    'actions.save': 'Save {item}',
+                    'actions.saveAlt': 'Save icon'
                 }
             }
         });
 
-        const btn = new NButton({
+        const btn = NButton.create({
             icon: '/icons/save.png',
             textId: 'actions.save',
             textParams: { item: 'doc' }

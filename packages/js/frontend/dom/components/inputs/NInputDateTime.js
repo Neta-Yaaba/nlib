@@ -19,13 +19,13 @@ import { NInputText } from './NInputText.js';
  * @see NDateTimePicker
  *
  * @example <caption>Exemple 1 : Champ date et heure complet</caption>
- * const meeting = new NInputDateTime({
+ * const meeting = NInputDateTime.create({
  *     label: 'Rendez-vous',
  *     value: '2026-09-15T14:30:00'
  * });
  *
  * @example <caption>Exemple 2 : Champ date seule</caption>
- * const birthDate = new NInputDateTime({
+ * const birthDate = NInputDateTime.create({
  *     label: 'Date de naissance',
  *     inputType: 'date',
  *     value: '1995-05-20'
@@ -52,13 +52,39 @@ export class NInputDateTime extends NInputText {
      * @param {'datetime-local'|'date'|'time'} [options.inputType='datetime-local'] - Type HTML du contrôle interne.
      * @param {string} [options.calendarIcon='📅'] - Symbole ou texte du bouton calendrier.
      *
+    /**
+     * Crée une instance brute de `NInputDateTime` sans initialisation.
+     *
+     * @constructor
+     *
      * @example <caption>Exemple 1 : Instanciation datetime-local</caption>
-     * const dt = new NInputDateTime({ label: 'Échéance' });
+     * const dt = NInputDateTime.create({ label: 'Échéance' });
      *
      * @example <caption>Exemple 2 : Instanciation heure seule</caption>
-     * const time = new NInputDateTime({ label: 'Heure', inputType: 'time', value: '08:30:00' });
+     * const time = NInputDateTime.create({ label: 'Heure', inputType: 'time', value: '08:30:00' });
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le champ date/heure et son bouton calendrier.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const dt = NInputDateTime.create({ label: 'Échéance' });
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputDateTime extends NInputDateTime {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -70,7 +96,7 @@ export class NInputDateTime extends NInputText {
             ...textOpts
         } = opts;
 
-        super(textOpts);
+        super.init(textOpts);
 
         this.addClass('n-inputdatetime');
         this.setInputType(inputType);
@@ -185,7 +211,6 @@ export class NInputDateTime extends NInputText {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * inputDt.destroy();
-     * console.log(inputDt.isDestroyed); // true
      */
     destroy() {
         if (this.#calendarButtonTag && this.#onCalendarClickHandler) {
@@ -194,6 +219,22 @@ export class NInputDateTime extends NInputText {
         this.#onCalendarClickHandler = null;
         this.#calendarButtonTag = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputDateTime`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputDateTime} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const dt = NInputDateTime.create({ label: 'Échéance' });
+     *
+     * @example <caption>Exemple 2 : Création en mode date</caption>
+     * const dt = NInputDateTime.create({ label: 'Naissance', inputType: 'date' });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

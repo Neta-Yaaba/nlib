@@ -2,8 +2,8 @@ import { describe, it, assert } from '../../../index.js';
 import { NInput, NInputRadio, NRadioOption, NPanel } from '../../../../index.js';
 
 describe('NInputRadio (dom/components/inputs/NInputRadio.js)', () => {
-    it('hérite de NInput, gère les NRadioOption et la sélection unique', () => {
-        const group = new NInputRadio({
+    it('hérite de NInput, gère les NRadioOption et la sélection unique', async () => {
+        const group = NInputRadio.create({
             label: 'Livraison',
             dataList: [
                 { id: 1, ITEM_TITLE: 'Standard', ITEM_VALUE: 'standard' },
@@ -11,6 +11,7 @@ describe('NInputRadio (dom/components/inputs/NInputRadio.js)', () => {
             ],
             value: 'standard'
         });
+        await Promise.resolve();
 
         assert.equal(group instanceof NInput, true);
         assert.equal(group.hasClass('n-inputradio'), true);
@@ -33,6 +34,5 @@ describe('NInputRadio (dom/components/inputs/NInputRadio.js)', () => {
         assert.equal(group.getRadioDataListTag().getItemAt(1).isChecked(), false);
 
         group.destroy();
-        assert.equal(group.isDestroyed, true);
     });
 });

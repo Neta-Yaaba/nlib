@@ -3,7 +3,7 @@ import { NEvent } from '../../index.js';
 
 describe('NEvent (core/NEvent.js)', () => {
     it('enregistre, compte et déclenche des écouteurs avec on / emit / off', () => {
-        const bus = new NEvent();
+        const bus = NEvent.create();
         assert.equal(bus.listenerCount(), 0);
 
         const received = [];
@@ -25,7 +25,7 @@ describe('NEvent (core/NEvent.js)', () => {
     });
 
     it('supporte clear()', () => {
-        const bus = new NEvent();
+        const bus = NEvent.create();
         bus.on('tmp', () => {});
         assert.equal(bus.listenerCount(), 1);
         bus.clear();
@@ -53,7 +53,7 @@ describe('NEvent (core/NEvent.js)', () => {
     });
 
     it('isole les erreurs des écouteurs et ignore les arguments invalides', () => {
-        const bus = new NEvent();
+        const bus = NEvent.create();
         let secondCalled = false;
 
         bus.on('', () => {});

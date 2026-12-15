@@ -10,6 +10,7 @@ import { NArray } from '../utils/NArray.js';
 import { NJson } from '../utils/NJson.js';
 import { NStr } from '../utils/NStr.js';
 import { NNumber } from '../utils/NNumber.js';
+import { NConfig } from '../config/NConfig.js';
 
 /**
  * @class NIDB
@@ -113,8 +114,9 @@ export class NIDB {
      */
     static get instance() {
         if (!NIDB.#instance) {
-            NIDB.#instance = new NIndexedDB({
-                name: NIDB.#dbName,
+            const name = NStr.slugify(NConfig.getString('name', NIDB.#dbName), '_');
+            NIDB.#instance = NIndexedDB.create({
+                name: name,
                 version: NIDB.#version,
                 stores: [
                     {

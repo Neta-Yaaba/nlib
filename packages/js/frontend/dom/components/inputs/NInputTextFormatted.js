@@ -28,13 +28,13 @@ import { NInputText } from './NInputText.js';
  * @see NDialog
  *
  * @example <caption>Exemple 1 : Éditeur de texte riche simple</caption>
- * const editor = new NInputTextFormatted({
+ * const editor = NInputTextFormatted.create({
  *     label: 'Contenu',
  *     placeholder: 'Rédigez votre texte...'
  * });
  *
  * @example <caption>Exemple 2 : Éditeur initialisé avec du HTML</caption>
- * const article = new NInputTextFormatted({
+ * const article = NInputTextFormatted.create({
  *     label: 'Description',
  *     value: '<p><strong>Bonjour</strong> NLib</p>'
  * });
@@ -66,18 +66,38 @@ export class NInputTextFormatted extends NInput {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NInputTextFormatted`.
+     * Crée une instance brute de `NInputTextFormatted` sans initialisation.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
      *
      * @example <caption>Exemple 1 : Instanciation standard</caption>
-     * const editor = new NInputTextFormatted({ label: 'Message' });
+     * const editor = NInputTextFormatted.create({ label: 'Message' });
      *
      * @example <caption>Exemple 2 : Instanciation avec valeur HTML initiale</caption>
-     * const editor = new NInputTextFormatted({ label: 'Note', value: '<b>Important</b>' });
+     * const editor = NInputTextFormatted.create({ label: 'Note', value: '<b>Important</b>' });
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise l'éditeur de texte enrichi et sa barre d'outils.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const editor = NInputTextFormatted.create({ label: 'Message' });
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomFormattedInput extends NInputTextFormatted {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -88,7 +108,7 @@ export class NInputTextFormatted extends NInput {
             ...inputOpts
         } = opts;
 
-        super({
+        super.init({
             input: true,
             inputTagName: 'div',
             ...inputOpts
@@ -135,19 +155,19 @@ export class NInputTextFormatted extends NInput {
         const styleBox = this.getStyleContainerTag();
         if (!styleBox) return;
 
-        this.#dividerTag = new NTag({
+        this.#dividerTag = NTag.create({
             tagName: 'div',
             classes: ['n-inputtextformatted__divider']
         });
         styleBox.append(this.#dividerTag);
 
-        this.#toolbarTag = new NTag({
+        this.#toolbarTag = NTag.create({
             tagName: 'div',
             classes: ['n-inputtextformatted__toolbar']
         });
         styleBox.append(this.#toolbarTag);
 
-        this.#toolbarLeftTag = new NTag({
+        this.#toolbarLeftTag = NTag.create({
             tagName: 'div',
             classes: ['n-inputtextformatted__toolbar-left']
         });
@@ -370,7 +390,7 @@ export class NInputTextFormatted extends NInput {
      * const clearBtn = editor.createToolButton('Tx', 'Effacer le format', () => editor.execFormat('removeFormat'));
      */
     createToolButton(text, title, onClick) {
-        const btn = new NButton({
+        const btn = NButton.create({
             classes: ['n-inputtextformatted__tool-btn'],
             text: text || ''
         });
@@ -412,7 +432,7 @@ export class NInputTextFormatted extends NInput {
      * console.log(editor.createSeparator().hasClass('n-inputtextformatted__separator')); // true
      */
     createSeparator() {
-        return new NTag({
+        return NTag.create({
             tagName: 'div',
             classes: ['n-inputtextformatted__separator']
         });
@@ -522,36 +542,39 @@ export class NInputTextFormatted extends NInput {
             return null;
         }
 
-        if (this.#linkDialog && !this.#linkDialog.isDestroyed) {
+        if (this.#linkDialog) {
             this.#linkDialog.show();
             return this.#linkDialog;
         }
 
-        const dialog = new NDialog({
-            classes: ['n-inputtextformatted__link-dialog'],
-            headerTitle: 'Lien',
-            headerBackButton: true,
-            modal: true
+        const dialog = NDialog.create({
+            classes: ['n-inputtextformatted__link-dialog']
         });
+        dialog.init();
+        dialog.enableHeader(true)
+            .enableHeaderTitle(true)
+            .setHeaderTitle('Lien')
+            .enableHeaderBackButton(true)
+            .setModal(true);
 
-        const inpUrl = new NInputText({
+        const inpUrl = NInputText.create({
             classes: ['n-inputtextformatted__link-input'],
             inputType: 'url',
             value: 'https://'
         });
         dialog.getBodyTag()?.append(inpUrl);
 
-        const actions = new NTag({
+        const actions = NTag.create({
             tagName: 'div',
             classes: ['n-inputtextformatted__link-actions']
         });
         dialog.getBodyTag()?.append(actions);
 
-        const btnCancel = new NButton({
+        const btnCancel = NButton.create({
             classes: ['n-inputtextformatted__link-cancel'],
             text: 'Annuler'
         });
-        const btnConfirm = new NButton({
+        const btnConfirm = NButton.create({
             classes: ['n-inputtextformatted__link-confirm'],
             text: 'Valider'
         });
@@ -612,7 +635,7 @@ export class NInputTextFormatted extends NInput {
      */
     toggleAlignPopup() {
         if (!this.#alignPopup) {
-            const popup = new NPopup({
+            const popup = NPopup.create({
                 classes: ['n-inputtextformatted__align-popup'],
                 indexedTag: this.#btnAlign,
                 floatPositionX: 'leftright',
@@ -629,7 +652,7 @@ export class NInputTextFormatted extends NInput {
             ];
 
             for (const item of alignments) {
-                const btn = new NButton({
+                const btn = NButton.create({
                     classes: ['n-inputtextformatted__align-item'],
                     text: item.label
                 });
@@ -688,7 +711,6 @@ export class NInputTextFormatted extends NInput {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * editor.destroy();
-     * console.log(editor.isDestroyed); // true
      */
     destroy() {
         for (const fn of this.#cleanupFns) {
@@ -714,6 +736,22 @@ export class NInputTextFormatted extends NInput {
         this.#toolbarTag = null;
         this.#dividerTag = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputTextFormatted`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputTextFormatted} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const editor = NInputTextFormatted.create({ label: 'Message' });
+     *
+     * @example <caption>Exemple 2 : Création avec contenu initial</caption>
+     * const editor = NInputTextFormatted.create({ label: 'Note', value: '<p>Texte</p>' });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

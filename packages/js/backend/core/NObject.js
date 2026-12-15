@@ -15,7 +15,7 @@ import { NEvent } from './NEvent.js';
  * @fires NObject#beforeDestroy
  *
  * @example <caption>Exemple 1 : Utilisation directe avec écouteurs d'événements</caption>
- * const obj = new NObject();
+ * const obj = NObject.create();
  * obj.on('updated', ({ value }) => {
  *     console.log(`Valeur mise à jour : ${value}`);
  * });
@@ -32,7 +32,7 @@ import { NEvent } from './NEvent.js';
  * service.connect('Neta');
  *
  * @example <caption>Exemple 3 : Nettoyage lors de la destruction</caption>
- * const obj = new NObject();
+ * const obj = NObject.create();
  * obj.on('beforeDestroy', ({ target }) => console.log('Nettoyage de', target));
  * obj.destroy();
  */
@@ -54,21 +54,20 @@ export class NObject {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance de `NObject`.
+     * Crée une nouvelle instance de `NObject` via `create()`.
      *
      * @constructor
      *
-     * @example <caption>Exemple 1 : Instanciation directe</caption>
-     * const obj = new NObject();
+     * @example <caption>Exemple 1 : Création directe</caption>
+     * const obj = NObject.create();
      * console.log(NObject.isNObject(obj)); // true
      *
-     * @example <caption>Exemple 2 : Instanciation d'une sous-classe</caption>
+     * @example <caption>Exemple 2 : Création d'une sous-classe avec options</caption>
      * class MonComposant extends NObject {}
-     * const comp = new MonComposant();
+     * const comp = MonComposant.create({ enabled: true });
      * console.log(comp instanceof NObject); // true
      */
     constructor() {
-
     }
 
     // =========================================================================
@@ -84,17 +83,17 @@ export class NObject {
      * @returns {this} L'instance courante pour le chaînage.
      *
      * @example <caption>Exemple 1 : Écouter un événement personnalisé</caption>
-     * const obj = new NObject();
+     * const obj = NObject.create();
      * obj.on('ready', (data) => console.log('Prêt :', data));
      * obj.emit('ready', { ok: true });
      *
      * @example <caption>Exemple 2 : Enregistrement chaîné</caption>
-     * const obj = new NObject();
+     * const obj = NObject.create();
      * obj.on('start', () => console.log('Démarré')).emit('start');
      */
     on(event, callback) {
         if (!this.#event) {
-            this.#event = new NEvent();
+            this.#event = NEvent.create();
         }
         this.#event.on(event, callback);
         return this;
@@ -191,7 +190,7 @@ export class NObject {
      * console.log(obj.eventNames()); // ['open', 'close']
      *
      * @example <caption>Exemple 2 : Objet sans écouteur</caption>
-     * console.log(new NObject().eventNames()); // []
+     * console.log(NObject.create().eventNames()); // []
      */
     eventNames() {
         return this.#event ? this.#event.eventNames() : [];
@@ -230,7 +229,7 @@ export class NObject {
      * @returns {Object} Descripteur de timer doté des méthodes `.cancel()` et `.clear()`.
      *
      * @example <caption>Exemple 1 : Délai en millisecondes</caption>
-     * const obj = new NObject();
+     * const obj = NObject.create();
      * const timer = obj.setTimeout(() => console.log('Exécuté'), 1000);
      *
      * @example <caption>Exemple 2 : Annulation du timer</caption>
@@ -309,6 +308,32 @@ export class NObject {
     // =========================================================================
 
     /**
+     * Initialise l'instance après sa construction.
+     *
+     * @method init
+     * @protected
+     * @param {Object} [options] - Options de configuration.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation dans une sous-classe</caption>
+     * class MonService extends NObject {
+     *     init(options) {
+     *         super.init(options);
+     *     }
+     * }
+     *
+     * @example <caption>Exemple 2 : Initialisation d'une sous-classe avec options</caption>
+     * class CacheService extends NObject {
+     *     init(options) {
+     *         super.init(options);
+     *         this.emit('ready', options);
+     *     }
+     * }
+     */
+    init(options) {
+    }
+
+    /**
      * Détruit l'instance.
      *
      * @method destroy
@@ -316,13 +341,13 @@ export class NObject {
      * @returns {void}
      *
      * @example <caption>Exemple 1 : Destruction simple</caption>
-     * const obj = new NObject();
+     * const obj = NObject.create();
      * obj.on('ready', () => {});
      * obj.destroy();
      * console.log(obj.listenerCount()); // 0
      *
      * @example <caption>Exemple 2 : Nettoyage avant destruction</caption>
-     * const obj = new NObject();
+     * const obj = NObject.create();
      * obj.on('beforeDestroy', ({ target }) => {
      *     console.log('Nettoyage de :', target);
      * });
@@ -341,23 +366,27 @@ export class NObject {
     // =========================================================================
 
     /**
-     * Crée et retourne une nouvelle instance de la classe courante.
+     * Crée et initialise une nouvelle instance de la classe courante.
      *
      * @static
      * @method create
-     * @returns {NObject} Nouvelle instance créée.
+     * @param {Object} [options] - Options de configuration transmises à `init`.
+     * @returns {NObject} Nouvelle instance créée et initialisée.
      *
      * @example <caption>Exemple 1 : Création directe</caption>
      * const obj = NObject.create();
      * console.log(NObject.isNObject(obj)); // true
      *
-     * @example <caption>Exemple 2 : Création depuis une sous-classe</caption>
+     * @example <caption>Exemple 2 : Création depuis une sous-classe avec options</caption>
      * class Service extends NObject {}
-     * const srv = Service.create();
+     * const srv = Service.create({ debug: true });
      * console.log(srv instanceof Service); // true
      */
-    static create() {
-        return new this();
+    static create(options) {
+        const instance = new this();
+        instance.init(options);
+        instance.init = () => { };
+        return instance;
     }
 
     /**
@@ -369,7 +398,7 @@ export class NObject {
      * @returns {boolean} `true` si `value` est une instance de `NObject`, sinon `false`.
      *
      * @example <caption>Exemple 1 : Instance NObject valide</caption>
-     * const obj = new NObject();
+     * const obj = NObject.create();
      * console.log(NObject.isNObject(obj)); // true
      *
      * @example <caption>Exemple 2 : Objet simple ou null</caption>

@@ -3,7 +3,7 @@ import { NFilePicker, NImageEditor, NTag } from '../../../../index.js';
 
 describe('NImageEditor (dom/components/panels/NImageEditor.js)', () => {
     it('gère les transformations, paramètres d\'exportation et confirm', () => {
-        const editor = new NImageEditor({
+        const editor = NImageEditor.create({
             src: '/images/sample.jpg',
             minZoom: 1,
             maxZoom: 3,
@@ -45,6 +45,5 @@ describe('NImageEditor (dom/components/panels/NImageEditor.js)', () => {
         assert.equal(confirmed.base64, 'data:image/png;base64,abc');
 
         editor.destroy();
-        assert.equal(editor.isDestroyed, true);
     });
 });

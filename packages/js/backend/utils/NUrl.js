@@ -62,12 +62,14 @@ export class NUrl {
             return { instance: new URL(trimmed), isRelative: false };
         } catch {
             const hasScheme = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed);
-            const isRelativePath = trimmed.startsWith('/')
+            const hasRelativePrefix = trimmed.startsWith('/')
                 || trimmed.startsWith('?')
                 || trimmed.startsWith('#')
                 || trimmed.startsWith('./')
-                || trimmed.startsWith('../')
-                || (!hasScheme && !/\s/.test(trimmed) && trimmed.includes('/'));
+                || trimmed.startsWith('../');
+            const isRelativePath = !hasScheme
+                && !trimmed.startsWith('//')
+                && (hasRelativePrefix || !/\s/.test(trimmed));
             if (isRelativePath) {
                 try {
                     return {
@@ -342,7 +344,7 @@ export class NUrl {
     }
 
     /**
-     * Vérifie si l'URL est absolue (commence par un schéma avec `://`).
+     * Vérifie si l'URL commence par un schéma explicite.
      *
      * @static
      * @method isAbsolute
@@ -359,11 +361,11 @@ export class NUrl {
         if (typeof url !== 'string') {
             return false;
         }
-        return /^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(url.trim());
+        return /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(url.trim());
     }
 
     /**
-     * Vérifie si l'URL est relative (ne contient pas de schéma/protocole).
+     * Vérifie si la valeur est une URL relative reconnue.
      *
      * @static
      * @method isRelative
@@ -377,10 +379,8 @@ export class NUrl {
      * console.log(NUrl.isRelative('https://nlib.dev'));    // false
      */
     static isRelative(url) {
-        if (typeof url !== 'string' || url.trim().length === 0) {
-            return false;
-        }
-        return !NUrl.isAbsolute(url);
+        const resolved = NUrl.#toUrlInstance(url);
+        return Boolean(resolved?.isRelative);
     }
 
     /**
@@ -404,7 +404,9 @@ export class NUrl {
         if (!resA || !resB || resA.isRelative || resB.isRelative) {
             return false;
         }
-        return resA.instance.origin === resB.instance.origin;
+        const originA = resA.instance.origin;
+        const originB = resB.instance.origin;
+        return originA !== 'null' && originB !== 'null' && originA === originB;
     }
 
     /**
@@ -892,7 +894,7 @@ export class NUrl {
      * @param {string|string[]} [parts.path=''] - Chemin ou tableau de segments de chemin.
      * @param {Object<string, any>|string} [parts.query={}] - Paramètres de requête.
      * @param {string} [parts.hash=''] - Ancre (`#hash`).
-     * @returns {string} URL complète construite.
+     * @returns {string} URL complète construite, ou `''` si le protocole est invalide.
      *
      * @example <caption>Exemple 1 : Construire à partir d'une base, d'un chemin et d'une query</caption>
      * console.log(NUrl.build({
@@ -922,7 +924,15 @@ export class NUrl {
         if (typeof cfg.base === 'string' && cfg.base.trim().length > 0) {
             baseStr = cfg.base.trim();
         } else if (typeof cfg.hostname === 'string' && cfg.hostname.trim().length > 0) {
-            const proto = (cfg.protocol || 'https').replace(/:\/?\/?$/, '');
+            let proto = cfg.protocol ?? 'https';
+            if (typeof proto !== 'string') {
+                return '';
+            }
+            proto = proto.trim() || 'https';
+            proto = proto.replace(/:\/?\/?$/, '');
+            if (!/^[a-zA-Z][a-zA-Z\d+\-.]*$/.test(proto)) {
+                return '';
+            }
             const host = cfg.hostname.trim();
             const hasPort = typeof cfg.port === 'number'
                 ? Number.isFinite(cfg.port) && cfg.port > 0
@@ -1016,7 +1026,7 @@ export class NUrl {
      * @static
      * @method encode
      * @param {string|number} value - Texte ou valeur à encoder pour l'URL.
-     * @returns {string} Chaîne encodée.
+     * @returns {string} Chaîne encodée, ou `''` si la valeur ne peut pas être encodée.
      *
      * @example <caption>Exemple 1 : Encoder un paramètre contenant des caractères spéciaux</caption>
      * console.log(NUrl.encode('a&b=c?d/e')); // 'a%26b%3Dc%3Fd%2Fe'
@@ -1028,10 +1038,14 @@ export class NUrl {
         if (value === null || value === undefined) {
             return '';
         }
-        return encodeURIComponent(String(value)).replace(
-            /[!'()*]/g,
-            (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
-        );
+        try {
+            return encodeURIComponent(String(value)).replace(
+                /[!'()*]/g,
+                (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+            );
+        } catch {
+            return '';
+        }
     }
 
     /**
@@ -1105,12 +1119,12 @@ export class NUrl {
     }
 
     /**
-     * Obfusque un identifiant ou texte sous forme de jeton Base64URL avec somme de contrôle liée à une clé (`salt`).
+     * Masque un identifiant de route sous forme d'un jeton réversible.
      *
      * @static
      * @method encodeId
      * @param {number|string} idOrValue - Identifiant ou texte à masquer.
-     * @param {string} [salt='nlib-url-key'] - Clé secrète de mélange.
+     * @param {string} [salt='nlib-url-key'] - Clé de mélange utilisée pour encoder et décoder la valeur.
      * @returns {string} Jeton obfusqué, ou `''` si invalide.
      *
      * @example <caption>Exemple 1 : Masquer un ID numérique</caption>
@@ -1147,7 +1161,7 @@ export class NUrl {
      * @static
      * @method decodeId
      * @param {string} token - Jeton obfusqué extrait de l'URL.
-     * @param {string} [salt='nlib-url-key'] - Clé secrète utilisée lors de l'appel à `encodeId()`.
+     * @param {string} [salt='nlib-url-key'] - Clé utilisée lors de l'appel à `encodeId()`.
      * @param {boolean} [asNumber=false] - Si `true`, convertit le résultat en `number` s'il est numérique.
      * @returns {string|number|null} Valeur originale décodée, ou `null` si invalide ou altéré.
      *

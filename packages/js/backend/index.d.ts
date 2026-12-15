@@ -54,9 +54,10 @@ export class NObject {
 
     setTimeout(callback: (...args: any[]) => void, delay?: number, ...args: any[]): NUtilTimerHandle;
 
+    protected init(options?: Record<string, any>): void;
     destroy(): void;
 
-    static create<T extends NObject = NObject>(): T;
+    static create<T extends NObject = NObject>(options?: Record<string, any>): T;
     static isNObject(value: any): value is NObject;
 }
 
@@ -103,8 +104,52 @@ export interface NLogGlobalCaptureOptions {
     passthrough?: boolean;
 }
 
+/** Décrit une mutation à ajouter au journal. */
+export interface NJournalEntryInput {
+    /** Nom de la table concernée. */
+    table: string;
+    /** Identifiant de ligne; une valeur absente ou `null` représente une entrée de table entière. */
+    recordId?: string | number | null;
+    [key: string]: any;
+}
+
+/** Représente une mutation enregistrée dans le journal. */
+export interface NJournalEntry {
+    id: number;
+    timestamp: string;
+    table: string;
+    recordId: string | null;
+    [key: string]: any;
+}
+
 /**
- * Gestionnaire statique de journalisation, de capture d'erreurs et de consultation des journaux (`log/NLog.js`).
+ * Stocke et consulte les dernières mutations de chaque table et ligne (`log/NJournal.js`).
+ *
+ * @example
+ * const event = await NJournal.record({ table: 'users', recordId: 1, type: 'insert' });
+ *
+ * @example
+ * const events = await NJournal.getAll(0, 'users');
+ *
+ * @example
+ * const count = await NJournal.count('users');
+ */
+export class NJournal {
+    static buildJournal(journal: NJournalEntryInput, table: string, recordId?: string | number | null): Promise<NJournalEntryInput | NJournalEntry>;
+    static record(entry: NJournalEntryInput): Promise<NJournalEntry | null>;
+    static update(entry: NJournalEntryInput): Promise<NJournalEntry | null>;
+    static recordMany(entries: NJournalEntryInput[]): Promise<NJournalEntry[] | null>;
+    static get(table: string, recordId?: string | number | null): Promise<NJournalEntry | null>;
+    static getAll(id?: number, table?: string | null, recordId?: string | number | null): Promise<NJournalEntry[] | null>;
+    static getLatestId(): Promise<number | null>;
+    static setOnlineLastId(id: number | null): Promise<boolean>;
+    static getOnlineLastId(): Promise<number | null>;
+    static count(table?: string | null): Promise<number | null>;
+    static clear(table?: string | null): Promise<boolean>;
+}
+
+/**
+ * Gestionnaire statique de journalisation, de capture d'erreurs et de consultation des logs (`log/NLog.js`).
  */
 export class NLog {
     static readonly LEVEL: Readonly<{
@@ -121,20 +166,16 @@ export class NLog {
 
     static setConsoleEnabled(enabled?: boolean): typeof NLog;
     static setTraceEnabled(enabled?: boolean): typeof NLog;
-    static setFilePath(path: string | null): typeof NLog;
-    static getFilePath(): string | null;
     static setDirectory(
         directory: string | null,
         options?: {
             prefix?: string;
-            journalPrefix?: string;
             maxFileSize?: number;
             maxFiles?: number;
         }
     ): typeof NLog;
     static getDirectory(): string | null;
     static getLogPath(date?: string | null): string | null;
-    static getJournalPath(): string;
     static flush(): Promise<void>;
     static debug(message: string, details?: any, context?: NLogContext): NLogEntry;
     static info(message: string, details?: any, context?: NLogContext): NLogEntry;
@@ -152,18 +193,6 @@ export class NLog {
     static export(format?: 'json' | 'text' | 'raw'): Promise<string | NLogEntry[]>;
     static clear(): Promise<typeof NLog>;
     static captureGlobal(enabled?: boolean, options?: NLogGlobalCaptureOptions | string): typeof NLog;
-    static recordJournal(
-        table: string,
-        recordId: string | number,
-        action: string,
-        data?: Record<string, any> | null,
-        oldData?: Record<string, any> | null
-    ): Promise<Record<string, any>>;
-    static getJournalAfter(afterId?: number, table?: string | null, limit?: number): Promise<Record<string, any>[]>;
-    static getLatestJournalId(): Promise<number>;
-    static countJournal(table?: string | null): Promise<number>;
-    static exportJournal(): Promise<string>;
-    static clearJournal(table?: string | null): Promise<typeof NLog>;
     static destroy(): void;
 }
 
@@ -253,6 +282,7 @@ export class NEnv {
     static readonly timezone: string;
     static readonly userAgent: string;
     static readonly info: NEnvironmentInfo;
+    static isLocalServer(target?: string): boolean;
 }
 
 /* ========================================================================== *
@@ -378,19 +408,30 @@ export class NCrypto {
     static encodeBase64(text: string): string;
     static decodeBase64(base64: string): string;
 
-    static sha256(data: string | Uint8Array | any, outputFormat?: 'hex' | 'base64' | 'bytes'): Promise<string | Uint8Array>;
+    static sha256(
+        data: string | Uint8Array | ArrayBuffer,
+        outputFormat?: 'hex' | 'base64' | 'bytes'
+    ): Promise<string | Uint8Array>;
 
-    static generateKeyPair(): Promise<CryptoKeyPair | null>;
+    static generateKeyPair(options?: { extractable?: boolean }): Promise<CryptoKeyPair | null>;
     static exportPublicKeyToPem(publicKey: CryptoKey): Promise<string>;
     static importPublicKeyFromPem(pemKey: string): Promise<CryptoKey | null>;
+    static exportPrivateKeyToPem(privateKey: CryptoKey): Promise<string>;
+    static importPrivateKeyFromPem(pemKey: string): Promise<CryptoKey | null>;
 
-    static encrypt(data: string, publicKey: CryptoKey): Promise<string>;
-    static decrypt(encryptedPayload: string, privateKey: CryptoKey): Promise<string>;
+    static encrypt(data: string, publicKey: CryptoKey): Promise<string | null>;
+    static decrypt(encryptedPayload: string, privateKey: CryptoKey): Promise<string | null>;
 
-    static generateLocalKey(): Promise<CryptoKey | null>;
-    static setLocalKey(key: CryptoKey | null): boolean;
-    static encryptLocal(data: string): Promise<string>;
-    static decryptLocal(encryptedData: string): Promise<string>;
+    static encryptWithPassword(
+        data: string,
+        password: string,
+        options?: { iterations?: number }
+    ): Promise<string | null>;
+    static decryptWithPassword(encryptedPayload: string, password: string): Promise<string | null>;
+
+    static getLocalKeyPersistence(): 'persistent' | 'memory' | 'unknown';
+    static encryptLocal(data: string): Promise<string | null>;
+    static decryptLocal(encryptedData: string): Promise<string | null>;
 }
 
 export interface NStringCompareOptions {
@@ -423,11 +464,11 @@ export class NStr {
     static isString(value: any): value is string;
     static isEmpty(text: any): boolean;
     static isAlphanumeric(text: string): boolean;
-    static equals(textA: string, textB: string, options?: NStringCompareOptions | string | boolean): boolean;
-    static contains(text: string, search: string, options?: NStringCompareOptions | string | boolean): boolean;
-    static indexOf(text: string, search: string, options?: NStringIndexOfOptions | string): number;
-    static startsWith(text: string, prefix: string, options?: NStringCompareOptions | string | boolean): boolean;
-    static endsWith(text: string, suffix: string, options?: NStringCompareOptions | string | boolean): boolean;
+    static equals(textA: string | null | undefined, textB: string | null | undefined, options?: NStringCompareOptions | string | boolean): boolean;
+    static contains(text: string | null | undefined, search: string | null | undefined, options?: NStringCompareOptions | string | boolean): boolean;
+    static indexOf(text: string | null | undefined, search: string | null | undefined, options?: NStringIndexOfOptions | string): number;
+    static startsWith(text: string | null | undefined, prefix: string | null | undefined, options?: NStringCompareOptions | string | boolean): boolean;
+    static endsWith(text: string | null | undefined, suffix: string | null | undefined, options?: NStringCompareOptions | string | boolean): boolean;
     static toUpper(text: string): string;
     static toLower(text: string): string;
     static capitalize(text: string): string;
@@ -442,8 +483,8 @@ export class NStr {
     static slugify(text: string, separator?: string): string;
     static escapeHtml(text: string): string;
     static unescapeHtml(text: string): string;
-    static split(text: string, separator?: string | RegExp, limit?: number): string[];
-    static splitAt<T = string | null>(text: string, separator: string | RegExp, index: number, defaultValue?: T): string | T;
+    static split(text: string | null | undefined, separator?: string | RegExp, limit?: number): string[];
+    static splitAt<T = string | null>(text: string | null | undefined, separator: string | RegExp, index: number, defaultValue?: T): string | T;
     static insertEvery(text: string | number, step?: number, separator?: string, fromEnd?: boolean): string;
     static truncate(text: string, maxLength: number, suffix?: string): string;
     static padStart(text: string | number, length: number, padChar?: string): string;
@@ -458,7 +499,7 @@ export class NStr {
     static replaceAll(text: string, search: string, replacement: string): string;
     static template(text: string, data?: Record<string, any> | string): string;
     static mask(text: string | number, options?: NStringMaskOptions | string): string;
-    static countOccurrences(text: string, subString: string, options?: NStringCompareOptions | string | boolean): number;
+    static countOccurrences(text: string | null | undefined, subString: string | null | undefined, options?: NStringCompareOptions | string | boolean): number;
     static wordCount(text: string): number;
     static random(length?: number, charset?: string): string;
     static uuid(): string;
@@ -466,6 +507,9 @@ export class NStr {
     static uid(prefix?: string, randomLength?: number): string;
 }
 
+/**
+ * Options de `NNumber.format` : nombre de décimales (0 à 100) et séparateurs littéraux.
+ */
 export interface NNumberFormatOptions {
     decimals?: number;
     thousandsSeparator?: string;
@@ -501,11 +545,11 @@ export class NNumber {
     static randomInt(min?: number, max?: number): number;
     static randomFloat(min?: number, max?: number, decimals?: number): number;
     static format(value: any, options?: NNumberFormatOptions | string): string;
-    static formatBytes(bytes: number, decimals?: number): string;
+    static formatBytes(bytes: number | string, decimals?: number): string;
     static pad(value: number | string, length?: number): string;
 }
 
-export type NDateInput = Date | string | number;
+export type NDateInput = Date | string | number | null | undefined;
 
 /**
  * Utilitaire statique de manipulation, comparaison et formatage des dates et heures (`utils/NDate.js`).
@@ -515,7 +559,7 @@ export class NDate {
     static nowDate(format?: string, utc?: boolean): string;
     static nowTime(format?: string, utc?: boolean): string;
     static timestamp(inSeconds?: boolean): number;
-    static create(year: number, month?: number, day?: number, hours?: number, minutes?: number, seconds?: number, ms?: number): Date;
+    static create(year: number, month?: number, day?: number, hours?: number, minutes?: number, seconds?: number, ms?: number): Date | null;
     static toDate(value: NDateInput): Date | null;
     static isValid(value: any): boolean;
     static isLeapYear(yearOrDate: number | NDateInput): boolean;
@@ -559,23 +603,41 @@ export class NDate {
 }
 
 export interface NAmountValidOptions {
+    /** Autorise les montants négatifs (`false` par défaut). */
     allowNegative?: boolean;
+    /** Autorise le montant `0` (`true` par défaut). */
     allowZero?: boolean;
 }
 
 export interface NAmountFormatOptions {
+    /** Nombre de décimales, entier de `0` à `15` (`2` par défaut). */
     decimals?: number;
+    /** Séparateur des milliers (`' '` par défaut). */
     thousandsSeparator?: string;
+    /** Séparateur décimal (`','` par défaut). */
     decimalSeparator?: string;
+    /** Position du symbole de devise (`'after'` par défaut). */
     symbolPosition?: 'after' | 'before';
+    /** Affiche `+` devant les montants positifs (`false` par défaut). */
     showPlusSign?: boolean;
 }
 
 /**
- * Utilitaire statique de validation, analyse et formatage des montants financiers (`utils/NAmount.js`).
+ * Utilitaire statique de validation, d'analyse et de formatage des montants financiers (`utils/NAmount.js`).
+ *
+ * @example
+ * NAmount.isValid('1 250,00 €'); // true
+ *
+ * @example
+ * NAmount.parse('(1 500,00 €)'); // -1500
+ *
+ * @example
+ * NAmount.format(75000, 'FCFA', { decimals: 0 }); // '75 000 FCFA'
  */
 export class NAmount {
     static isValid(value: string, options?: NAmountValidOptions): boolean;
+    static parse(value: string, fallback?: number): number;
+    static parse(value: string, fallback: null): number | null;
     static parse(value: string, fallback?: number | null): number | null;
     static format(amount: number | string, currency?: string, options?: NAmountFormatOptions): string;
 }
@@ -605,46 +667,48 @@ export interface NEmailMaskOptions {
  * Utilitaire statique de validation, normalisation et traitement des adresses e-mail (`utils/NEmail.js`).
  */
 export class NEmail {
-    static isValid(email: any): boolean;
-    static isFreeProvider(email: string, customProviders?: string[]): boolean;
-    static isDisposable(email: string, customBlacklist?: string[]): boolean;
-    static isBusiness(email: string): boolean;
-    static hasDomain(email: string, allowedDomains: string | string[], allowSubdomains?: boolean): boolean;
-    static normalize(email: string, options?: NEmailNormalizeOptions | string): string;
-    static equals(emailA: string, emailB: string, options?: NEmailNormalizeOptions | string): boolean;
-    static parse(email: string): NEmailParsed | null;
-    static getLocalPart(email: string, stripPlusTag?: boolean): string;
-    static getDomain(email: string): string;
-    static getTld(email: string): string;
-    static mask(email: string, options?: NEmailMaskOptions | string): string;
-    static formatDisplay(email: string, displayName?: string): string;
-    static extractFromText(text: string, unique?: boolean): string[];
+    static isValid(email: unknown): boolean;
+    static isFreeProvider(email: string | null | undefined, customProviders?: string | string[]): boolean;
+    static isDisposable(email: string | null | undefined, customBlacklist?: string | string[]): boolean;
+    static isBusiness(email: string | null | undefined): boolean;
+    static hasDomain(email: string | null | undefined, allowedDomains: string | string[], allowSubdomains?: boolean): boolean;
+    static normalize(email: string | null | undefined, options?: NEmailNormalizeOptions | string): string;
+    static equals(emailA: string | null | undefined, emailB: string | null | undefined, options?: NEmailNormalizeOptions | string): boolean;
+    static parse(email: string | null | undefined): NEmailParsed | null;
+    static getLocalPart(email: string | null | undefined, stripPlusTag?: boolean): string;
+    static getDomain(email: string | null | undefined): string;
+    static getTld(email: string | null | undefined): string;
+    static mask(email: string | null | undefined, options?: NEmailMaskOptions | string): string;
+    static formatDisplay(email: string | null | undefined, displayName?: string): string;
+    static extractFromText(text: string | null | undefined, unique?: boolean): string[];
 }
+
+export type NPhoneInput = string | number | null | undefined;
 
 /**
  * Utilitaire statique de validation, normalisation et formatage des numéros de téléphone (`utils/NPhone.js`).
  */
 export class NPhone {
-    static clean(phone: string | number, keepPlus?: boolean): string;
+    static clean(phone: NPhoneInput, keepPlus?: boolean): string;
     static isValid(
-        phone: any,
+        phone: unknown,
         options?: { countryCode?: string | number; minLength?: number; maxLength?: number; requireCountryCode?: boolean } | string
     ): boolean;
-    static isE164(phone: any): boolean;
-    static equals(phoneA: string | number, phoneB: string | number, defaultCountryCode?: string | number): boolean;
-    static toE164(phone: string | number, defaultCountryCode?: string | number, stripLeadingZero?: boolean): string;
-    static toNational(phone: string | number, countryCode?: string | number, nationalPrefix?: string): string;
-    static getCountryCode(phone: string | number): string;
+    static isE164(phone: unknown): boolean;
+    static equals(phoneA: NPhoneInput, phoneB: NPhoneInput, defaultCountryCode?: string | number): boolean;
+    static toE164(phone: NPhoneInput, defaultCountryCode?: string | number, stripLeadingZero?: boolean): string;
+    static toNational(phone: NPhoneInput, countryCode?: string | number, nationalPrefix?: string): string;
+    static getCountryCode(phone: NPhoneInput): string;
     static format(
-        phone: string | number,
+        phone: NPhoneInput,
         options?: { groupSize?: number; separator?: string; countryCode?: string | number } | string
     ): string;
     static mask(
-        phone: string | number,
+        phone: NPhoneInput,
         options?: { maskChar?: string; visibleStart?: number; visibleEnd?: number } | string
     ): string;
-    static toTelUri(phone: string | number, scheme?: 'tel' | 'sms'): string;
-    static toWhatsAppUrl(phone: string | number, message?: string): string;
+    static toTelUri(phone: NPhoneInput, scheme?: 'tel' | 'sms'): string;
+    static toWhatsAppUrl(phone: NPhoneInput, message?: string): string;
 }
 
 export interface NUrlParsed {
@@ -687,7 +751,7 @@ export interface NUrlBuildParts {
 }
 
 /**
- * Manipulation d'URLs, Query Strings et obfuscation signée d'identifiants (`utils/NUrl.js`).
+ * Manipulation d'URLs, Query Strings et obfuscation réversible d'identifiants (`utils/NUrl.js`).
  */
 export class NUrl {
     static isValid(url: any, options?: NUrlValidOptions | string): boolean;
@@ -720,6 +784,7 @@ export class NUrl {
 
 export type NJsonPath = string | number | Array<string | number>;
 export type NJsonValue = Record<string, any> | any[];
+export type NJsonInput = NJsonValue | null | undefined;
 
 /**
  * Utilitaire statique de validation, sérialisation et manipulation de structures JSON (`utils/NJson.js`).
@@ -727,10 +792,12 @@ export type NJsonValue = Record<string, any> | any[];
 export class NJson {
     static isValid(str: any, options?: { requireObjectOrArray?: boolean }): boolean;
     static isNJson(value: any): value is NJsonValue;
-    static isEmpty(value: NJsonValue | null | undefined): boolean;
-    static size(value: NJsonValue, path?: NJsonPath): number;
-    static count(value: NJsonValue, path?: NJsonPath): number;
-    static parse<T = any>(value: any, fallback?: T, reviver?: (key: string, value: any) => any): T;
+    static isPlainObject(value: unknown): value is Record<string, any>;
+    static isEmpty(value: NJsonInput): boolean;
+    static size(value: NJsonInput, path?: NJsonPath): number;
+    static count(value: NJsonInput, path?: NJsonPath): number;
+    static parse(value: any, fallback?: null, reviver?: (key: string, value: any) => any): unknown | null;
+    static parse<T>(value: any, fallback: T, reviver?: (key: string, value: any) => any): unknown | T;
     static stringify(
         value: any,
         options?: { pretty?: boolean; indent?: number; sortKeys?: boolean; fallback?: string }
@@ -738,28 +805,32 @@ export class NJson {
     static prettify(value: NJsonValue, indent?: number): string;
     static minify(value: NJsonValue): string;
     static clone<T = any>(value: T): T;
-    static equals(a: NJsonValue, b: NJsonValue): boolean;
+    static equals(a: NJsonInput, b: NJsonInput): boolean;
     static merge<T extends Record<string, any> = Record<string, any>>(...objects: Record<string, any>[]): T;
-    static get<T = any>(data: NJsonValue, path: NJsonPath, fallback?: T): T;
-    static getNumber(data: NJsonValue, path: NJsonPath, fallback?: number | null): number | null;
-    static getInt(data: NJsonValue, path: NJsonPath, fallback?: number | null): number | null;
-    static getFloat(data: NJsonValue, path: NJsonPath, fallback?: number | null): number | null;
-    static getString(data: NJsonValue, path: NJsonPath, fallback?: string): string;
-    static getBoolean(data: NJsonValue, path: NJsonPath, fallback?: boolean): boolean;
-    static getFunction<T extends (...args: any[]) => any = (...args: any[]) => any>(data: NJsonValue, path: NJsonPath, fallback?: T | null): T | null;
-    static getArray<T = any>(data: NJsonValue, path: NJsonPath, fallback?: T[]): T[];
-    static getObject<T extends Record<string, any> = Record<string, any>>(data: NJsonValue, path: NJsonPath, fallback?: T | null): T | null;
-    static has(data: NJsonValue, path: NJsonPath): boolean;
+    static get<T = any>(data: NJsonInput, path: NJsonPath, fallback?: T): T;
+    static getNumber(data: NJsonInput, path: NJsonPath, fallback?: number | null): number | null;
+    static getInt(data: NJsonInput, path: NJsonPath, fallback?: number | null): number | null;
+    static getFloat(data: NJsonInput, path: NJsonPath, fallback?: number | null): number | null;
+    static getString(data: NJsonInput, path: NJsonPath, fallback?: string): string;
+    static getBoolean(data: NJsonInput, path: NJsonPath, fallback?: boolean): boolean;
+    static getFunction<T extends (...args: any[]) => any = (...args: any[]) => any>(data: NJsonInput, path: NJsonPath, fallback?: T | null): T | null;
+    static getArray<T = any>(data: NJsonInput, path: NJsonPath, fallback?: T[]): T[];
+    static getObject<T extends Record<string, any> = Record<string, any>>(data: NJsonInput, path: NJsonPath, fallback?: T | null): T | null;
+    static has(data: NJsonInput, path: NJsonPath): boolean;
     static set<T = any>(data: T, path: NJsonPath, value: any): T;
-    static remove(data: NJsonValue, path: NJsonPath): boolean;
+    static remove(data: NJsonInput, path: NJsonPath): boolean;
     static pick<T extends Record<string, any>, K extends keyof T>(obj: T, keys?: K[]): Pick<T, K>;
     static omit<T extends Record<string, any>, K extends keyof T>(obj: T, keysToOmit?: K[]): Omit<T, K>;
     static flatten(obj: Record<string, any>, separator?: string, prefix?: string): Record<string, any>;
     static unflatten(flatObj: Record<string, any>, separator?: string): Record<string, any>;
     static forEach(
-        data: NJsonValue,
+        data: NJsonInput,
         callback: (value: any, keyOrIndex: string | number, source: any) => boolean | void
     ): boolean;
+    static forEachAsync(
+        data: NJsonInput,
+        callback: (value: any, keyOrIndex: string | number, source: any) => Promise<boolean | void> | boolean | void
+    ): Promise<boolean>;
 }
 
 export interface NPasswordRules {
@@ -797,33 +868,47 @@ export class NPassword {
             symbols?: boolean;
             excludeSimilar?: boolean;
         } | string
-    ): string;
-    static generatePin(length?: number): string;
+    ): string | null;
+    static generatePin(length?: number): string | null;
     static hash(password: string): Promise<string | null>;
     static verify(plainPassword: string, storedHash: string): Promise<boolean>;
     static timingSafeEquals(a: string, b: string): boolean;
 }
 
 /**
- * Utilitaire statique de gestion, transformation et filtrage de tableaux (`utils/NArray.js`).
+ * Utilitaire statique de validation, de consultation, de transformation et de tri de tableaux (`utils/NArray.js`).
+ * Les méthodes renvoient de nouveaux tableaux et ne modifient jamais leur entrée.
+ *
+ * @example
+ * NArray.sortBy([30, 10, 20], 'desc'); // [30, 20, 10]
+ *
+ * @example
+ * NArray.union([1, 2], [2, 3]); // [1, 2, 3]
+ *
+ * @example
+ * NArray.first([10, 20, 30], 2); // [10, 20]
  */
 export class NArray {
-    static isArray(value: any): value is any[];
-    static isEmpty(list: any): boolean;
-    static size<T = any>(list: T[], predicate?: (item: T, index: number) => boolean): number;
-    static count<T = any>(list: T[], predicate?: (item: T, index: number) => boolean): number;
-    static equals(listA: any[], listB: any[], ignoreOrder?: boolean): boolean;
-    static contains<T = any>(list: T[], target: any, key?: string): boolean;
-    static get<T = any>(list: T[], index: number, fallback?: any): T | any;
-    static first<T = any>(list: T[], count?: number): T | T[] | undefined;
-    static last<T = any>(list: T[], count?: number): T | T[] | undefined;
-    static insertAt<T = any>(list: T[], index: number, ...items: T[]): T[];
-    static removeAt<T = any>(list: T[], index: number): T[];
-    static removeValue<T = any>(list: T[], valueToRemove: any, key?: string): T[];
-    static sortBy<T = any>(list: T[], order?: 'asc' | 'desc'): T[];
-    static shuffle<T = any>(list: T[]): T[];
-    static union<T = any>(...lists: T[][]): T[];
-    static forEach<T = any>(list: T[], callback: (item: T, index: number, list: T[]) => boolean | void): void;
+    static isArray(value: unknown): value is unknown[];
+    static isEmpty(list: unknown): boolean;
+    static size<T = unknown>(list: readonly T[] | null | undefined, predicate?: (item: T, index: number) => boolean): number;
+    static count<T = unknown>(list: readonly T[] | null | undefined, predicate?: (item: T, index: number) => boolean): number;
+    static equals(listA: readonly unknown[] | null | undefined, listB: readonly unknown[] | null | undefined, ignoreOrder?: boolean): boolean;
+    static contains<T = unknown>(list: readonly T[] | null | undefined, target: unknown, key?: string): boolean;
+    static get<T>(list: readonly T[] | null | undefined, index: number): T | undefined;
+    static get<T, F>(list: readonly T[] | null | undefined, index: number, fallback: F): T | F;
+    static first<T>(list: readonly T[] | null | undefined): T | undefined;
+    static first<T>(list: readonly T[] | null | undefined, count: number): T[];
+    static last<T>(list: readonly T[] | null | undefined): T | undefined;
+    static last<T>(list: readonly T[] | null | undefined, count: number): T[];
+    static insertAt<T>(list: readonly T[] | null | undefined, index: number, ...items: T[]): T[];
+    static removeAt<T>(list: readonly T[] | null | undefined, index: number): T[];
+    static removeValue<T>(list: readonly T[] | null | undefined, valueToRemove: unknown, key?: string): T[];
+    static sortBy<T>(list: readonly T[] | null | undefined, order?: 'asc' | 'desc', key?: string): T[];
+    static shuffle<T>(list: readonly T[] | null | undefined): T[];
+    static union<T>(...lists: ReadonlyArray<readonly T[] | null | undefined>): T[];
+    static forEach<T>(list: readonly T[] | null | undefined, callback: (item: T, index: number, list: readonly T[]) => boolean | void): void;
+    static forEachAsync<T>(list: readonly T[] | null | undefined, callback: (item: T, index: number, list: readonly T[]) => Promise<boolean | void> | boolean | void): Promise<void>;
 }
 
 
@@ -881,7 +966,9 @@ export class NSql extends NObject {
 
     constructor();
 
-    init(options?: NSqlOptions): Promise<boolean>;
+    protected init(options?: NSqlOptions): void;
+    open(): Promise<boolean>;
+    static create(options?: NSqlOptions): NSql;
     close(): boolean;
     scheduleAutoSave(delayMs?: number): void;
     cancelAutoSave(): boolean;
@@ -916,7 +1003,9 @@ export class NSql extends NObject {
 }
 
 export interface NIndexedDBOptions {
+    /** Chiffre les clés primaires pour cette opération ou cette instance. */
     encryptKey?: boolean;
+    /** Chiffre les données enregistrées pour cette opération ou cette instance. */
     encryptData?: boolean;
 }
 
@@ -942,6 +1031,17 @@ export interface NIndexedDBConfig extends NIndexedDBOptions {
 
 /**
  * Gestionnaire asynchrone IndexedDB multi-stores et multi-instances (`database/NIndexedDB.js`).
+ *
+ * @example
+ * const db = new NIndexedDB({ name: 'app_db' });
+ * await db.open();
+ *
+ * @example
+ * await db.put('ntable', { id: 1, value: 'local' });
+ * const value = await db.get('ntable', 1);
+ *
+ * @example
+ * await db.cursor('ntable', (value, key) => console.log(key, value), 'prev');
  */
 export class NIndexedDB extends NObject {
     static readonly isAvailable: boolean;
@@ -954,7 +1054,10 @@ export class NIndexedDB extends NObject {
     readonly isKeyEncrypted: boolean;
     readonly isDataEncrypted: boolean;
 
-    constructor(options?: NIndexedDBConfig);
+    constructor();
+
+    protected init(options?: NIndexedDBConfig): void;
+    static create(options?: NIndexedDBConfig): NIndexedDB;
 
     open(): Promise<boolean>;
     close(): boolean;
@@ -973,51 +1076,59 @@ export class NIndexedDB extends NObject {
         keyOrOptions?: IDBValidKey | NIndexedDBOptions,
         options?: NIndexedDBOptions
     ): Promise<IDBValidKey | null>;
-    get<T = any>(storeName: string, key: IDBValidKey, options?: NIndexedDBOptions): Promise<T | null>;
+    get<T = any>(storeName: string, key: IDBValidKey): Promise<T | null>;
     getAll<T = any>(
         storeName: string,
-        query?: IDBKeyRange | IDBValidKey | NIndexedDBOptions,
-        count?: number | NIndexedDBOptions,
-        options?: NIndexedDBOptions
+        query?: IDBKeyRange | IDBValidKey,
+        count?: number
     ): Promise<T[]>;
     getAllKeys(
         storeName: string,
-        query?: IDBKeyRange | IDBValidKey | NIndexedDBOptions,
-        count?: number | NIndexedDBOptions,
-        options?: NIndexedDBOptions
+        query?: IDBKeyRange | IDBValidKey,
+        count?: number
     ): Promise<IDBValidKey[]>;
-    delete(storeName: string, key: IDBValidKey | IDBKeyRange, options?: NIndexedDBOptions): Promise<boolean>;
+    delete(storeName: string, key: IDBValidKey | IDBKeyRange): Promise<boolean>;
     clear(storeName: string): Promise<boolean>;
-    count(storeName: string, query?: IDBKeyRange | IDBValidKey | NIndexedDBOptions, options?: NIndexedDBOptions): Promise<number>;
+    count(storeName: string, query?: IDBKeyRange | IDBValidKey): Promise<number>;
 
-    getByIndex<T = any>(storeName: string, indexName: string, key: any, options?: NIndexedDBOptions): Promise<T | null>;
+    getByIndex<T = any>(storeName: string, indexName: string, key: any): Promise<T | null>;
     getAllByIndex<T = any>(
         storeName: string,
         indexName: string,
         query?: any,
-        count?: number | NIndexedDBOptions,
-        options?: NIndexedDBOptions
+        count?: number
     ): Promise<T[]>;
     getAllKeysByIndex(
         storeName: string,
         indexName: string,
         query?: any,
-        count?: number | NIndexedDBOptions,
-        options?: NIndexedDBOptions
+        count?: number
     ): Promise<IDBValidKey[]>;
     countByIndex(storeName: string, indexName: string, query?: any): Promise<number>;
 
     putMany(storeName: string, items: any[], options?: NIndexedDBOptions): Promise<number>;
-    deleteMany(storeName: string, keys: IDBValidKey[], options?: NIndexedDBOptions): Promise<number>;
+    deleteMany(storeName: string, keys: IDBValidKey[]): Promise<number>;
     cursor<T = any>(
         storeName: string,
         callback: (value: T, key: IDBValidKey) => boolean | Promise<boolean | void> | void,
-        options?: { query?: IDBKeyRange | IDBValidKey; direction?: IDBCursorDirection; mode?: 'readonly' | 'readwrite' }
+        direction?: IDBCursorDirection,
+        query?: IDBKeyRange | IDBValidKey
     ): Promise<number>;
 }
 
 /**
  * Façade statique d'accès au magasin IndexedDB global par défaut (`database/NIDB.js`).
+ *
+ * @example
+ * await NIDB.put('user_1', { name: 'Alice' });
+ * const user = await NIDB.get('user_1');
+ *
+ * @example
+ * const items = await NIDB.getAll();
+ * const keys = await NIDB.getAllKeys();
+ *
+ * @example
+ * await NIDB.cursor((data, key) => console.log(key, data));
  */
 export class NIDB {
     static readonly isAvailable: boolean;
@@ -1040,7 +1151,10 @@ export class NIDB {
     static delete(key: IDBValidKey): Promise<boolean>;
     static clear(): Promise<boolean>;
     static count(): Promise<number>;
-    static putMany(items: Array<{ key: IDBValidKey; data: any } | Record<string, any>>): Promise<number>;
+    static putMany(items: Array<
+        | { key: IDBValidKey; data?: any }
+        | { ntable_KEY: IDBValidKey; ntable_DATA?: any }
+    >): Promise<number>;
     static deleteMany(keys: IDBValidKey[]): Promise<number>;
     static cursor<T = any>(
         callback: (data: T, key: IDBValidKey) => boolean | Promise<boolean | void> | void
@@ -1069,6 +1183,18 @@ export interface NStorageContext {
 
 /**
  * Gestionnaire statique de stockage synchrone clé-valeur avec contextes et TTL (`database/NStorage.js`).
+ *
+ * @example
+ * NStorage.set('theme', 'dark');
+ * const theme = NStorage.getString('theme');
+ *
+ * @example
+ * const adminStorage = NStorage.withContext('admin');
+ * adminStorage.set('token', 'secret');
+ *
+ * @example
+ * NStorage.setContext('app');
+ * NStorage.set('session', { id: 1 }, 3600);
  */
 export class NStorage {
     static readonly driver: 'localStorage' | 'sessionStorage' | 'memory' | null;
@@ -1163,6 +1289,7 @@ export interface NFileOperationOptions {
     encoding?: string;
     mimeType?: string;
     overwrite?: boolean;
+    autoRename?: boolean;
     encrypt?: boolean;
     decrypt?: boolean;
     secretKey?: string;
@@ -1174,6 +1301,18 @@ export interface NFileOperationOptions {
 
 /**
  * Gestionnaire de fichiers multiplateforme (`filesystem/NFile.js`).
+ *
+ * @example
+ * await NFile.writeText('notes/readme.txt', 'NLib');
+ * const text = await NFile.readText('notes/readme.txt');
+ *
+ * @example
+ * const info = await NFile.stat('notes/readme.txt');
+ * console.log(info?.formattedSize);
+ *
+ * @example
+ * const bytes = await NFile.read('notes/readme.txt', { format: 'arrayBuffer' });
+ * console.log(bytes instanceof ArrayBuffer);
  */
 export class NFile {
     static readonly driver: NFileSystemDriver;
@@ -1194,6 +1333,7 @@ export class NFile {
     static toBase64(data: any): Promise<string>;
     static fromBase64(base64OrDataUrl: string): Uint8Array;
     static toDataUrl(data: any, mimeType?: string): Promise<string>;
+    static toUrl(file: Blob | File): string | null;
     static toBlob(data: any, mimeType?: string): Promise<Blob | null>;
 
     static exists(path: string, options?: NFileOperationOptions): Promise<boolean>;
@@ -1209,8 +1349,14 @@ export class NFile {
 
     static read(path: string, options?: NFileOperationOptions): Promise<any | null>;
     static readBytes(path: string, options?: NFileOperationOptions): Promise<Uint8Array | null>;
-    static readText(path: string, options?: NFileOperationOptions): Promise<string | null>;
-    static readJson<T = any>(path: string, options?: NFileOperationOptions): Promise<T | null>;
+    static readText<TFallback = null>(
+        path: string,
+        options?: NFileOperationOptions & { fallback?: TFallback }
+    ): Promise<string | TFallback>;
+    static readJson<T = any>(
+        path: string,
+        options?: NFileOperationOptions & { fallback?: T }
+    ): Promise<T | null>;
     static readBase64(path: string, options?: NFileOperationOptions): Promise<string | null>;
     static readDataUrl(path: string, options?: NFileOperationOptions): Promise<string | null>;
     static readBlob(path: string, options?: NFileOperationOptions): Promise<Blob | null>;
@@ -1244,7 +1390,7 @@ export interface NDirectoryEntry {
 }
 
 export interface NDirectoryTreeItem extends NDirectoryEntry {
-    children?: NDirectoryTreeItem[];
+    children: Array<NDirectoryTreeItem | NDirectoryEntry>;
 }
 
 export interface NDirectoryListOptions {
@@ -1263,6 +1409,18 @@ export interface NDirectoryFindCriteria {
 
 /**
  * Gestionnaire de répertoires multiplateforme (`filesystem/NDir.js`).
+ *
+ * @example
+ * await NDir.ensure('documents/archives');
+ * const entries = await NDir.list('documents');
+ *
+ * @example
+ * const tree = await NDir.tree('documents', 2);
+ * console.log(tree?.children.length);
+ *
+ * @example
+ * const matches = await NDir.find('documents', { extension: 'pdf' });
+ * const totalBytes = await NDir.size('documents');
  */
 export class NDir {
     static readonly driver: NFileSystemDriver;
@@ -1407,86 +1565,36 @@ export class NNetwork {
     static getFilesInfo(params?: NNetworkRequestOptions & { urls?: string[]; concurrency?: number }): Promise<any[]>;
     static downloadFile(params?: NNetworkRequestOptions & { chunkSize?: number; forceChunks?: boolean }): Promise<any>;
     static downloadFiles(params?: NNetworkRequestOptions & { urls?: string[]; concurrency?: number; onFileProgress?: Function; onTotalProgress?: Function }): Promise<any[]>;
-    static uploadFile(params?: NNetworkRequestOptions & { file?: any; chunkMode?: 'formData' | 'binary'; fieldName?: string; fileName?: string; chunkSize?: number; forceChunks?: boolean; uploadId?: string; extraData?: Record<string, any> }): Promise<any>;
-    static uploadFiles(params?: NNetworkRequestOptions & { files?: any[]; concurrency?: number; onFileProgress?: Function; onTotalProgress?: Function }): Promise<any[]>;
+    static uploadFile(params?: NNetworkRequestOptions & { file?: Blob | File | { url?: string; file: Blob | File; name?: string }; chunkMode?: 'formData' | 'binary'; fieldName?: string; fileName?: string; fileUrl?: string; chunkSize?: number; forceChunks?: boolean; uploadId?: string; extraData?: Record<string, any> }): Promise<any>;
+    static uploadFiles(params?: NNetworkRequestOptions & { files?: Array<Blob | File | { url?: string; file: Blob | File; name?: string }>; concurrency?: number; onFileProgress?: Function; onTotalProgress?: Function }): Promise<any[]>;
+    static postWithFiles(params?: NNetworkRequestOptions & {
+        uploadUrl?: string;
+        files?: Array<Blob | File | { url?: string; file: Blob | File; name?: string }> | Blob | File | { url?: string; file: Blob | File; name?: string };
+        extraData?: Record<string, any>;
+        filesMetaKey?: string;
+        includeFilesMeta?: boolean;
+        buildUploadData?: (dataResponse: NNetworkResponse<any>) => Record<string, any>;
+        concurrency?: number;
+        chunkSize?: number;
+        forceChunks?: boolean;
+        chunkMode?: 'formData' | 'binary';
+        fieldName?: string;
+        onFileProgress?: Function;
+        onTotalProgress?: Function;
+    }): Promise<{
+        status: boolean;
+        step: 'data' | 'upload' | 'complete';
+        dataResponse: NNetworkResponse<any>;
+        uploadResults: any[];
+        error: string | null;
+    }>;
 }
 
-export declare const NTableOperation: Readonly<{
-    FIND_ONE: 'GET';
-    FIND_MANY: 'GETS';
-    INSERT: 'INSERT';
-    UPDATE: 'UPDATE';
-    DELETE: 'DELETE';
-    SYNC_INSERT: 'SYNC_INSERT';
-    SYNC_UPDATE: 'SYNC_UPDATE';
-    SYNC_DELETE: 'SYNC_DELETE';
-    SYNC_PULL: 'SYNCDATAS';
-}>;
-
-export declare const NDataSource: Readonly<{
-    AUTO: 'auto';
-    LOCAL: 'local';
-    REMOTE: 'remote';
-}>;
-
-export declare const NSyncState: Readonly<{
-    SYNCED: 1;
-    PENDING_INSERT: 2;
-    PENDING_UPDATE: 3;
-}>;
-
-export declare const NJournalEventType: Readonly<{
-    CHECKPOINT: 0;
-    INSERT: 1;
-    UPDATE: 2;
-    DELETE: 3;
-}>;
-
-export declare const NJournalStatus: Readonly<{
-    PENDING: 0;
-    IN_PROGRESS: 1;
-    DONE: 2;
-    DELETED: 3;
-}>;
-
-export declare const NTableColumn: Readonly<{
-    SYNC_STATE: 'n_local';
-    JOURNAL_ID: 'nevent_id';
-}>;
-
-export declare const NTableLocalKey: Readonly<{
-    SQL: 'sql';
-    PARAMS: 'params';
-    COUNT_SQL: 'countSql';
-    COUNT_PARAMS: 'countParams';
-    WHERE: 'where';
-    DATA_SOURCE: 'dataSource';
-    REQUEST_KEY: 'requestKey';
-    FILES: 'files';
-}>;
-
-export declare const NTableErrorCode: Readonly<{
-    UNKNOWN_OPERATION: 'UNKNOWN_OPERATION_TYPE';
-    INVALID_DATA: 'INVALID_DATA';
-    INVALID_UPDATE_REQUEST: 'INVALID_UPDATE_REQUEST';
-    INVALID_DELETE_REQUEST: 'INVALID_DELETE_REQUEST';
-    REMOTE_REQUEST_FAILED: 'REMOTE_REQUEST_FAILED';
-    BACKGROUND_SYNC_FAILED: 'BACKGROUND_SYNC_FAILED';
-    SYNC_FAILED: 'SYNC_FAILED';
-    FILE_PREFETCH_FAILED: 'FILE_PREFETCH_FAILED';
-}>;
-
-export declare const NFileLinks: Readonly<{
-    split(value: string | string[] | null | undefined): string[];
-    join(links: string[]): string;
-}>;
-
 export interface NTableListResult<T = Record<string, any>> {
-    items: T[];
-    total: number;
-    tableTotal: number;
-    isUpToDate: boolean;
-    origin: string;
+    dataList: T[];
+    isUpdated?: boolean;
+    count?: number;
+    countTotalRows?: number;
 }
 
 export interface NTableDeleteResult<T = Record<string, any>> {
@@ -1494,96 +1602,56 @@ export interface NTableDeleteResult<T = Record<string, any>> {
     [primaryKeyName: string]: any;
 }
 
-export interface NTableSyncOptions {
-    fileFields?: string[];
-    batchSize?: number;
-    throttleMs?: number;
-    prefetchDelayMs?: number;
-}
-
-export interface NTableSyncEngineOptions extends NObjectOptions {
-    context?: Record<string, any>;
-    batchSize?: number;
-    throttleMs?: number;
-    prefetchDelayMs?: number;
-}
-
-/**
- * Moteur de synchronisation d'une table (`requests/NTableSyncEngine.js`).
- */
-export class NTableSyncEngine extends NObject {
-    constructor(options?: NTableSyncEngineOptions);
-    readonly isRunning: boolean;
-    run(request?: Record<string, any>): Promise<boolean>;
-    dispose(): void;
-    destroy(): void;
-}
-
 export interface NTableRequestOptions extends NActionRequestOptions {
-    table?: string;
-    primaryKey?: string;
-    dependencies?: {
-        sql?: NSql | Record<string, any>;
-        journal?: Record<string, any>;
-        syncStore?: Record<string, any>;
-        fileStore?: Record<string, any>;
-        remote?: Record<string, any>;
-    };
-    sync?: NTableSyncOptions;
-    trackSyncState?: boolean;
+    table?: string | null;
+    primaryKey?: string | null;
+    isSync?: boolean;
 }
 
 export interface NTableRequestQuery {
-    type?: string | string[];
-    dataSource?: 'auto' | 'local' | 'remote';
+    type?: string | { table?: string; type?: string };
+    isLocal?: boolean;
     sql?: string;
-    params?: any[] | Record<string, any>;
-    countSql?: string;
-    countParams?: any[] | Record<string, any>;
-    data?: Record<string, any>;
+    params?: any[] | Record<string, any> | null;
+    sqlCount?: string;
+    paramsCount?: any[] | Record<string, any> | null;
+    data?: Record<string, any> | Array<string | number>;
     where?: string;
     asList?: boolean;
     fileFields?: string[];
     files?: Array<{ name?: string; url: string; file: any }>;
-    requestKey?: string;
-    limit?: number;
-    limitChange?: number;
-    listId?: Array<string | number>;
+    requestCode?: string;
     [key: string]: any;
 }
 
 /**
- * Dépôt d'une table assurant les opérations locales, réseau et la synchronisation (`requests/NTableRequest.js`).
+ * Gestionnaire des opérations de lecture, écriture et synchronisation d'une table (`requests/NTableRequest.js`).
  */
 export class NTableRequest extends NActionRequest {
-    constructor(options?: NTableRequestOptions);
+    constructor();
 
-    table: string;
-    primaryKey: string;
-    readonly sql: NSql | null;
-    readonly isSyncing: boolean;
+    readonly table: string | null;
+    readonly primaryKey: string | null;
+    readonly isSync: boolean;
 
+    protected init(options?: NTableRequestOptions): void;
     execute<T = any>(req?: NTableRequestQuery): Promise<T>;
-    findOne<T = Record<string, any>>(req?: NTableRequestQuery): Promise<T | null>;
-    findByPrimaryKey<T = Record<string, any>>(primaryKeyValue: string | number, options?: NTableRequestQuery): Promise<T | null>;
-    findMany<T = Record<string, any>>(req?: NTableRequestQuery): Promise<NTableListResult<T>>;
+    get<T = Record<string, any>>(req?: NTableRequestQuery): Promise<T | null>;
+    getRow<T = Record<string, any>>(req?: NTableRequestQuery): Promise<T | null>;
+    getRowByPrimaryKey<T = Record<string, any>>(primaryKeyValue: string | number): Promise<T | null>;
+    gets<T = Record<string, any>>(req?: NTableRequestQuery): Promise<NTableListResult<T> | null>;
+    getRows<T = Record<string, any>>(req?: NTableRequestQuery): Promise<NTableListResult<T> | null>;
     insert<T = Record<string, any>>(req?: NTableRequestQuery): Promise<T | null>;
+    insertRow<T = Record<string, any>>(req?: NTableRequestQuery): Promise<T | null>;
     update<T = Record<string, any>>(req?: NTableRequestQuery): Promise<T | null>;
-    delete<T = Record<string, any>>(req?: NTableRequestQuery): Promise<NTableDeleteResult<T> | null>;
-    sync(req?: Record<string, any>): Promise<boolean>;
-    notifyChange(record: Record<string, any>): void;
+    updateRow<T = Record<string, any>>(req?: NTableRequestQuery): Promise<T | null>;
+    delete<T = Record<string, any>>(req?: NTableRequestQuery): Promise<NTableDeleteResult<T> | Record<string, any> | null>;
+    deleteRow<T = Record<string, any>>(req?: NTableRequestQuery): Promise<NTableDeleteResult<T> | Record<string, any> | null>;
+    sync(req?: { fileFields?: string[] | null }): Promise<boolean>;
+    downloadRowFiles(row: Record<string, any>, fileFields: string[]): Promise<void>;
     destroy(): void;
 
-    get<T = Record<string, any>>(req?: NTableRequestQuery): Promise<T | null>;
-    getData<T = Record<string, any>>(req?: NTableRequestQuery): Promise<T | null>;
-    getDataByPrimaryKey<T = Record<string, any>>(primaryKeyValue: any): Promise<T | null>;
-    gets<T = Record<string, any>>(req?: NTableRequestQuery): Promise<NTableListResult<T>>;
-    getDatas<T = Record<string, any>>(req?: NTableRequestQuery): Promise<NTableListResult<T>>;
-    insertData<T = Record<string, any>>(req?: NTableRequestQuery): Promise<T | null>;
-    updateData<T = Record<string, any>>(req?: NTableRequestQuery): Promise<T | null>;
-    deleteData<T = Record<string, any>>(req?: NTableRequestQuery): Promise<NTableDeleteResult<T> | null>;
-    syncDatas(req?: Record<string, any>): Promise<boolean>;
-    toNewEvent(record: Record<string, any>): void;
+    static create(options?: NTableRequestOptions): NTableRequest;
 }
 
 export interface NActionRequestOptions extends NObjectOptions {
@@ -1592,49 +1660,84 @@ export interface NActionRequestOptions extends NObjectOptions {
 
 /**
  * Gestionnaire d'exécution de requêtes orientées actions (`requests/NActionRequest.js`).
+ *
+ * @example
+ * const actionRequest = new NActionRequest({ action: 'users' });
+ *
+ * @example
+ * actionRequest.action = 'accounts';
+ *
+ * @example
+ * const result = await actionRequest.execute({ id: 1 });
  */
 export class NActionRequest extends NObject {
-    constructor(options?: NActionRequestOptions);
+    constructor();
 
     action: string;
 
+    protected init(options?: NActionRequestOptions): void;
     request(): NRequest | null;
+    sqlDb(): NSql | null;
     execute<T = any>(req?: Record<string, any>): Promise<T | null>;
     destroy(): void;
+
+    static create(options?: NActionRequestOptions): NActionRequest;
 }
 
-export interface NRequestOptions extends NObjectOptions {}
+export interface NRequestOptions extends NObjectOptions { }
+
+export interface NRequestJournalResult {
+    status: boolean;
+    latestId: number | null;
+    onlineLatestId: number | null;
+    data?: NJournalEntry[];
+    count?: number;
+}
 
 /**
  * Registre centralisant plusieurs instances de `NActionRequest` (`requests/NRequest.js`).
+ *
+ * @example
+ * const manager = new NRequest();
+ * manager.registerAction('users', NTableRequest, { table: 'users' });
+ *
+ * @example
+ * const action = manager.getAction('users');
+ * const result = action ? await action.execute({ id: 1 }) : null;
+ *
+ * @example
+ * const journal = await manager.getJournal({ type: 'getJournal' });
+ * manager.destroy();
  */
 export class NRequest extends NObject {
-    constructor(options?: NRequestOptions);
+    constructor();
 
-    init(): void | Promise<void>;
+    protected init(options?: NRequestOptions): void;
+    sqlDb(): NSql | null;
 
     readonly actionNames: string[];
     readonly count: number;
 
     registerAction<T extends NActionRequest = NActionRequest>(
-        actions: string | string[],
+        action: string,
         ActionClass: new (options?: any) => T,
         options?: Record<string, any>
     ): this;
-    unregisterAction(actionOrClass: string | (new (options?: any) => NActionRequest)): boolean;
-    hasAction(actionName: string): boolean;
-    getAction<T extends NActionRequest = NActionRequest>(actionName: string): T | null;
-    getActionClasses(): Array<new (options?: any) => NActionRequest>;
-    clear(): void;
-    execute<T = any>(req?: Record<string, any>): Promise<T | null>;
-    getJournal(req?: {
-        type?: string;
-        table?: string | null;
-        afterId?: number;
-        limit?: number;
-    }): Promise<{ ok: boolean; events: Record<string, any>[]; latestId: number; count: number; error?: string }>;
-    sync(actionName?: string | null, options?: Record<string, any>): Promise<{ ok: boolean; results: Record<string, boolean> }>;
+    unregisterAction(action: string): boolean;
+    hasAction(action: string): boolean;
+    getAction<T extends NActionRequest = NActionRequest>(action: string): T | null;
+    getActionRegistry(action: string): {
+        action: string;
+        ActionClass: new (options?: any) => NActionRequest;
+        options: Record<string, any>;
+        instance: NActionRequest | null;
+    } | null | undefined;
+    execute<T = any>(req?: Record<string, any>): Promise<T | NRequestJournalResult | null>;
+    getJournal(req?: Record<string, any>): Promise<NRequestJournalResult>;
+    sync(action?: string | null): Promise<{ status: boolean }>;
     destroy(): void;
+
+    static create(options?: NRequestOptions): NRequest;
 }
 
 export type NServiceDriver = 'websocket' | 'sse' | 'polling';
@@ -1644,7 +1747,7 @@ export interface NServiceOptions {
     serviceId?: string;
     url?: string;
     driver?: 'auto' | NServiceDriver;
-    lastId?: number;
+    lastId?: number | string;
     persistLastId?: boolean;
     pollingInterval?: number;
     reconnectDelay?: number;
@@ -1656,8 +1759,25 @@ export interface NServiceStartResult {
     lastId: number;
 }
 
+export interface NServiceEventInfo {
+    driver: NServiceDriver;
+    lastId: number;
+}
+
 /**
  * Gestionnaire statique de synchronisation d'identifiants d'événements (`requests/NService.js`).
+ *
+ * @example
+ * NService.configure({ id: 'orders', url: 'https://api.example.com/events' });
+ * NService.on('change', (id) => console.log(id));
+ *
+ * @example
+ * const result = await NService.start({ driver: 'polling' });
+ * console.log(result.ok, result.driver);
+ *
+ * @example
+ * await NService.send('42');
+ * await NService.stop();
  */
 export class NService {
     static readonly event: NEvent;
@@ -1673,16 +1793,18 @@ export class NService {
     static readonly pollingInterval: number;
 
     static configure(options?: NServiceOptions | string): typeof NService;
-    static on(eventName: 'id' | 'change' | 'connected' | 'disconnected' | 'error' | string, callback: (payload: any) => void): typeof NService;
+    static on(eventName: 'id' | 'change', callback: (id: number) => void): typeof NService;
+    static on(eventName: 'connected' | 'disconnected' | 'error', callback: (payload: NServiceEventInfo) => void): typeof NService;
+    static on(eventName: string, callback: (payload: any) => void): typeof NService;
     static off(eventName?: string, callback?: (payload: any) => void): typeof NService;
 
     static loadLastId(): Promise<number>;
-    static saveLastId(id?: number): Promise<boolean>;
-    static resetLastId(newId?: number): Promise<number>;
+    static saveLastId(id?: number | string): Promise<boolean>;
+    static resetLastId(newId?: number | string): Promise<number>;
 
     static start(options?: NServiceOptions | string): Promise<NServiceStartResult>;
     static stop(): Promise<boolean>;
-    static send(id?: number): Promise<boolean>;
+    static send(id?: number | string): Promise<boolean>;
     static refreshId(customUrl?: string): Promise<number | null>;
     static fetchId(customUrl?: string): Promise<number | null>;
     static destroy(): void;
@@ -1726,7 +1848,7 @@ export class NWorker {
     static readonly pendingCount: number;
 
     static init(options?: NWorkerOptions): Promise<boolean>;
-    static request<T = unknown>(action: string, params?: any, onUpdate?: NWorkerUpdateCallback | null, timeout?: number | null): Promise<NWorkerResponse<T>>;
+    static requestWorker<T = unknown>(action: string, params?: any, onUpdate?: NWorkerUpdateCallback | null, timeout?: number | null): Promise<NWorkerResponse<T>>;
     static terminate(): typeof NWorker;
     static destroy(): void;
 
@@ -1818,7 +1940,7 @@ export interface NLangOptions {
  * Moteur statique d'internationalisation (i18n) (`language/NLang.js`).
  */
 export class NLang {
-    static init(options?: NLangOptions): Promise<typeof NLang>;
+    static init(options?: NLangOptions): typeof NLang;
     static setDefaults(dictionary?: Record<string, any>): typeof NLang;
     static getDefaults(): Record<string, any>;
 

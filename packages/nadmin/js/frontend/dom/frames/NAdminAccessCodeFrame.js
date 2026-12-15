@@ -10,7 +10,7 @@ import {
 
 /**
  * Deuxième frame d'authentification de `NAdminWindow` dédiée à la vérification du code d'accès.
- * Envoie les requêtes via `NWorker.request('request', { type: 'VERIFY_ACCESS_CODE', code })`.
+ * Envoie les requêtes via `NWorker.requestWorker('request', { type: 'VERIFY_ACCESS_CODE', code })`.
  *
  * @example
  * const frame = new NAdminAccessCodeFrame();
@@ -88,7 +88,7 @@ export class NAdminAccessCodeFrame extends NFrame {
     }
 
     /**
-     * Soumet le code d'accès via `NWorker.request('request', { type: 'VERIFY_ACCESS_CODE', code })`.
+     * Soumet le code d'accès via `NWorker.requestWorker('request', { type: 'VERIFY_ACCESS_CODE', code })`.
      *
      * @returns {Promise<boolean>} `true` si le code d'accès est validé, sinon `false`.
      *
@@ -105,7 +105,7 @@ export class NAdminAccessCodeFrame extends NFrame {
         const code = this.#codeInput.getStringValue();
 
         NProgress.show(NLang.get('access_code.progress'));
-        const res = await NWorker.request('request', {
+        const res = await NWorker.requestWorker('request', {
             type: 'VERIFY_ACCESS_CODE',
             code
         });
@@ -133,7 +133,7 @@ export class NAdminAccessCodeFrame extends NFrame {
      * // Retourne à l'écran de connexion principal.
      */
     async cancel() {
-        await NWorker.request('request', { type: 'LOGOUT' });
+        await NWorker.requestWorker('request', { type: 'LOGOUT' });
         this.getWindow().navigate('/login');
     }
 }

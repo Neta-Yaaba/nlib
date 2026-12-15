@@ -3,7 +3,7 @@ import { NButton, NInputNumber, NInputText } from '../../../../index.js';
 
 describe('NInputNumber (dom/components/inputs/NInputNumber.js)', () => {
     it('hérite de NInputText, gère step/min/max et les boutons +/-', () => {
-        const field = new NInputNumber({
+        const field = NInputNumber.create({
             label: 'Quantité',
             min: 1,
             max: 5,
@@ -37,6 +37,5 @@ describe('NInputNumber (dom/components/inputs/NInputNumber.js)', () => {
         assert.equal(field.getNumberValue(), 1);
 
         field.destroy();
-        assert.equal(field.isDestroyed, true);
     });
 });

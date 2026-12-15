@@ -12,6 +12,7 @@ import NJson from '../utils/NJson.js';
 import NStr from '../utils/NStr.js';
 import { NNumber } from '../utils/NNumber.js';
 import { NArray } from '../utils/NArray.js';
+import NConfig from '../config/NConfig.js';
 
 /**
  * @class NStorage
@@ -105,6 +106,13 @@ export class NStorage {
      */
     static #context = '';
 
+    /**
+     * Indique si le contexte a été initialisé explicitement ou depuis la configuration.
+     * @type {boolean}
+     * @private
+     */
+    static #contextInitialized = false;
+
     // =========================================================================
     // Getters statiques
     // =========================================================================
@@ -183,6 +191,9 @@ export class NStorage {
      * if (NStorage.context.length > 0) { console.log(`Espace : ${NStorage.context}`); }
      */
     static get context() {
+        if (!NStorage.#contextInitialized) {
+            NStorage.setContext(NStr.slugify(NConfig.getString('name', ''), '_'));
+        }
         return NStorage.#context;
     }
 
@@ -204,6 +215,7 @@ export class NStorage {
      */
     static setContext(context = '') {
         NStorage.#context = NStr.isString(context) ? NStr.trim(context) : '';
+        NStorage.#contextInitialized = true;
         return NStorage;
     }
 
@@ -529,6 +541,7 @@ export class NStorage {
         NStorage.#driver = null;
         NStorage.#initialized = false;
         NStorage.#context = '';
+        NStorage.#contextInitialized = false;
     }
 
     // =========================================================================
@@ -781,7 +794,7 @@ export class NStorage {
     static #clear(context = undefined) {
         NStorage.#ensureDriver();
         if (!NStorage.#adapter) return false;
-        const ctx = NStr.isString(context) ? NStr.trim(context) : NStorage.#context;
+        const ctx = NStr.isString(context) ? NStr.trim(context) : NStorage.context;
 
         try {
             if (!ctx && typeof NStorage.#adapter.clear === 'function') {

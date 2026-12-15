@@ -7,7 +7,7 @@
  * @see NFileOption
  */
 
-import { NJson, NStr } from '../../../../backend/index.js';
+import { NJson, NStr, NWorker } from '../../../../backend/index.js';
 import { NTag } from '../../elements/NTag.js';
 import { NFilePicker } from '../../elements/NFilePicker.js';
 import { NFileOption } from '../items/NFileOption.js';
@@ -23,7 +23,7 @@ import { NInput } from './NInput.js';
  * @see NFileOption
  *
  * @example <caption>Exemple 1 : Sélecteur d'images multiples</caption>
- * const docs = new NInputFiles({
+ * const docs = NInputFiles.create({
  *     label: 'Pièces jointes',
  *     typeFiles: 'image/*',
  *     minFile: 1,
@@ -31,7 +31,7 @@ import { NInput } from './NInput.js';
  * });
  *
  * @example <caption>Exemple 2 : Chargement programmatique de fichiers</caption>
- * const filesInput = new NInputFiles({ label: 'Documents' });
+ * const filesInput = NInputFiles.create({ label: 'Documents' });
  * filesInput.setValue(['/uploads/a.pdf', '/uploads/b.png']);
  */
 export class NInputFiles extends NInput {
@@ -52,15 +52,39 @@ export class NInputFiles extends NInput {
     #onChooserClickHandler = null;
     #onFilePickerChangeHandler = null;
     #itemCleanupFns = [];
+    #loadToken = 0;
 
     // =========================================================================
     // Constructeur
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NInputFiles`.
+     * Crée une instance brute de `NInputFiles` sans initialisation.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Instanciation pour un seul fichier PDF</caption>
+     * const pdfField = NInputFiles.create({
+     *     label: 'Contrat PDF',
+     *     typeFiles: 'application/pdf',
+     *     maxFile: 1
+     * });
+     *
+     * @example <caption>Exemple 2 : Instanciation avec capture photo</caption>
+     * const photoField = NInputFiles.create({
+     *     label: 'Photo',
+     *     typeFiles: 'image/*',
+     *     captureMode: 'environment'
+     * });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le champ de fichiers, son sélecteur et son conteneur.
+     *
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
      * @param {string} [options.typeFiles='*'] - Types MIME ou extensions acceptées (`accept`).
      * @param {number} [options.minFile=1] - Nombre minimal de fichiers requis.
@@ -68,22 +92,19 @@ export class NInputFiles extends NInput {
      * @param {boolean|string} [options.captureMode=false] - Active l'attribut `capture` sur le sélecteur.
      * @param {boolean} [options.filesContainer=true] - Affiche la liste des fichiers sélectionnés.
      * @param {boolean} [options.chooserButton=true] - Affiche le bouton d'ouverture du sélecteur.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instanciation pour un seul fichier PDF</caption>
-     * const pdfField = new NInputFiles({
-     *     label: 'Contrat PDF',
-     *     typeFiles: 'application/pdf',
-     *     maxFile: 1
-     * });
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const docs = NInputFiles.create({ label: 'Documents' });
      *
-     * @example <caption>Exemple 2 : Instanciation avec capture photo</caption>
-     * const photoField = new NInputFiles({
-     *     label: 'Photo',
-     *     typeFiles: 'image/*',
-     *     captureMode: 'environment'
-     * });
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputFiles extends NInputFiles {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -99,7 +120,7 @@ export class NInputFiles extends NInput {
             ...inputOpts
         } = opts;
 
-        super({
+        super.init({
             input: true,
             inputTagName: 'input',
             inputType: 'text',
@@ -135,7 +156,7 @@ export class NInputFiles extends NInput {
      */
     #ensureFilePicker() {
         if (!this.#filePickerTag) {
-            this.#filePickerTag = new NFilePicker({
+            this.#filePickerTag = NFilePicker.create({
                 classes: ['n-inputfiles__picker']
             });
             this.#filePickerTag.hide();
@@ -179,7 +200,7 @@ export class NInputFiles extends NInput {
     enableFilesContainer(enabled = true) {
         if (enabled) {
             if (!this.#filesContainer) {
-                this.#filesContainer = new NTag({
+                this.#filesContainer = NTag.create({
                     tagName: 'div',
                     classes: ['n-inputfiles__files']
                 });
@@ -233,14 +254,11 @@ export class NInputFiles extends NInput {
     addItemFile(file) {
         if (!this.#filesContainer || !file) return null;
 
-        const item = new NFileOption({
-            autoMountPopup: false,
-            data: {
-                ITEM_TITLE: file.name || file.url || 'Fichier',
-                ITEM_VALUE: file.url || '',
-                ITEM_TEXT: `${file.mimeType || 'application/octet-stream'} - ${this.formatFileSize(file.size || 0)}`,
-                ITEM_IMAGE: NStr.startsWith(String(file.mimeType || ''), 'image/') ? (file.url || '') : ''
-            }
+        const item = NFileOption.create().setData({
+            ITEM_TITLE: file.name || file.url || 'Fichier',
+            ITEM_VALUE: file.url || '',
+            ITEM_TEXT: `${file.mimeType || 'application/octet-stream'} - ${this.formatFileSize(file.size || 0)}`,
+            ITEM_IMAGE: NStr.startsWith(String(file.mimeType || ''), 'image/') ? (file.url || '') : ''
         });
         item.setAutoUpdate(false);
 
@@ -572,10 +590,12 @@ export class NInputFiles extends NInput {
      * @example <caption>Exemple 2 : Charger des objets décrits</caption>
      * filesField.loadFiles([{ file: null, url: '/img/a.png', name: 'a.png', size: 1024, mimeType: 'image/png' }]);
      */
-    loadFiles(files, index = 0) {
+    loadFiles(files, index = 0, loadToken = null) {
         const list = Array.isArray(files) ? files : [];
 
         if (index === 0) {
+            this.#loadToken += 1;
+            loadToken = this.#loadToken;
             super.setValue(null);
             if (this.#filesContainer) {
                 for (const fn of this.#itemCleanupFns) {
@@ -585,13 +605,19 @@ export class NInputFiles extends NInput {
                 this.#filesContainer.empty(true);
                 this.#filesContainer.hide();
             }
+        } else if (loadToken === null) {
+            loadToken = this.#loadToken;
+        }
+
+        if (loadToken !== this.#loadToken) {
+            return this;
         }
 
         const currentValues = Array.isArray(this.getValue()) ? this.getValue() : [];
         if (index < list.length && (this.#maxFile < 0 || currentValues.length < this.#maxFile)) {
             const entry = list[index];
             if (!entry) {
-                return this.loadFiles(list, index + 1);
+                return this.loadFiles(list, index + 1, loadToken);
             }
 
             if (typeof File !== 'undefined' && (entry instanceof File || (typeof Blob !== 'undefined' && entry instanceof Blob))) {
@@ -606,24 +632,46 @@ export class NInputFiles extends NInput {
                     mimeType: entry.type || ''
                 };
                 if (this.onResponseLoadFile(data)) {
-                    return this.loadFiles(list, index + 1);
+                    return this.loadFiles(list, index + 1, loadToken);
                 }
                 return this;
             }
 
             if (NStr.isString(entry) && !NStr.isEmpty(NStr.trim(entry))) {
                 const cleanUrl = NStr.trim(entry);
-                const fileName = cleanUrl.split('/').pop() || cleanUrl;
-                const data = {
-                    file: cleanUrl,
-                    url: cleanUrl,
-                    name: fileName,
-                    size: 0,
-                    mimeType: ''
-                };
-                if (this.onResponseLoadFile(data)) {
-                    return this.loadFiles(list, index + 1);
-                }
+                NWorker.requestWorker('headFile', { url: cleanUrl }).then((res) => {
+                    if (loadToken !== this.#loadToken) {
+                        return;
+                    }
+                    if (res && res.ok) {
+                        const headers = res.headers || {};
+                        const disposition = headers['content-disposition'] || '';
+                        const match = disposition.match(/filename\*?=(?:UTF-8''|")?([^";\n]+)"?/i);
+                        const fileName = (match && match[1] ? decodeURIComponent(match[1].trim()) : '')
+                            || cleanUrl.split('?')[0].split('/').pop()
+                            || cleanUrl;
+                        const contentLength = headers['content-length'] ? parseInt(headers['content-length'], 10) : 0;
+                        const data = {
+                            file: cleanUrl,
+                            url: cleanUrl,
+                            name: fileName,
+                            size: Number.isFinite(contentLength) && contentLength > 0 ? contentLength : 0,
+                            mimeType: headers['content-type'] || ''
+                        };
+                        if (this.onResponseLoadFile(data)) {
+                            this.loadFiles(list, index + 1, loadToken);
+                        }
+                    } else if (this.onErrorLoadFile({ file: cleanUrl, res })) {
+                        this.loadFiles(list, index + 1, loadToken);
+                    }
+                }).catch(() => {
+                    if (loadToken !== this.#loadToken) {
+                        return;
+                    }
+                    if (this.onErrorLoadFile({ file: cleanUrl })) {
+                        this.loadFiles(list, index + 1, loadToken);
+                    }
+                });
                 return this;
             }
 
@@ -636,12 +684,12 @@ export class NInputFiles extends NInput {
                     mimeType: entry.mimeType || ''
                 };
                 if (this.onResponseLoadFile(data)) {
-                    return this.loadFiles(list, index + 1);
+                    return this.loadFiles(list, index + 1, loadToken);
                 }
                 return this;
             }
 
-            return this.loadFiles(list, index + 1);
+            return this.loadFiles(list, index + 1, loadToken);
         }
 
         const loaded = this.getValue();
@@ -858,7 +906,6 @@ export class NInputFiles extends NInput {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * filesField.destroy();
-     * console.log(filesField.isDestroyed); // true
      */
     destroy() {
         for (const fn of this.#itemCleanupFns) {
@@ -879,6 +926,22 @@ export class NInputFiles extends NInput {
         this.#filesContainer = null;
 
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputFiles`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputFiles} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const files = NInputFiles.create({ label: 'Documents' });
+     *
+     * @example <caption>Exemple 2 : Création avec filtre MIME</caption>
+     * const pdf = NInputFiles.create({ typeFiles: 'application/pdf', maxFile: 1 });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

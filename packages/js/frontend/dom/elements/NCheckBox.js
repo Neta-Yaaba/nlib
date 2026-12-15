@@ -15,10 +15,10 @@ import { NTag } from './NTag.js';
  * @see NTag
  *
  * @example <caption>Exemple 1 : Créer une case à cocher</caption>
- * const cb = new NCheckBox({ name: 'terms', value: 'accepted', checked: true });
+ * const cb = NCheckBox.create({ name: 'terms', value: 'accepted', checked: true });
  *
  * @example <caption>Exemple 2 : Basculer l'état coché</caption>
- * const cb = new NCheckBox();
+ * const cb = NCheckBox.create();
  * cb.toggleChecked();
  */
 export class NCheckBox extends NTag {
@@ -31,6 +31,22 @@ export class NCheckBox extends NTag {
      * Crée une nouvelle instance `NCheckBox`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Case cochée par défaut</caption>
+     * const cb = NCheckBox.create({ name: 'newsletter', checked: true });
+     *
+     * @example <caption>Exemple 2 : Case indéterminée</caption>
+     * const cb = NCheckBox.create({ indeterminate: true });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise la case à cocher `<input type="checkbox">` et applique les options de configuration.
+     *
+     * @method init
+     * @protected
      * @param {Object} [options={}] - Options de configuration.
      * @param {string} [options.name] - Nom du champ.
      * @param {string} [options.value] - Valeur soumise lorsque la case est cochée.
@@ -39,16 +55,22 @@ export class NCheckBox extends NTag {
      * @param {boolean} [options.disabled=false] - Désactive le contrôle.
      * @param {boolean} [options.required=false] - Rend la case obligatoire.
      * @param {boolean} [options.autofocus=false] - Donne le focus automatiquement.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Case cochée par défaut</caption>
-     * const cb = new NCheckBox({ name: 'newsletter', checked: true });
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CustomCheckBox extends NCheckBox {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('custom-checkbox');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Case indéterminée</caption>
-     * const cb = new NCheckBox({ indeterminate: true });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const cb = NCheckBox.create({ name: 'terms', checked: true });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = options && typeof options === 'object' ? options : {};
-        super({ ...opts, tagName: 'input', text: undefined, html: undefined });
+        super.init({ ...opts, tagName: 'input', text: undefined, html: undefined });
 
         this.addClass('n-checkbox');
         this.setAttr('type', 'checkbox');
@@ -74,7 +96,7 @@ export class NCheckBox extends NTag {
      * console.log(cb.name);
      *
      * @example <caption>Exemple 2 : Case sans nom</caption>
-     * console.log(new NCheckBox().name); // ''
+     * console.log(NCheckBox.create().name); // ''
      */
     get name() {
         return this.element?.name ?? '';
@@ -131,7 +153,7 @@ export class NCheckBox extends NTag {
      * console.log(cb.checked);
      *
      * @example <caption>Exemple 2 : État par défaut</caption>
-     * console.log(new NCheckBox().checked); // false
+     * console.log(NCheckBox.create().checked); // false
      */
     get checked() {
         return this.isChecked();
@@ -159,7 +181,7 @@ export class NCheckBox extends NTag {
      * console.log(cb.indeterminate);
      *
      * @example <caption>Exemple 2 : État par défaut</caption>
-     * console.log(new NCheckBox().indeterminate); // false
+     * console.log(NCheckBox.create().indeterminate); // false
      */
     get indeterminate() {
         return this.isIndeterminate();
@@ -493,6 +515,24 @@ export class NCheckBox extends NTag {
      */
     clear() {
         return this.setChecked(false).setIndeterminate(false);
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NCheckBox`.
+     *
+     * @static
+     * @method create
+     * @param {Object} [options={}] - Options de configuration.
+     * @returns {NCheckBox} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const cb = NCheckBox.create({ name: 'terms', checked: true });
+     *
+     * @example <caption>Exemple 2 : Création sans options</caption>
+     * const cb = NCheckBox.create();
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

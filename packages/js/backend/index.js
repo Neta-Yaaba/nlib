@@ -11,6 +11,7 @@ export { NEvent } from './core/NEvent.js';
 
 // Log & Journalisation
 export { NLog } from './log/NLog.js';
+export { NJournal } from './log/NJournal.js';
 
 // Utils
 export { NStr } from './utils/NStr.js';
@@ -37,18 +38,6 @@ export { NServiceWorker } from './worker/NServiceWorker.js';
 // Requêtes réseau & tables
 export { NNetwork } from './requests/NNetwork.js';
 export { NTableRequest } from './requests/NTableRequest.js';
-export { NTableSyncEngine } from './requests/NTableSyncEngine.js';
-export {
-    NTableOperation,
-    NDataSource,
-    NSyncState,
-    NJournalEventType,
-    NJournalStatus,
-    NTableColumn,
-    NTableLocalKey,
-    NTableErrorCode,
-    NFileLinks
-} from './requests/NTableRequestShared.js';
 export { NActionRequest } from './requests/NActionRequest.js';
 export { NRequest } from './requests/NRequest.js';
 export { NService } from './requests/NService.js';

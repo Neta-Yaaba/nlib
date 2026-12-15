@@ -2,17 +2,14 @@ import { describe, it, assert } from '../../../index.js';
 import { NCheckBox, NCheckOption, NOption } from '../../../../index.js';
 
 describe('NCheckOption (dom/components/items/NCheckOption.js)', () => {
-    it('hérite de NOption, gère la case à cocher et émet itemcheck', () => {
-        const option = new NCheckOption({
-            data: {
-                id: 1,
-                ITEM_TITLE: 'Notifications',
-                ITEM_TEXT: 'Recevoir les alertes'
-            },
-            checked: true,
-            checkName: 'prefs',
-            checkValue: 'notif'
+    it('hérite de NOption, gère la case à cocher et émet itemcheck', async () => {
+        const option = NCheckOption.create().setData({
+            id: 1,
+            ITEM_TITLE: 'Notifications',
+            ITEM_TEXT: 'Recevoir les alertes'
         });
+        option.setChecked(true);
+        option.getCheckTag().setAttr('name', 'prefs').setValue('notif');
 
         assert.equal(option instanceof NOption, true);
         assert.equal(option.hasClass('n-option'), true);
@@ -52,6 +49,5 @@ describe('NCheckOption (dom/components/items/NCheckOption.js)', () => {
         assert.equal(option.isChecked(), true);
 
         option.destroy();
-        assert.equal(option.isDestroyed, true);
     });
 });

@@ -66,4 +66,32 @@ describe('NEnv (environment/NEnv.js)', () => {
             'type'
         ]);
     });
+
+    it('détecte les serveurs locaux via isLocalServer()', () => {
+        assert.equal(NEnv.isLocalServer('http://localhost:3000/api'), true);
+        assert.equal(NEnv.isLocalServer('https://app.localhost/login'), true);
+        assert.equal(NEnv.isLocalServer('127.0.0.1:8080'), true);
+        assert.equal(NEnv.isLocalServer('http://[::1]:5173'), true);
+        assert.equal(NEnv.isLocalServer('http://192.168.1.25'), true);
+        assert.equal(NEnv.isLocalServer('http://10.0.0.5:8000'), true);
+        assert.equal(NEnv.isLocalServer('http://172.16.0.10'), true);
+        assert.equal(NEnv.isLocalServer('http://mon-serveur.local'), true);
+        assert.equal(NEnv.isLocalServer('https://api.nlib.dev'), false);
+        assert.equal(NEnv.isLocalServer('https://172.32.0.1'), false);
+        assert.equal(NEnv.isLocalServer(''), false);
+
+        const prevLocation = globalThis.location;
+        try {
+            globalThis.location = { hostname: 'localhost' };
+            assert.equal(NEnv.isLocalServer(), true);
+            globalThis.location = { hostname: 'nlib.dev' };
+            assert.equal(NEnv.isLocalServer(), false);
+        } finally {
+            if (prevLocation === undefined) {
+                delete globalThis.location;
+            } else {
+                globalThis.location = prevLocation;
+            }
+        }
+    });
 });

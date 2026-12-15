@@ -16,10 +16,10 @@ import { NTag } from '../../elements/NTag.js';
  * @see NTag
  *
  * @example <caption>Exemple 1 : Afficher une paire titre-valeur</caption>
- * const detail = new NDetail({ title: 'Nom', value: 'Jean Dupont' });
+ * const detail = NDetail.create({ title: 'Nom', value: 'Jean Dupont' });
  *
  * @example <caption>Exemple 2 : Afficher sur deux lignes</caption>
- * const detail = new NDetail({
+ * const detail = NDetail.create({
  *     title: 'Adresse',
  *     value: '12 rue des Lilas',
  *     type: NDetail.TYPES.LINE_DOUBLE
@@ -93,6 +93,22 @@ export class NDetail extends NTag {
      * Crée une nouvelle instance `NDetail`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Création avec options</caption>
+     * const info = NDetail.create({ title: 'Statut', value: 'Actif', type: 'line-equal' });
+     *
+     * @example <caption>Exemple 2 : Création par nom de balise</caption>
+     * const info = NDetail.create('li').setTitle('Rôle').setValue('Admin');
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le composant `NDetail`, ses balises titre/valeur et applique les options.
+     *
+     * @method init
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
      * @param {'line'|'line-double'|'line-equal'|1|2|3} [options.type=NDetail.TYPES.LINE] - Mode d'affichage.
      * @param {boolean} [options.autoChangeToLineDouble=false] - Active l'adaptation automatique en double ligne.
@@ -102,14 +118,20 @@ export class NDetail extends NTag {
      * @param {string} [options.value] - Texte initial de la valeur.
      * @param {string|string[]|null} [options.valueTextId] - Clé de traduction `NLang` de la valeur.
      * @param {Object<string, any>|null} [options.valueTextParams] - Paramètres de traduction de la valeur.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instanciation avec options</caption>
-     * const info = new NDetail({ title: 'Statut', value: 'Actif', type: 'line-equal' });
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CustomDetail extends NDetail {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('custom-detail');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Instanciation par nom de balise</caption>
-     * const info = new NDetail('li').setTitle('Rôle').setValue('Admin');
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const info = NDetail.create({ title: 'Nom', value: 'Jean Dupont' });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -126,15 +148,15 @@ export class NDetail extends NTag {
             ...tagOpts
         } = opts;
 
-        super({ tagName: 'div', ...tagOpts });
+        super.init({ tagName: 'div', ...tagOpts });
 
         this.addClass('n-detail');
 
-        this.#titleTag = new NTag({
+        this.#titleTag = NTag.create({
             tagName: 'span',
             classes: ['n-detail__title']
         });
-        this.#valueTag = new NTag({
+        this.#valueTag = NTag.create({
             tagName: 'span',
             classes: ['n-detail__value']
         });
@@ -173,9 +195,6 @@ export class NDetail extends NTag {
      * detail.setType(NDetail.TYPES.LINE_EQUAL, true);
      */
     setType(type, autoChangeToLineDouble = false) {
-        if (this.isDestroyed) {
-            return this;
-        }
         const resolved = NDetail.#resolveType(type);
         if (!resolved) {
             return this;
@@ -216,7 +235,7 @@ export class NDetail extends NTag {
      * console.log(detail.isAutoChangeToLineDouble()); // true
      *
      * @example <caption>Exemple 2 : Par défaut</caption>
-     * console.log(new NDetail().isAutoChangeToLineDouble()); // false
+     * console.log(NDetail.create().isAutoChangeToLineDouble()); // false
      */
     isAutoChangeToLineDouble() {
         return this.#autoChangeToLineDouble;
@@ -265,7 +284,7 @@ export class NDetail extends NTag {
      * detail.setTitle('E-mail').setValue('contact@nlib.dev');
      */
     setTitle(title) {
-        if (!this.isDestroyed && this.#titleTag && !this.#titleTag.isDestroyed) {
+        if (this.#titleTag) {
             this.#titleTag.setText(title ?? '');
         }
         return this;
@@ -281,10 +300,10 @@ export class NDetail extends NTag {
      * console.log(detail.getTitle()); // 'Nom'
      *
      * @example <caption>Exemple 2 : Titre par défaut</caption>
-     * console.log(new NDetail().getTitle()); // ''
+     * console.log(NDetail.create().getTitle()); // ''
      */
     getTitle() {
-        return (this.#titleTag && !this.#titleTag.isDestroyed) ? this.#titleTag.text : '';
+        return (this.#titleTag) ? this.#titleTag.text : '';
     }
 
     /**
@@ -301,7 +320,7 @@ export class NDetail extends NTag {
      * detail.setTitleTextId(null);
      */
     setTitleTextId(textId, params = null) {
-        if (!this.isDestroyed && this.#titleTag && !this.#titleTag.isDestroyed) {
+        if (this.#titleTag) {
             this.#titleTag.setTextId(textId, params);
         }
         return this;
@@ -317,10 +336,10 @@ export class NDetail extends NTag {
      * console.log(detail.getTitleTextId()); // 'profile.email'
      *
      * @example <caption>Exemple 2 : Titre sans clé</caption>
-     * console.log(new NDetail().getTitleTextId()); // null
+     * console.log(NDetail.create().getTitleTextId()); // null
      */
     getTitleTextId() {
-        return (this.#titleTag && !this.#titleTag.isDestroyed) ? this.#titleTag.getTextId() : null;
+        return (this.#titleTag) ? this.#titleTag.getTextId() : null;
     }
 
     /**
@@ -336,7 +355,7 @@ export class NDetail extends NTag {
      * detail.setValue('');
      */
     setValue(value) {
-        if (!this.isDestroyed && this.#valueTag && !this.#valueTag.isDestroyed) {
+        if (this.#valueTag) {
             this.#valueTag.setText(value ?? '');
         }
         return this;
@@ -352,10 +371,10 @@ export class NDetail extends NTag {
      * console.log(detail.getValue()); // 'Actif'
      *
      * @example <caption>Exemple 2 : Valeur par défaut</caption>
-     * console.log(new NDetail().getValue()); // ''
+     * console.log(NDetail.create().getValue()); // ''
      */
     getValue() {
-        return (this.#valueTag && !this.#valueTag.isDestroyed) ? this.#valueTag.text : '';
+        return (this.#valueTag) ? this.#valueTag.text : '';
     }
 
     /**
@@ -372,7 +391,7 @@ export class NDetail extends NTag {
      * detail.setValueTextId(null);
      */
     setValueTextId(textId, params = null) {
-        if (!this.isDestroyed && this.#valueTag && !this.#valueTag.isDestroyed) {
+        if (this.#valueTag) {
             this.#valueTag.setTextId(textId, params);
         }
         return this;
@@ -388,10 +407,10 @@ export class NDetail extends NTag {
      * console.log(detail.getValueTextId()); // 'status.active'
      *
      * @example <caption>Exemple 2 : Valeur sans clé</caption>
-     * console.log(new NDetail().getValueTextId()); // null
+     * console.log(NDetail.create().getValueTextId()); // null
      */
     getValueTextId() {
-        return (this.#valueTag && !this.#valueTag.isDestroyed) ? this.#valueTag.getTextId() : null;
+        return (this.#valueTag) ? this.#valueTag.getTextId() : null;
     }
 
     /**
@@ -407,14 +426,11 @@ export class NDetail extends NTag {
      * detail.applyLanguage();
      */
     applyLanguage() {
-        if (this.isDestroyed) {
-            return this;
-        }
         super.applyLanguage();
-        if (this.#titleTag && !this.#titleTag.isDestroyed) {
+        if (this.#titleTag) {
             this.#titleTag.applyLanguage();
         }
-        if (this.#valueTag && !this.#valueTag.isDestroyed) {
+        if (this.#valueTag) {
             this.#valueTag.applyLanguage();
         }
         return this;
@@ -434,7 +450,6 @@ export class NDetail extends NTag {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * detail.destroy();
-     * console.log(detail.isDestroyed); // true
      */
     destroy() {
         this.#titleTag = null;
@@ -469,6 +484,24 @@ export class NDetail extends NTag {
             }
         }
         return null;
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NDetail`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NDetail} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const detail = NDetail.create({ title: 'Nom', value: 'Jean Dupont' });
+     *
+     * @example <caption>Exemple 2 : Création avec traduction</caption>
+     * const detail = NDetail.create({ titleTextId: 'label', valueTextId: 'active' });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

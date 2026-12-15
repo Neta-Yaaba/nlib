@@ -2,8 +2,8 @@ import { describe, it, assert } from '../../../index.js';
 import { NInput, NInputText, NOption } from '../../../../index.js';
 
 describe('NInputText (dom/components/inputs/NInputText.js)', () => {
-    it('hérite de NInput, synchronise saisie/valeur et valide min/max', () => {
-        const field = new NInputText({
+    it('hérite de NInput, synchronise saisie/valeur et valide min/max', async () => {
+        const field = NInputText.create({
             label: 'Code',
             minLength: 3,
             maxLength: 5
@@ -31,13 +31,13 @@ describe('NInputText (dom/components/inputs/NInputText.js)', () => {
         assert.equal(field.getValue(), 'XYZ');
 
         // Sélection depuis NDataList
-        const opt = new NOption({ data: { ID: 1, ITEM_TITLE: 'Paris', ITEM_VALUE: 'PAR' } });
+        const opt = NOption.create().setData({ ID: 1, ITEM_TITLE: 'Paris', ITEM_VALUE: 'PAR' });
+        await Promise.resolve();
         field.onItemSelect(opt);
         assert.equal(field.getValue(), 'PAR');
         assert.equal(field.getInputValue(), 'Paris');
 
         opt.destroy();
         field.destroy();
-        assert.equal(field.isDestroyed, true);
     });
 });

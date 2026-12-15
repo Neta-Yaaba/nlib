@@ -6,6 +6,7 @@
 
 import { NStr } from '../utils/NStr.js';
 import { NNumber } from '../utils/NNumber.js';
+import { NUrl } from '../utils/NUrl.js';
 
 /**
  * @class NEnv
@@ -567,6 +568,51 @@ export class NEnv {
             return navigator.userAgent;
         }
         return '';
+    }
+
+    /**
+     * Vérifie si l'hôte courant ou l'URL fournie correspond à un serveur local.
+     *
+     * @static
+     * @param {string} [target=''] - URL ou nom d'hôte à vérifier.
+     * @returns {boolean} `true` si la cible désigne un serveur local.
+     *
+     * @example <caption>Exemple 1 : Vérifier l'hôte courant</caption>
+     * console.log(NEnv.isLocalServer());
+     *
+     * @example <caption>Exemple 2 : Vérifier une URL ou un hôte explicite</caption>
+     * console.log(NEnv.isLocalServer('http://localhost:3000/api')); // true
+     * console.log(NEnv.isLocalServer('https://api.nlib.dev'));     // false
+     */
+    static isLocalServer(target = '') {
+        const clean = NStr.isString(target) ? NStr.trim(target) : '';
+        let hostname = '';
+
+        if (!NStr.isEmpty(clean)) {
+            hostname = NStr.contains(clean, '://')
+                ? NUrl.getDomain(clean)
+                : NUrl.getDomain(`http://${clean}`);
+        } else if (typeof location !== 'undefined' && NStr.isString(location.hostname)) {
+            hostname = location.hostname;
+        }
+
+        const host = NStr.toLower(NStr.trim(hostname)).replace(/^\[|\]$/g, '');
+        if (NStr.isEmpty(host)) {
+            return false;
+        }
+
+        if (
+            host === 'localhost'
+            || NStr.endsWith(host, '.localhost')
+            || NStr.endsWith(host, '.local')
+            || host === '::1'
+            || host === '0.0.0.0'
+            || host === '::'
+        ) {
+            return true;
+        }
+
+        return /^(?:127\.\d{1,3}|10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d{1,3}){2}$/.test(host);
     }
 
     /**

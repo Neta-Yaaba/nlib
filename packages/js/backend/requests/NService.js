@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file NService.js
  * @module @nlib/js-backend/requests/NService
  * @description Service statique de synchronisation d'identifiant d'événement entier (`lastId`).
@@ -120,7 +120,7 @@ export class NService {
      */
     static get event() {
         if (!NService.#event) {
-            NService.#event = new NEvent();
+            NService.#event = NEvent.create();
         }
         return NService.#event;
     }

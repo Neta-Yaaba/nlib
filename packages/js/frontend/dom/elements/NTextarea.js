@@ -15,10 +15,10 @@ import { NTag } from './NTag.js';
  * @see NTag
  *
  * @example <caption>Exemple 1 : Créer une zone de texte</caption>
- * const bio = new NTextarea({ name: 'bio', placeholder: 'Votre biographie...', rows: 4 });
+ * const bio = NTextarea.create({ name: 'bio', placeholder: 'Votre biographie...', rows: 4 });
  *
  * @example <caption>Exemple 2 : Lire et modifier le contenu</caption>
- * const notes = new NTextarea({ value: 'Initial' });
+ * const notes = NTextarea.create({ value: 'Initial' });
  * notes.setValue('Mis à jour');
  */
 export class NTextarea extends NTag {
@@ -31,6 +31,22 @@ export class NTextarea extends NTag {
      * Crée une nouvelle instance `NTextarea`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Zone de commentaire</caption>
+     * const comment = NTextarea.create({ rows: 5, maxLength: 500, required: true });
+     *
+     * @example <caption>Exemple 2 : Zone en lecture seule</caption>
+     * const logView = NTextarea.create({ value: 'Logs...', readonly: true });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise la zone de texte `<textarea>` et applique les options de configuration.
+     *
+     * @method init
+     * @protected
      * @param {Object} [options={}] - Options de configuration.
      * @param {string} [options.name] - Nom du champ.
      * @param {string} [options.value] - Contenu initial.
@@ -45,16 +61,22 @@ export class NTextarea extends NTag {
      * @param {boolean} [options.disabled=false] - Désactive la zone.
      * @param {boolean} [options.readonly=false] - Passe en lecture seule.
      * @param {boolean} [options.required=false] - Rend le champ obligatoire.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Zone de commentaire</caption>
-     * const comment = new NTextarea({ rows: 5, maxLength: 500, required: true });
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CommentArea extends NTextarea {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('comment-area');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Zone en lecture seule</caption>
-     * const logView = new NTextarea({ value: 'Logs...', readonly: true });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const ta = NTextarea.create({ name: 'bio', rows: 4 });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = options && typeof options === 'object' ? options : {};
-        super({ ...opts, tagName: 'textarea', text: undefined, html: undefined });
+        super.init({ ...opts, tagName: 'textarea', text: undefined, html: undefined });
 
         this.addClass('n-textarea');
 
@@ -85,7 +107,7 @@ export class NTextarea extends NTag {
      * console.log(ta.name);
      *
      * @example <caption>Exemple 2 : Champ sans nom</caption>
-     * console.log(new NTextarea().name); // ''
+     * console.log(NTextarea.create().name); // ''
      */
     get name() {
         return this.element?.name ?? '';
@@ -113,7 +135,7 @@ export class NTextarea extends NTag {
      * console.log(ta.value);
      *
      * @example <caption>Exemple 2 : Zone vide</caption>
-     * console.log(new NTextarea().value); // ''
+     * console.log(NTextarea.create().value); // ''
      */
     get value() {
         return this.getValue();
@@ -141,7 +163,7 @@ export class NTextarea extends NTag {
      * console.log(ta.placeholder);
      *
      * @example <caption>Exemple 2 : Sans placeholder</caption>
-     * console.log(new NTextarea().placeholder); // ''
+     * console.log(NTextarea.create().placeholder); // ''
      */
     get placeholder() {
         return this.element?.placeholder ?? '';
@@ -169,7 +191,7 @@ export class NTextarea extends NTag {
      * console.log(ta.rows);
      *
      * @example <caption>Exemple 2 : Valeur par défaut</caption>
-     * console.log(new NTextarea().rows); // 2
+     * console.log(NTextarea.create().rows); // 2
      */
     get rows() {
         return this.element?.rows ?? 2;
@@ -197,7 +219,7 @@ export class NTextarea extends NTag {
      * console.log(ta.cols);
      *
      * @example <caption>Exemple 2 : Valeur par défaut</caption>
-     * console.log(new NTextarea().cols); // 20
+     * console.log(NTextarea.create().cols); // 20
      */
     get cols() {
         return this.element?.cols ?? 20;
@@ -636,6 +658,24 @@ export class NTextarea extends NTag {
      */
     clear() {
         return this.setValue('');
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NTextarea`.
+     *
+     * @static
+     * @method create
+     * @param {Object} [options={}] - Options de configuration.
+     * @returns {NTextarea} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const ta = NTextarea.create({ name: 'bio', rows: 4 });
+     *
+     * @example <caption>Exemple 2 : Création sans options</caption>
+     * const ta = NTextarea.create();
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

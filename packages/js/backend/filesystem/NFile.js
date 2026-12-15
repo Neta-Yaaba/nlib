@@ -637,6 +637,38 @@ export class NFile {
     }
 
     /**
+     * Convertit un objet `Blob` ou `File` en URL objet.
+     *
+     * @static
+     * @method toUrl
+     * @param {Blob|File} file - Objet `Blob` ou `File` à convertir.
+     * @returns {string|null} URL objet générée ou `null`.
+     *
+     * @example <caption>Exemple 1 : Convertir un Blob en URL</caption>
+     * const blob = new Blob(['Bonjour'], { type: 'text/plain' });
+     * const url = NFile.toUrl(blob);
+     * console.log(url);
+     *
+     * @example <caption>Exemple 2 : Convertir un File en URL</caption>
+     * const file = new File(['contenu'], 'note.txt', { type: 'text/plain' });
+     * const url = NFile.toUrl(file);
+     * console.log(url);
+     */
+    static toUrl(file) {
+        if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+            return null;
+        }
+        if (typeof Blob === 'undefined' || !(file instanceof Blob)) {
+            return null;
+        }
+        try {
+            return URL.createObjectURL(file);
+        } catch {
+            return null;
+        }
+    }
+
+    /**
      * Convertit des données en instance `Blob` (si `Blob` est supporté par l'environnement).
      *
      * @async
@@ -841,6 +873,7 @@ export class NFile {
      * @param {string|Uint8Array|ArrayBuffer|Blob|Object} data - Contenu à écrire.
      * @param {Object} [options={}] - Options d'écriture.
      * @param {boolean} [options.overwrite=true] - Si `false`, échoue si le fichier existe déjà.
+     * @param {boolean} [options.autoRename=false] - Si `true`, renomme le fichier s'il existe déjà dans le répertoire.
      * @param {boolean} [options.encrypt=false] - Si `true`, chiffre le contenu via `NCrypto`.
      * @param {string} [options.secretKey=''] - Clé secrète optionnelle si `encrypt: true`.
      * @param {string} [options.mimeType] - Type MIME forcé (déduit automatiquement sinon).
@@ -864,11 +897,25 @@ export class NFile {
 
         const opts = NFile.#toOptions(options);
         const overwrite = NJson.getBoolean(opts, 'overwrite', true);
+        const autoRename = NJson.getBoolean(opts, 'autoRename', false);
         const activeDriver = NFile.#resolveDriver(NJson.getString(opts, 'driver', 'auto'));
+        let targetPath = normPath;
 
         try {
-            if (!overwrite) {
-                const alreadyExists = await NFile.exists(normPath, { driver: activeDriver });
+            if (autoRename) {
+                if (await NFile.exists(targetPath, { driver: activeDriver })) {
+                    const parts = NFile.splitPath(normPath);
+                    const ext = parts.extension ? `.${parts.extension}` : '';
+                    let counter = 1;
+                    let candidate = NFile.joinPath(parts.directory, `${parts.baseName}_${counter}${ext}`);
+                    while (await NFile.exists(candidate, { driver: activeDriver })) {
+                        counter += 1;
+                        candidate = NFile.joinPath(parts.directory, `${parts.baseName}_${counter}${ext}`);
+                    }
+                    targetPath = candidate;
+                }
+            } else if (!overwrite) {
+                const alreadyExists = await NFile.exists(targetPath, { driver: activeDriver });
                 if (alreadyExists) {
                     return null;
                 }
@@ -886,14 +933,14 @@ export class NFile {
                 bytes = await NFile.toUint8Array(cipherText);
             }
 
-            const pathParts = NFile.splitPath(normPath);
-            const mimeType = NJson.getString(opts, 'mimeType', '') || NFile.getMimeType(normPath);
+            const pathParts = NFile.splitPath(targetPath);
+            const mimeType = NJson.getString(opts, 'mimeType', '') || NFile.getMimeType(targetPath);
             const now = NDate.timestamp();
 
             if (activeDriver === 'native') {
                 const base64Data = await NFile.toBase64(bytes);
                 const res = await NFile.#invokeNativeFile('write', {
-                    path: normPath,
+                    path: targetPath,
                     data: base64Data,
                     encoding: 'base64',
                     mimeType,
@@ -904,7 +951,7 @@ export class NFile {
                     return null;
                 }
 
-                return NFile.#buildFileInfo(normPath, 'native', {
+                return NFile.#buildFileInfo(targetPath, 'native', {
                     size: bytes.byteLength,
                     mimeType,
                     createdAt: now,
@@ -913,7 +960,7 @@ export class NFile {
             }
 
             if (activeDriver === 'fs') {
-                const fileHandle = await NFile.#getFsFileHandle(normPath, true);
+                const fileHandle = await NFile.#getFsFileHandle(targetPath, true);
                 if (!fileHandle) {
                     return null;
                 }
@@ -922,7 +969,7 @@ export class NFile {
                     return null;
                 }
 
-                return NFile.#buildFileInfo(normPath, 'fs', {
+                return NFile.#buildFileInfo(targetPath, 'fs', {
                     size: bytes.byteLength,
                     mimeType,
                     createdAt: now,
@@ -934,13 +981,13 @@ export class NFile {
             if (!NIDB.isAvailable) {
                 return null;
             }
-            const idbKey = NFile.#toIdbKey(normPath);
+            const idbKey = NFile.#toIdbKey(targetPath);
             const existing = await NIDB.get(idbKey);
             const createdAt = existing && NNumber.isNumber(existing.createdAt) ? existing.createdAt : now;
 
             const record = {
                 id: idbKey,
-                path: normPath,
+                path: targetPath,
                 name: pathParts.name,
                 baseName: pathParts.baseName,
                 extension: pathParts.extension,
@@ -959,7 +1006,7 @@ export class NFile {
                 return null;
             }
 
-            return NFile.#buildFileInfo(normPath, 'idb', {
+            return NFile.#buildFileInfo(targetPath, 'idb', {
                 size: bytes.byteLength,
                 mimeType,
                 createdAt,

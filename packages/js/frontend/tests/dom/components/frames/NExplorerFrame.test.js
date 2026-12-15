@@ -2,16 +2,17 @@ import { describe, it, assert } from '../../../index.js';
 import { NExplorerFrame, NExplorerItem, NFrame, NPanel } from '../../../../index.js';
 
 describe('NExplorerFrame (dom/components/frames/NExplorerFrame.js)', () => {
-    it('hérite de NFrame, crée un NPanel avec NExplorerItem et gère vues, sélection, tri, filtres et historique', () => {
-        const explorer = new NExplorerFrame({
+    it('hérite de NFrame, crée un NPanel avec NExplorerItem et gère vues, sélection, tri, filtres et historique', async () => {
+        const explorer = NExplorerFrame.create({
             title: 'Explorateur',
-            viewMode: 'list',
-            items: [
-                { ID: 1, TITRE: 'Zèbre', category: 'animal' },
-                { ID: 2, TITRE: 'Abeille', category: 'insecte' },
-                { ID: 3, TITRE: 'Aigle', category: 'animal' }
-            ]
+            viewMode: 'list'
         });
+        await Promise.resolve();
+        explorer.setItemsData([
+            { ID: 1, TITRE: 'Zèbre', category: 'animal' },
+            { ID: 2, TITRE: 'Abeille', category: 'insecte' },
+            { ID: 3, TITRE: 'Aigle', category: 'animal' }
+        ]);
 
         assert.equal(explorer instanceof NFrame, true);
         assert.equal(explorer.hasClass('n-explorerframe'), true);
@@ -29,7 +30,7 @@ describe('NExplorerFrame (dom/components/frames/NExplorerFrame.js)', () => {
         assert.equal(explorer.getPanel().hasClass('n-explorerframe__panel--icons'), true);
         assert.deepEqual(explorer.getSelectedIds(), [1, 3]);
 
-        const replacement = new NPanel({ itemClass: NExplorerItem });
+        const replacement = NPanel.create({ itemClass: NExplorerItem });
         explorer.setPanel(replacement);
         assert.equal(explorer.getPanel(), replacement);
         assert.equal(replacement.getItemCount(), 3);
@@ -57,6 +58,5 @@ describe('NExplorerFrame (dom/components/frames/NExplorerFrame.js)', () => {
         assert.equal(explorer.getTitle(), 'Racine');
 
         explorer.destroy();
-        assert.equal(explorer.isDestroyed, true);
     });
 });

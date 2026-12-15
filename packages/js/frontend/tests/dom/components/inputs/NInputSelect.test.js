@@ -3,7 +3,7 @@ import { NButton, NDataList, NInput, NInputSelect } from '../../../../index.js';
 
 describe('NInputSelect (dom/components/inputs/NInputSelect.js)', () => {
     it('hérite de NInput, gère options, flèche, sélection et validation', () => {
-        const select = new NInputSelect({
+        const select = NInputSelect.create({
             label: 'Pays',
             options: [
                 { value: 'FR', title: 'France' },
@@ -46,6 +46,5 @@ describe('NInputSelect (dom/components/inputs/NInputSelect.js)', () => {
         assert.equal(select.getInputValue(), 'Belgique');
 
         select.destroy();
-        assert.equal(select.isDestroyed, true);
     });
 });

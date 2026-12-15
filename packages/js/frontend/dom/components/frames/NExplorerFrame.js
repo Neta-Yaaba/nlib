@@ -20,7 +20,7 @@ import { NFrame } from './NFrame.js';
 /**
  * @class NExplorerFrame
  * @extends NFrame
- * @classdesc Vue d'exploration générique créant un `NPanel` (avec `NExplorerItem` comme item par défaut), gérant les modes d'affichage (`list`, `details`, `icons`, `grid`), la sélection simple/multiple, le tri, la recherche, le filtrage, la navigation entre jeux de données et les alertes.
+ * @classdesc Vue d'exploration générique affichant des données paginées avec sélection, tri, filtrage, recherche et modes d'affichage.
  *
  * @see NFrame
  * @see NPanel
@@ -28,19 +28,19 @@ import { NFrame } from './NFrame.js';
  * @see NExplorerItemFrame
  *
  * @example <caption>Exemple 1 : Explorateur générique avec données</caption>
- * const explorer = new NExplorerFrame({
- *     title: 'Documents',
- *     viewMode: 'grid',
- *     items: [
- *         { ID: 1, TITRE: 'Contrat.pdf', RESUME: '240 Ko' },
- *         { ID: 2, TITRE: 'Facture.pdf', RESUME: '110 Ko' }
- *     ]
- * });
+ * const explorer = NExplorerFrame.create({ title: 'Documents' });
+ * explorer.setViewMode('grid').setItemsData([
+ *     { ID: 1, TITRE: 'Contrat.pdf', RESUME: '240 Ko' },
+ *     { ID: 2, TITRE: 'Facture.pdf', RESUME: '110 Ko' }
+ * ]);
  *
- * @example <caption>Exemple 2 : �0couter l'ouverture d'un élément</caption>
+ * @example <caption>Exemple 2 : Écouter l'ouverture d'un élément</caption>
  * explorer.on('itemopen', ({ item, data }) => {
  *     console.log('Ouverture de', data);
  * });
+ *
+ * @example <caption>Exemple 3 : Filtrer et trier les données</caption>
+ * explorer.setFilters({ category: 'animal' }).setSort('TITRE', 'asc');
  */
 export class NExplorerFrame extends NFrame {
 
@@ -94,7 +94,6 @@ export class NExplorerFrame extends NFrame {
     #sortDirection = 'asc';
     #filters = null;
     #searchQuery = '';
-    #itemRenderer = null;
 
     #datasetHistory = [];
     #currentDataset = null;
@@ -107,72 +106,73 @@ export class NExplorerFrame extends NFrame {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NExplorerFrame`.
+     * Crée une instance brute de `NExplorerFrame` sans initialisation.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
-     * @param {'list'|'details'|'icons'|'grid'} [options.viewMode='list'] - Mode d'affichage initial.
-     * @param {'none'|'single'|'multiple'} [options.selectionMode='multiple'] - Mode de sélection initial.
-     * @param {Array<Object>} [options.items] - Jeu de données initial.
-     * @param {Object} [options.panelOptions] - Options transmises à `NPanel`.
-     * @param {typeof NItem} [options.itemClass=NExplorerItem] - Classe d'item utilisée par `NPanel`.
-     * @param {boolean} [options.showSearch=true] - Affiche le champ de recherche rapide.
-     * @param {boolean} [options.showViewSwitcher=true] - Affiche les boutons de changement de vue.
-     * @param {Function|null} [options.itemRenderer=null] - Fonction de personnalisation du rendu des items.
      *
      * @example <caption>Exemple 1 : Explorateur en mode liste</caption>
-     * const frame = new NExplorerFrame({ title: 'Utilisateurs' });
+     * const frame = NExplorerFrame.create({ title: 'Utilisateurs' });
      *
      * @example <caption>Exemple 2 : Explorateur en mode grille avec sélection simple</caption>
-     * const frame = new NExplorerFrame({
-     *     title: 'Produits',
-     *     viewMode: 'grid',
-     *     selectionMode: 'single'
-     * });
+     * const frame = NExplorerFrame.create({ title: 'Produits' });
+     * frame.setViewMode('grid').setSelectionMode('single');
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise la structure DOM et le panneau de l'explorateur.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const frame = NExplorerFrame.create({ title: 'Documents' });
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomExplorerFrame extends NExplorerFrame {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
 
-        const {
-            viewMode = NExplorerFrame.VIEW_MODES.LIST,
-            selectionMode = NExplorerFrame.SELECTION_MODES.MULTIPLE,
-            items,
-            panelOptions = {},
-            itemClass = NExplorerItem,
-            showSearch = true,
-            showViewSwitcher = true,
-            itemRenderer = null,
-            ...frameOpts
-        } = opts;
-
-        super(frameOpts);
+        super.init(opts);
 
         this.addClass('n-explorerframe');
 
-        this.#wrapperTag = new NTag({
+        if (this.#wrapperTag) {
+            return;
+        }
+
+        this.#wrapperTag = NTag.create({
             tagName: 'div',
             classes: ['n-explorerframe__wrapper']
         });
         this.append(this.#wrapperTag);
 
-        this.#headerTag = new NTag({
+        this.#headerTag = NTag.create({
             tagName: 'div',
             classes: ['n-explorerframe__header']
         });
         this.#wrapperTag.append(this.#headerTag);
 
-        const titleGroup = new NTag({
+        const titleGroup = NTag.create({
             tagName: 'div',
             classes: ['n-explorerframe__title-group']
         });
-        this.#titleTag = new NTag({
+        this.#titleTag = NTag.create({
             tagName: 'h1',
             classes: ['n-explorerframe__title'],
             text: this.getTitle() || ''
         });
-        this.#countTag = new NTag({
+        this.#countTag = NTag.create({
             tagName: 'span',
             classes: ['n-explorerframe__count'],
             text: '0'
@@ -180,68 +180,56 @@ export class NExplorerFrame extends NFrame {
         titleGroup.append(this.#titleTag, this.#countTag);
         this.#headerTag.append(titleGroup);
 
-        this.#toolbarTag = new NTag({
+        this.#toolbarTag = NTag.create({
             tagName: 'div',
             classes: ['n-explorerframe__toolbar']
         });
         this.#headerTag.append(this.#toolbarTag);
 
-        if (showSearch) {
-            this.#searchInput = new NEditText({
-                classes: ['n-explorerframe__search'],
-                placeholder: 'Rechercher...'
+        this.#searchInput = NEditText.create({
+            classes: ['n-explorerframe__search'],
+            placeholder: 'Rechercher...'
+        });
+        const onSearchInput = () => {
+            this.search(this.#searchInput.getValue());
+        };
+        this.#searchInput.on('input', onSearchInput);
+        this.#cleanupFns.push(() => this.#searchInput?.off('input', onSearchInput));
+        this.#toolbarTag.append(this.#searchInput);
+
+        const viewGroup = NTag.create({
+            tagName: 'div',
+            classes: ['n-explorerframe__views']
+        });
+        for (const mode of Object.values(NExplorerFrame.VIEW_MODES)) {
+            const btn = NButton.create({
+                classes: ['n-explorerframe__view-btn'],
+                text: mode,
+                attrs: { 'data-view-mode': mode, title: `Vue ${mode}` }
             });
-            const onSearchInput = () => {
-                this.search(this.#searchInput.getValue());
-            };
-            this.#searchInput.on('input', onSearchInput);
-            this.#cleanupFns.push(() => this.#searchInput?.off('input', onSearchInput));
-            this.#toolbarTag.append(this.#searchInput);
+            const onViewClick = () => this.setViewMode(mode);
+            btn.on('click', onViewClick);
+            this.#cleanupFns.push(() => btn.off('click', onViewClick));
+            this.#viewButtons.set(mode, btn);
+            viewGroup.append(btn);
         }
+        this.#toolbarTag.append(viewGroup);
 
-        if (showViewSwitcher) {
-            const viewGroup = new NTag({
-                tagName: 'div',
-                classes: ['n-explorerframe__views']
-            });
-            for (const mode of Object.values(NExplorerFrame.VIEW_MODES)) {
-                const btn = new NButton({
-                    classes: ['n-explorerframe__view-btn'],
-                    text: mode,
-                    attrs: { 'data-view-mode': mode, title: `Vue ${mode}` }
-                });
-                const onViewClick = () => this.setViewMode(mode);
-                btn.on('click', onViewClick);
-                this.#cleanupFns.push(() => btn.off('click', onViewClick));
-                this.#viewButtons.set(mode, btn);
-                viewGroup.append(btn);
-            }
-            this.#toolbarTag.append(viewGroup);
-        }
-
-        if (typeof itemRenderer === 'function') {
-            this.#itemRenderer = itemRenderer;
-        }
-
-        const panel = new NPanel({
+        const panel = NPanel.create({
             classes: ['n-explorerframe__panel'],
-            itemClass,
-            ...panelOptions
+            itemClass: NExplorerItem
         });
         this.setPanel(panel);
-        this.setViewMode(viewMode);
-        this.setSelectionMode(selectionMode);
+        this.setViewMode(this.#viewMode);
+        this.setSelectionMode(this.#selectionMode);
 
         this.initAlert(this.#wrapperTag);
 
-        if (Array.isArray(items)) {
-            this.setItemsData(items);
-        }
         this.#syncViewButtons();
     }
 
     // =========================================================================
-    // Méthodes publiques � Panneau NPanel & Vues
+    // Méthodes publiques — Panneau NPanel & Vues
     // =========================================================================
 
     /**
@@ -260,16 +248,16 @@ export class NExplorerFrame extends NFrame {
     }
 
     /**
-     * Remplace le `NPanel` actif sans perdre les données, les filtres ni la sélection courante.
+     * Remplace le `NPanel` actif de l'explorateur.
      *
      * @param {NPanel} panel - Nouveau panneau `NPanel` à monter.
      * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Remplacer le panneau par un nouveau NPanel</caption>
-     * explorer.setPanel(new NPanel({ limit: 25 }));
+     * explorer.setPanel(NPanel.create({ limit: 25 }));
      *
-     * @example 2 : Vérifier le panneau actif
-     * const customPanel = new NPanel();
+     * @example <caption>Exemple 2 : Vérifier le panneau actif</caption>
+     * const customPanel = NPanel.create();
      * explorer.setPanel(customPanel);
      * console.log(explorer.getPanel() === customPanel); // true
      */
@@ -316,31 +304,7 @@ export class NExplorerFrame extends NFrame {
     }
 
     /**
-     * Définit un moteur de rendu personnalisé appliqué aux items créés par `NPanel`.
-     *
-     * @param {Function|null} [renderer=null] - Callback `(data, item, frame) => void`.
-     * @returns {this} L'instance courante pour chaînage.
-     *
-     * @example <caption>Exemple 1 : Personnaliser le rendu des items</caption>
-     * explorer.setItemRenderer((data, item) => item.setText(data.name));
-     *
-     * @example <caption>Exemple 2 : Réinitialiser le rendu</caption>
-     * explorer.setItemRenderer(null);
-     */
-    setItemRenderer(renderer = null) {
-        this.#itemRenderer = typeof renderer === 'function' ? renderer : null;
-        this.#panel?.forEachItem((item) => {
-            if (typeof item.setRenderer === 'function') {
-                item.setRenderer(this.#itemRenderer);
-                item.displayData();
-            }
-            return false;
-        });
-        return this;
-    }
-
-    /**
-     * Modifie le mode d'affichage (`list`, `details`, `icons`, `grid`) sans perdre données ni sélection.
+     * Modifie le mode d'affichage (`list`, `details`, `icons`, `grid`) de l'explorateur.
      *
      * @param {'list'|'details'|'icons'|'grid'} [mode='list'] - Mode d'affichage cible.
      * @returns {this} L'instance courante pour chaînage.
@@ -392,7 +356,9 @@ export class NExplorerFrame extends NFrame {
      */
     setTitle(title) {
         super.setTitle(title);
-        this.#titleTag?.setText(title || '');
+        if (#titleTag in this && this.#titleTag) {
+            this.#titleTag.setText(title || '');
+        }
         return this;
     }
 
@@ -414,7 +380,7 @@ export class NExplorerFrame extends NFrame {
     }
 
     // =========================================================================
-    // Méthodes publiques � Données, Tri, Filtres, Recherche & Navigation
+    // Méthodes publiques — Données, Tri, Filtres, Recherche & Navigation
     // =========================================================================
 
     /**
@@ -567,7 +533,7 @@ export class NExplorerFrame extends NFrame {
      * explorer.goBackDataset();
      *
      * @example <caption>Exemple 2 : Tester sans historique</caption>
-     * console.log(new NExplorerFrame().goBackDataset()); // false
+     * console.log(NExplorerFrame.create().goBackDataset()); // false
      */
     goBackDataset() {
         if (this.#datasetHistory.length === 0) return false;
@@ -656,11 +622,11 @@ export class NExplorerFrame extends NFrame {
      */
     enableSortMenu(sortOptions = []) {
         if (!this.#sortButton) {
-            this.#sortButton = new NButton({
+            this.#sortButton = NButton.create({
                 classes: ['n-explorerframe__sort-btn'],
                 text: 'Trier'
             });
-            this.#sortPopup = new NPopup({
+            this.#sortPopup = NPopup.create({
                 classes: ['n-explorerframe__sort-popup'],
                 indexedTag: this.#sortButton,
                 actionTag: this.#sortButton,
@@ -683,7 +649,7 @@ export class NExplorerFrame extends NFrame {
 
         this.#sortPopup?.empty(true);
         for (const opt of sortOptions) {
-            const btn = new NButton({
+            const btn = NButton.create({
                 classes: ['n-explorerframe__popup-item'],
                 text: opt.label || opt.field
             });
@@ -734,11 +700,11 @@ export class NExplorerFrame extends NFrame {
      */
     enableFilterMenu(filterOptions = []) {
         if (!this.#filterButton) {
-            this.#filterButton = new NButton({
+            this.#filterButton = NButton.create({
                 classes: ['n-explorerframe__filter-btn'],
                 text: 'Filtrer'
             });
-            this.#filterPopup = new NPopup({
+            this.#filterPopup = NPopup.create({
                 classes: ['n-explorerframe__filter-popup'],
                 indexedTag: this.#filterButton,
                 actionTag: this.#filterButton,
@@ -761,7 +727,7 @@ export class NExplorerFrame extends NFrame {
 
         this.#filterPopup?.empty(true);
         for (const opt of filterOptions) {
-            const btn = new NButton({
+            const btn = NButton.create({
                 classes: ['n-explorerframe__popup-item'],
                 text: opt.label || 'Filtre'
             });
@@ -777,7 +743,7 @@ export class NExplorerFrame extends NFrame {
     }
 
     // =========================================================================
-    // Méthodes publiques � Sélection
+    // Méthodes publiques — Sélection
     // =========================================================================
 
     /**
@@ -828,7 +794,7 @@ export class NExplorerFrame extends NFrame {
     /**
      * Sélectionne ou désélectionne un élément par instance ou identifiant.
      *
-     * @param {NItem|string|number} itemOrId - �0lément ou identifiant métier.
+     * @param {NItem|string|number} itemOrId - Élément ou identifiant métier.
      * @param {boolean} [selected=true] - `true` pour sélectionner, `false` pour désélectionner.
      * @returns {this} L'instance courante pour chaînage.
      *
@@ -866,7 +832,7 @@ export class NExplorerFrame extends NFrame {
     /**
      * Bascule l'état de sélection d'un élément.
      *
-     * @param {NItem|string|number} itemOrId - �0lément ou identifiant métier.
+     * @param {NItem|string|number} itemOrId - Élément ou identifiant métier.
      * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Basculer la sélection</caption>
@@ -1006,10 +972,6 @@ export class NExplorerFrame extends NFrame {
     #wireAllPanelItems() {
         this.#cleanupItemListeners();
         this.#panel?.forEachItem((item) => {
-            if (this.#itemRenderer && typeof item.setRenderer === 'function') {
-                item.setRenderer(this.#itemRenderer);
-                item.displayData();
-            }
             const onItemCheck = (ev) => {
                 const isChecked = ev?.isChecked ?? item.isChecked?.() ?? false;
                 this.selectItem(item, isChecked);
@@ -1102,7 +1064,6 @@ export class NExplorerFrame extends NFrame {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * explorer.destroy();
-     * console.log(explorer.isDestroyed); // true
      */
     destroy() {
         this.#detachPanelListeners();
@@ -1131,6 +1092,22 @@ export class NExplorerFrame extends NFrame {
         this.#headerTag = null;
         this.#wrapperTag = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NExplorerFrame`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NExplorerFrame|null} Instance initialisée ou `null`.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const explorer = NExplorerFrame.create({ title: 'Documents' });
+     *
+     * @example <caption>Exemple 2 : Création avec nom de balise</caption>
+     * const explorer = NExplorerFrame.create('section');
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

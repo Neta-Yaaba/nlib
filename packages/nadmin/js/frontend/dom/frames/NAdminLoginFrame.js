@@ -11,7 +11,7 @@ import {
 
 /**
  * Frame de connexion par défaut de `NAdminWindow`.
- * Envoie les requêtes via `NWorker.request('request', { type: 'LOGIN', ... })`.
+ * Envoie les requêtes via `NWorker.requestWorker('request', { type: 'LOGIN', ... })`.
  *
  * @example
  * const login = new NAdminLoginFrame();
@@ -81,7 +81,7 @@ export class NAdminLoginFrame extends NFrame {
     }
 
     /**
-     * Soumet les identifiants via `NWorker.request('request', { type: 'LOGIN', ... })`.
+     * Soumet les identifiants via `NWorker.requestWorker('request', { type: 'LOGIN', ... })`.
      *
      * @returns {Promise<boolean>} `true` si connecté, sinon `false`.
      *
@@ -99,7 +99,7 @@ export class NAdminLoginFrame extends NFrame {
         const password = this.#passwordInput.getStringValue();
 
         NProgress.show(NLang.get('login.progress'));
-        const res = await NWorker.request('request', {
+        const res = await NWorker.requestWorker('request', {
             type: 'LOGIN',
             username,
             password

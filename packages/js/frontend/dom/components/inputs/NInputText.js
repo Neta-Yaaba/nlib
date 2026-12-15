@@ -16,7 +16,7 @@ import { NInput } from './NInput.js';
  * @see NInput
  *
  * @example <caption>Exemple 1 : Champ texte avec contraintes de longueur</caption>
- * const username = new NInputText({
+ * const username = NInputText.create({
  *     label: "Nom d'utilisateur",
  *     minLength: 3,
  *     maxLength: 20,
@@ -24,7 +24,7 @@ import { NInput } from './NInput.js';
  * });
  *
  * @example <caption>Exemple 2 : Champ texte avec saisie et validation</caption>
- * const code = new NInputText({ label: 'Code', minLength: 4, maxLength: 4 });
+ * const code = NInputText.create({ label: 'Code', minLength: 4, maxLength: 4 });
  * code.setValue('12');
  * console.log(code.validate().code); // 'minlength'
  */
@@ -54,13 +54,39 @@ export class NInputText extends NInput {
      * @param {number|null} [options.minValue=null] - Valeur numérique minimale autorisée.
      * @param {number|null} [options.maxValue=null] - Valeur numérique maximale autorisée.
      *
+    /**
+     * Crée une instance brute de `NInputText` sans initialisation.
+     *
+     * @constructor
+     *
      * @example <caption>Exemple 1 : Instanciation avec longueur maximale</caption>
-     * const input = new NInputText({ label: 'Titre', maxLength: 100 });
+     * const input = NInputText.create({ label: 'Titre', maxLength: 100 });
      *
      * @example <caption>Exemple 2 : Instanciation avec bornes numériques</caption>
-     * const age = new NInputText({ label: 'Âge', inputType: 'text', minValue: 18, maxValue: 99 });
+     * const age = NInputText.create({ label: 'Âge', inputType: 'text', minValue: 18, maxValue: 99 });
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le champ texte et ses contraintes de longueur/bornes.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const input = NInputText.create({ label: 'Titre' });
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputText extends NInputText {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -74,7 +100,7 @@ export class NInputText extends NInput {
             ...inputOpts
         } = opts;
 
-        super({
+        super.init({
             input: true,
             inputTagName: 'input',
             inputType: 'text',
@@ -402,6 +428,22 @@ export class NInputText extends NInput {
         }
 
         return result;
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputText`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputText} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const field = NInputText.create({ label: 'Nom' });
+     *
+     * @example <caption>Exemple 2 : Création avec bornes</caption>
+     * const field = NInputText.create({ label: 'Code', minLength: 4, maxLength: 4 });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

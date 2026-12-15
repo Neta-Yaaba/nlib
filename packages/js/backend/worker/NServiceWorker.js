@@ -132,7 +132,7 @@ export class NServiceWorker {
      */
     static get event() {
         if (!NServiceWorker.#event) {
-            NServiceWorker.#event = new NEvent();
+            NServiceWorker.#event = NEvent.create();
         }
         return NServiceWorker.#event;
     }

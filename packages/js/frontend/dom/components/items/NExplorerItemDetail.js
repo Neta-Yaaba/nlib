@@ -18,25 +18,24 @@ import { NItem } from './NItem.js';
 /**
  * @class NExplorerItemDetail
  * @extends NItem
- * @classdesc Affiche les informations détaillées d'un élément dans `NExplorerItemFrame`, organisées en sections et lignes typées (`text`, `textarea`, `link`, `links`, `image`, `images`, `video`, `custom`) indépendamment du type de données.
+ * @classdesc Panneau d'affichage des informations détaillées d'un élément dans `NExplorerItemFrame`.
  *
  * @see NItem
  * @see NDetail
  * @see NExplorerItemFrame
  *
  * @example <caption>Exemple 1 : Afficher les détails d'un enregistrement</caption>
- * const detail = new NExplorerItemDetail({
+ * const detail = NExplorerItemDetail.create({
  *     data: { id: 42, title: 'Rapport annuel', status: 'Validé' }
  * });
  *
- * @example <caption>Exemple 2 : Configurer des champs et sections personnalisés</caption>
- * const detail = new NExplorerItemDetail({
- *     fields: [
- *         { key: 'title', label: 'Titre', type: 'text' },
- *         { key: 'preview', label: 'Aperçu', type: 'image' }
- *     ]
- * });
- * detail.setData({ id: 1, title: 'Logo', preview: '/logo.png' });
+ * @example <caption>Exemple 2 : Ajouter manuellement une section et une ligne</caption>
+ * const detail = NExplorerItemDetail.create();
+ * const sec = detail.addSection('Informations');
+ * detail.addLineText('Statut', 'Actif', sec);
+ *
+ * @example <caption>Exemple 3 : Effacer les sections affichées</caption>
+ * detail.clearSections();
  */
 export class NExplorerItemDetail extends NItem {
 
@@ -66,12 +65,6 @@ export class NExplorerItemDetail extends NItem {
     #wrapperTag = null;
     #titleTag = null;
     #sectionsContainer = null;
-    #emptyTag = null;
-    #emptyText = 'Aucun détail disponible';
-    #autoInit = true;
-    #initialized = false;
-    #fields = null;
-    #renderer = null;
     #sections = [];
     #lineTags = [];
 
@@ -83,102 +76,75 @@ export class NExplorerItemDetail extends NItem {
      * Crée une nouvelle instance `NExplorerItemDetail`.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
-     * @param {boolean} [options.autoInit=true] - Initialise les éléments DOM par défaut dans `init()`. Passer `false` pour construire une structure personnalisée.
-     * @param {Array<Object>|null} [options.fields=null] - Définition déclarative des champs à afficher.
-     * @param {Function|null} [options.renderer=null] - Fonction de rendu personnalisée `(data, detailPanel) => void`.
-     * @param {string} [options.emptyText='Aucun détail disponible'] - Message affiché lorsque aucune donnée n'est présente.
      *
-     * @example <caption>Exemple 1 : Instanciation simple</caption>
-     * const detail = new NExplorerItemDetail();
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const detail = NExplorerItemDetail.create();
      *
-     * @example <caption>Exemple 2 : Instanciation sans éléments par défaut</caption>
-     * const customDetail = new NExplorerItemDetail({ autoInit: false });
-     */
-    constructor(options = {}) {
-        const opts = typeof options === 'string'
-            ? { tagName: options }
-            : (options && typeof options === 'object' ? options : {});
-
-        const {
-            autoInit = true,
-            fields = null,
-            renderer = null,
-            emptyText = 'Aucun détail disponible',
-            data,
-            ...itemOpts
-        } = opts;
-
-        super({
-            tagName: 'div',
-            autoUpdate: true,
-            ...itemOpts
-        });
-
-        this.addClass('n-exploreritemdetail');
-        this.#autoInit = Boolean(autoInit);
-        this.#emptyText = emptyText;
-
-        if (Array.isArray(fields)) {
-            this.setFields(fields);
-        }
-        if (typeof renderer === 'function') {
-            this.setRenderer(renderer);
-        }
-        if (data !== undefined && data !== null) {
-            this.displayData(data);
-        }
-    }
-
-    /**
-     * Initialise les éléments DOM par défaut (`wrapper`, `title`, `sections`, `empty`) lorsque `autoInit` est activé.
-     * Peut être surchargée dans une sous-classe sans appeler `super.init()` pour créer une structure personnalisée.
-     *
-     * @protected
-     * @returns {void}
-     *
-     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
-     * detail.init();
-     *
-     * @example <caption>Exemple 2 : Surcharge personnalisée sans éléments par défaut</caption>
+     * @example <caption>Exemple 2 : Sous-classe personnalisée</caption>
      * class CustomDetail extends NExplorerItemDetail {
-     *     init() {
+     *     init(options = {}) {
+     *         super.init(options);
      *         this.setText('Vue personnalisée');
      *     }
      * }
      */
-    init() {
-        if (this.isDestroyed || this.#initialized || !this.#autoInit) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise les éléments DOM par défaut (`wrapper`, `title`, `sections`).
+     *
+     * @method init
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Création via create()</caption>
+     * const detail = NExplorerItemDetail.create();
+     *
+     * @example <caption>Exemple 2 : Surcharge personnalisée</caption>
+     * class CustomDetail extends NExplorerItemDetail {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('custom-detail');
+     *     }
+     * }
+     */
+    init(options = {}) {
+        if (this.#wrapperTag) {
             return;
         }
-        this.#initialized = true;
+        const opts = typeof options === 'string'
+            ? { tagName: options }
+            : (options && typeof options === 'object' ? options : {});
 
-        this.#wrapperTag = new NTag({
+        super.init({
+            tagName: 'div',
+            ...opts
+        });
+
+        this.addClass('n-exploreritemdetail');
+        this.setAutoUpdate(true);
+
+        this.#wrapperTag = NTag.create({
             tagName: 'div',
             classes: ['n-exploreritemdetail__wrapper']
         });
         this.append(this.#wrapperTag);
 
-        this.#titleTag = new NTag({
+        this.#titleTag = NTag.create({
             tagName: 'h2',
             classes: ['n-exploreritemdetail__title']
         });
         this.#titleTag.hide();
         this.#wrapperTag.append(this.#titleTag);
 
-        this.#sectionsContainer = new NTag({
+        this.#sectionsContainer = NTag.create({
             tagName: 'div',
             classes: ['n-exploreritemdetail__sections']
         });
         this.#wrapperTag.append(this.#sectionsContainer);
-
-        this.#emptyTag = new NTag({
-            tagName: 'div',
-            classes: ['n-exploreritemdetail__empty'],
-            text: this.#emptyText
-        });
-        this.#emptyTag.hide();
-        this.#wrapperTag.append(this.#emptyTag);
 
         const currentData = this.getData();
         if (currentData !== null && currentData !== undefined) {
@@ -186,14 +152,8 @@ export class NExplorerItemDetail extends NItem {
         }
     }
 
-    #ensureInitialized() {
-        if (!this.#initialized && this.#autoInit && this.init === NExplorerItemDetail.prototype.init) {
-            this.init();
-        }
-    }
-
     // =========================================================================
-    // Méthodes publiques � Configuration & Accesseurs
+    // Méthodes publiques — Configuration & Accesseurs
     // =========================================================================
 
     /**
@@ -226,57 +186,8 @@ export class NExplorerItemDetail extends NItem {
         return this.#sectionsContainer;
     }
 
-    /**
-     * Définit le schéma déclaratif des champs à afficher.
-     *
-     * @param {Array<{ key: string, label?: string, type?: string, format?: Function }>|null} fields - Liste des champs.
-     * @returns {this} L'instance courante pour chaînage.
-     *
-     * @example <caption>Exemple 1 : Définir des champs</caption>
-     * detail.setFields([{ key: 'name', label: 'Nom' }, { key: 'role', label: 'Rôle' }]);
-     *
-     * @example <caption>Exemple 2 : Revenir au rendu automatique</caption>
-     * detail.setFields(null);
-     */
-    setFields(fields = null) {
-        this.#fields = Array.isArray(fields) ? [...fields] : null;
-        return this;
-    }
-
-    /**
-     * Retourne le schéma de champs configuré ou `null`.
-     *
-     * @returns {Array<Object>|null}
-     *
-     * @example <caption>Exemple 1 : Lire les champs</caption>
-     * console.log(detail.getFields());
-     *
-     * @example <caption>Exemple 2 : Vérifier l'absence de schéma</caption>
-     * console.log(new NExplorerItemDetail().getFields()); // null
-     */
-    getFields() {
-        return this.#fields ? [...this.#fields] : null;
-    }
-
-    /**
-     * Définit une fonction de rendu personnalisée `(data, detailPanel) => void`.
-     *
-     * @param {Function|null} renderer - Fonction de rendu ou `null`.
-     * @returns {this} L'instance courante pour chaînage.
-     *
-     * @example <caption>Exemple 1 : Définir un rendu personnalisé</caption>
-     * detail.setRenderer((data, panel) => panel.addLineText('Nom', data.name));
-     *
-     * @example <caption>Exemple 2 : Réinitialiser le rendu</caption>
-     * detail.setRenderer(null);
-     */
-    setRenderer(renderer = null) {
-        this.#renderer = typeof renderer === 'function' ? renderer : null;
-        return this;
-    }
-
     // =========================================================================
-    // Méthodes publiques � Sections & Lignes
+    // Méthodes publiques — Sections & Lignes
     // =========================================================================
 
     /**
@@ -292,15 +203,14 @@ export class NExplorerItemDetail extends NItem {
      * const sec = detail.addSection();
      */
     addSection(title = '') {
-        this.#ensureInitialized();
         if (!this.#sectionsContainer) {
             return { container: null, titleTag: null, bodyTag: null };
         }
-        const container = new NTag({
+        const container = NTag.create({
             tagName: 'section',
             classes: ['n-exploreritemdetail__section']
         });
-        const titleTag = new NTag({
+        const titleTag = NTag.create({
             tagName: 'h3',
             classes: ['n-exploreritemdetail__section-title'],
             text: title || ''
@@ -308,7 +218,7 @@ export class NExplorerItemDetail extends NItem {
         if (!title) {
             titleTag.hide();
         }
-        const bodyTag = new NTag({
+        const bodyTag = NTag.create({
             tagName: 'div',
             classes: ['n-exploreritemdetail__section-body']
         });
@@ -363,8 +273,8 @@ export class NExplorerItemDetail extends NItem {
      * @returns {{ rowTag: NTag, labelTag: NTag, valueContainer: NTag, valueTag: NTag|null }}
      *
      * @example <caption>Exemple 1 : Ajouter une ligne personnalisée</caption>
-     * const badge = new NTag({ tagName: 'span', text: 'Actif' });
-     * detail.addLine('�0tat', badge);
+     * const badge = NTag.create({ tagName: 'span', text: 'Actif' });
+     * detail.addLine('État', badge);
      *
      * @example <caption>Exemple 2 : Ajouter une ligne vide à remplir</caption>
      * const line = detail.addLine('Métadonnées');
@@ -372,16 +282,16 @@ export class NExplorerItemDetail extends NItem {
      */
     addLine(label, valueTag = null, section = null) {
         const parent = this.#ensureTargetContainer(section);
-        const rowTag = new NTag({
+        const rowTag = NTag.create({
             tagName: 'div',
             classes: ['n-exploreritemdetail__row']
         });
-        const labelTag = new NTag({
+        const labelTag = NTag.create({
             tagName: 'div',
             classes: ['n-exploreritemdetail__label'],
             text: label ?? ''
         });
-        const valueContainer = new NTag({
+        const valueContainer = NTag.create({
             tagName: 'div',
             classes: ['n-exploreritemdetail__value']
         });
@@ -412,7 +322,7 @@ export class NExplorerItemDetail extends NItem {
      */
     addLineText(label, value, section = null) {
         const parent = this.#ensureTargetContainer(section);
-        const item = new NDetail({
+        const item = NDetail.create({
             classes: ['n-exploreritemdetail__detail'],
             title: label ?? '',
             value: value !== null && value !== undefined ? String(value) : '',
@@ -439,7 +349,7 @@ export class NExplorerItemDetail extends NItem {
      */
     addLineTextArea(label, value, section = null) {
         const parent = this.#ensureTargetContainer(section);
-        const item = new NDetail({
+        const item = NDetail.create({
             classes: ['n-exploreritemdetail__detail', 'n-exploreritemdetail__detail--multiline'],
             title: label ?? '',
             value: value !== null && value !== undefined ? String(value) : '',
@@ -466,7 +376,7 @@ export class NExplorerItemDetail extends NItem {
      * detail.addLineLink('Document', 'Ouvrir', '/docs/guide.pdf');
      */
     addLineLink(label, text, href, section = null) {
-        const link = new NTag({
+        const link = NTag.create({
             tagName: 'a',
             classes: ['n-exploreritemdetail__link'],
             text: text || href || '',
@@ -490,7 +400,7 @@ export class NExplorerItemDetail extends NItem {
      * detail.addLineLinks('Liens', []);
      */
     addLineLinks(label, links = [], section = null) {
-        const listTag = new NTag({
+        const listTag = NTag.create({
             tagName: 'div',
             classes: ['n-exploreritemdetail__links']
         });
@@ -498,7 +408,7 @@ export class NExplorerItemDetail extends NItem {
             for (const entry of links) {
                 const href = entry?.link || entry?.href || '#';
                 const text = entry?.text || href;
-                const a = new NTag({
+                const a = NTag.create({
                     tagName: 'a',
                     classes: ['n-exploreritemdetail__link'],
                     text,
@@ -529,7 +439,7 @@ export class NExplorerItemDetail extends NItem {
      * detail.addLineImage('Avatar', '/users/1.jpg');
      */
     addLineImage(label, src, alt = '', section = null) {
-        const img = new NImage({
+        const img = NImage.create({
             src: src || '',
             alt: alt || label || '',
             classes: ['n-exploreritemdetail__image']
@@ -552,7 +462,7 @@ export class NExplorerItemDetail extends NItem {
      * detail.addLineImages('Galerie', [{ url: '/img/a.png', alt: 'Vue A' }]);
      */
     addLineImages(label, images = [], section = null) {
-        const gallery = new NTag({
+        const gallery = NTag.create({
             tagName: 'div',
             classes: ['n-exploreritemdetail__images']
         });
@@ -560,7 +470,7 @@ export class NExplorerItemDetail extends NItem {
             for (const entry of images) {
                 const src = NStr.isString(entry) ? entry : (entry?.src || entry?.url || '');
                 if (!src) continue;
-                const img = new NImage({
+                const img = NImage.create({
                     src,
                     alt: entry?.alt || '',
                     classes: ['n-exploreritemdetail__image-item']
@@ -586,7 +496,7 @@ export class NExplorerItemDetail extends NItem {
      * detail.addLineVideo('Aperçu', '');
      */
     addLineVideo(label, src, section = null) {
-        const video = new NVideo({
+        const video = NVideo.create({
             src: src || '',
             controls: true,
             classes: ['n-exploreritemdetail__video']
@@ -595,7 +505,7 @@ export class NExplorerItemDetail extends NItem {
     }
 
     // =========================================================================
-    // Méthodes publiques � Rendu des données
+    // Méthodes publiques — Rendu des données
     // =========================================================================
 
     /**
@@ -611,7 +521,9 @@ export class NExplorerItemDetail extends NItem {
      * detail.displayData(null);
      */
     displayData(data) {
-        this.#ensureInitialized();
+        if (!(#sectionsContainer in this)) {
+            return super.displayData(data);
+        }
         super.displayData(data);
         this.clearSections();
 
@@ -621,11 +533,8 @@ export class NExplorerItemDetail extends NItem {
 
         if (!NJson.isPlainObject(data) || Object.keys(data).length === 0) {
             this.#titleTag?.setText('').hide();
-            this.#emptyTag?.show();
             return this;
         }
-
-        this.#emptyTag?.hide();
         const itemId = this.getItemId();
         const heading = data.TITRE ?? data.title ?? data.name ?? data.NOM ?? data.label ?? (itemId !== null && itemId !== undefined ? `ID: ${itemId}` : '');
         if (!NStr.isEmpty(heading)) {
@@ -634,21 +543,7 @@ export class NExplorerItemDetail extends NItem {
             this.#titleTag?.setText('').hide();
         }
 
-        if (this.#renderer) {
-            this.#renderer(data, this);
-            return this;
-        }
-
         const section = this.addSection();
-        if (Array.isArray(this.#fields) && this.#fields.length > 0) {
-            for (const field of this.#fields) {
-                const rawVal = NJson.get(data, field.key, undefined);
-                const formatted = typeof field.format === 'function' ? field.format(rawVal, data) : rawVal;
-                const label = field.label || field.key;
-                this.#renderFieldByType(label, formatted, field.type || NExplorerItemDetail.FIELD_TYPES.TEXT, section);
-            }
-            return this;
-        }
 
         for (const [key, val] of Object.entries(data)) {
             if (val === undefined || val === null) continue;
@@ -701,21 +596,34 @@ export class NExplorerItemDetail extends NItem {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * detail.destroy();
-     * console.log(detail.isDestroyed); // true
      */
     destroy() {
         this.clearSections();
         this.#titleTag?.destroy();
         this.#sectionsContainer?.destroy();
-        this.#emptyTag?.destroy();
         this.#wrapperTag?.destroy();
         this.#titleTag = null;
         this.#sectionsContainer = null;
-        this.#emptyTag = null;
         this.#wrapperTag = null;
-        this.#fields = null;
-        this.#renderer = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NExplorerItemDetail`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @returns {NExplorerItemDetail} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const detail = NExplorerItemDetail.create();
+     *
+     * @example <caption>Exemple 2 : Création avec balise personnalisée</caption>
+     * const detail = NExplorerItemDetail.create('section');
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

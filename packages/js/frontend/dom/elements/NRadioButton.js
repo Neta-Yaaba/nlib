@@ -18,11 +18,11 @@ import { NRadioBox } from './NRadioBox.js';
  * @see NRadioBox
  *
  * @example <caption>Exemple 1 : Groupe de boutons radio</caption>
- * const freeBtn = new NRadioButton({ name: 'plan', value: 'free', text: 'Gratuit', checked: true });
- * const proBtn = new NRadioButton({ name: 'plan', value: 'pro', text: 'Pro' });
+ * const freeBtn = NRadioButton.create({ name: 'plan', value: 'free', text: 'Gratuit', checked: true });
+ * const proBtn = NRadioButton.create({ name: 'plan', value: 'pro', text: 'Pro' });
  *
  * @example <caption>Exemple 2 : Bouton radio positionné à droite avec icône</caption>
- * const cardBtn = new NRadioButton({
+ * const cardBtn = NRadioButton.create({
  *     name: 'payment',
  *     value: 'card',
  *     text: 'Carte bancaire',
@@ -83,18 +83,12 @@ export class NRadioButton extends NButton {
      * Crée une nouvelle instance `NRadioButton`.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou texte du bouton.
-     * @param {string} [options.name] - Nom du groupe transmis à `NRadioBox`.
-     * @param {string|number} [options.value] - Valeur transmise à `NRadioBox`.
-     * @param {boolean} [options.checked=false] - État sélectionné initial.
-     * @param {'left'|'right'|'top'|'bottom'} [options.radioPosition='left'] - Position du bouton radio.
-     * @param {Object} [options.radioAttrs] - Attributs HTML supplémentaires pour `NRadioBox`.
      *
-     * @example <caption>Exemple 1 : Instanciation rapide par texte</caption>
-     * const btn = new NRadioButton('Standard');
+     * @example <caption>Exemple 1 : Création rapide par texte</caption>
+     * const btn = NRadioButton.create('Standard');
      *
      * @example <caption>Exemple 2 : Bouton sélectionné avec radio au-dessus</caption>
-     * const btn = new NRadioButton({
+     * const btn = NRadioButton.create({
      *     name: 'tier',
      *     value: 'vip',
      *     text: 'VIP',
@@ -102,7 +96,35 @@ export class NRadioButton extends NButton {
      *     radioPosition: 'top'
      * });
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le bouton radio composite et sa case interne `NRadioBox`.
+     *
+     * @method init
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou texte du bouton.
+     * @param {string} [options.name] - Nom du groupe transmis à `NRadioBox`.
+     * @param {string|number} [options.value] - Valeur transmise à `NRadioBox`.
+     * @param {boolean} [options.checked=false] - État sélectionné initial.
+     * @param {'left'|'right'|'top'|'bottom'} [options.radioPosition='left'] - Position du bouton radio.
+     * @param {Object} [options.radioAttrs] - Attributs HTML supplémentaires pour `NRadioBox`.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class TierRadioButton extends NRadioButton {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('tier-radio');
+     *     }
+     * }
+     *
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const btn = NRadioButton.create({ name: 'plan', value: 'pro', text: 'Pro' });
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { text: options }
             : (options && typeof options === 'object' ? options : {});
@@ -116,11 +138,11 @@ export class NRadioButton extends NButton {
             ...buttonOpts
         } = opts;
 
-        super(buttonOpts);
+        super.init(buttonOpts);
 
         this.addClass('n-radiobutton');
 
-        this.#radio = new NRadioBox({
+        this.#radio = NRadioBox.create({
             name,
             value,
             checked: Boolean(checked),
@@ -139,7 +161,7 @@ export class NRadioButton extends NButton {
         this.#radio.on('change', this.#onRadioChangeHandler);
 
         this.#onClickHandler = (ev) => {
-            if (this.isDestroyed || this.isDisabled() || this.isLoading()) {
+            if (this.isDisabled() || this.isLoading()) {
                 return;
             }
             if (this.#radio && ev?.target === this.#radio.element) {
@@ -208,7 +230,7 @@ export class NRadioButton extends NButton {
      * console.log(radioBtn.checked);
      *
      * @example <caption>Exemple 2 : État par défaut</caption>
-     * console.log(new NRadioButton('Test').checked); // false
+     * console.log(NRadioButton.create('Test').checked); // false
      */
     get checked() {
         return this.isChecked();
@@ -236,7 +258,7 @@ export class NRadioButton extends NButton {
      * console.log(radioBtn.name);
      *
      * @example <caption>Exemple 2 : Sans nom défini</caption>
-     * console.log(new NRadioButton('Test').name); // ''
+     * console.log(NRadioButton.create('Test').name); // ''
      */
     get name() {
         return this.#radio ? this.#radio.name : '';
@@ -302,7 +324,7 @@ export class NRadioButton extends NButton {
      * radioBtn.setRadioPosition('top');
      */
     setRadioPosition(position) {
-        if (this.isDestroyed || typeof position !== 'string') {
+        if (typeof position !== 'string') {
             return this;
         }
         const next = position.trim().toLowerCase();
@@ -346,7 +368,7 @@ export class NRadioButton extends NButton {
      * radioBtn.setChecked(false);
      */
     setChecked(checked = true) {
-        if (this.isDestroyed || !this.#radio || this.#radio.isDestroyed) {
+        if (!this.#radio) {
             return this;
         }
         this.#radio.setChecked(Boolean(checked));
@@ -367,7 +389,7 @@ export class NRadioButton extends NButton {
      * console.log(radioBtn.isChecked()); // true
      */
     isChecked() {
-        return Boolean(this.#radio && !this.#radio.isDestroyed && this.#radio.isChecked());
+        return Boolean(this.#radio && this.#radio.isChecked());
     }
 
     /**
@@ -383,7 +405,7 @@ export class NRadioButton extends NButton {
      * radioBtn.setName(null);
      */
     setName(name) {
-        if (this.#radio && !this.#radio.isDestroyed) {
+        if (this.#radio) {
             this.#radio.setName(name);
         }
         return this;
@@ -402,7 +424,7 @@ export class NRadioButton extends NButton {
      * radioBtn.setValue('USD').setChecked(true);
      */
     setValue(value) {
-        if (this.#radio && !this.#radio.isDestroyed) {
+        if (this.#radio) {
             this.#radio.setValue(value);
         }
         return this;
@@ -421,7 +443,7 @@ export class NRadioButton extends NButton {
      * console.log(radioBtn.getValue()); // 'XOF'
      */
     getValue() {
-        return (this.#radio && !this.#radio.isDestroyed) ? this.#radio.getValue() : '';
+        return (this.#radio) ? this.#radio.getValue() : '';
     }
 
     // =========================================================================
@@ -511,7 +533,7 @@ export class NRadioButton extends NButton {
      */
     setDisabled(disabled = true) {
         super.setDisabled(disabled);
-        if (#radio in this && this.#radio && !this.#radio.isDestroyed) {
+        if (#radio in this && this.#radio) {
             this.#radio.setDisabled(this.isDisabled() || this.isLoading());
         }
         return this;
@@ -532,7 +554,7 @@ export class NRadioButton extends NButton {
     setLoading(loading = true) {
         super.setLoading(loading);
         if (!(#radio in this)) return this;
-        if (this.#radio && !this.#radio.isDestroyed) {
+        if (this.#radio) {
             this.#radio.setDisabled(this.isDisabled() || this.isLoading());
         }
         return this.#syncRadioPosition();
@@ -568,14 +590,13 @@ export class NRadioButton extends NButton {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * radioBtn.destroy();
-     * console.log(radioBtn.isDestroyed); // true
      */
     destroy() {
         if (this.#onClickHandler) {
             this.off('click', this.#onClickHandler);
             this.#onClickHandler = null;
         }
-        if (this.#radio && !this.#radio.isDestroyed && this.#onRadioChangeHandler) {
+        if (this.#radio && this.#onRadioChangeHandler) {
             this.#radio.off('change', this.#onRadioChangeHandler);
         }
         this.#onRadioChangeHandler = null;
@@ -600,7 +621,7 @@ export class NRadioButton extends NButton {
      * this.#syncRadioPosition();
      */
     #syncRadioPosition() {
-        if (this.isDestroyed || !this.#radio || this.#radio.isDestroyed) {
+        if (!this.#radio) {
             return this;
         }
         if (this.#radioPosition === 'left' || this.#radioPosition === 'top') {
@@ -648,12 +669,27 @@ export class NRadioButton extends NButton {
      * this.#syncCheckState();
      */
     #syncCheckState() {
-        if (this.isDestroyed) {
-            return;
-        }
         const checked = this.isChecked();
         this.toggleClass('n-radiobutton--checked', checked);
         this.setAttr('aria-pressed', String(checked));
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NRadioButton`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou texte du bouton.
+     * @returns {NRadioButton} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création par texte</caption>
+     * const btn = NRadioButton.create('Standard');
+     *
+     * @example <caption>Exemple 2 : Création avec options</caption>
+     * const btn = NRadioButton.create({ name: 'plan', value: 'pro', text: 'Pro' });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

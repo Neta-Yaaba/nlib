@@ -7,7 +7,7 @@
  * @see NWorker
  */
 
-import { NJson, NLog, NNumber, NStr, NWorker } from '../../../../backend/index.js';
+import { NArray, NJson, NNumber, NStr, NWorker } from '../../../../backend/index.js';
 import { NTag } from '../../elements/NTag.js';
 import { NItem } from '../items/NItem.js';
 import { NFrame } from '../frames/NFrame.js';
@@ -22,11 +22,11 @@ import { NFrame } from '../frames/NFrame.js';
  * @see NWorker
  *
  * @example <caption>Exemple 1 : Charger une liste paginée via NWorker</caption>
- * const panel = new NPanel({ limit: 10, primaryKey: 'ID' });
+ * const panel = NPanel.create({ limit: 10, primaryKey: 'id' });
  * await panel.requestDataList({ Type: 'GET_USERS' });
  *
  * @example <caption>Exemple 2 : Recherche et défilement infini</caption>
- * const panel = new NPanel({ defaultRequestParams: { Type: 'GET_ITEMS' } });
+ * const panel = NPanel.create({ defaultRequestParams: { Type: 'GET_ITEMS' } });
  * panel.enableScrollMore(panel);
  * await panel.search('alice');
  */
@@ -76,7 +76,7 @@ export class NPanel extends NTag {
      * @type {boolean}
      * @private
      */
-    #updatable = true;
+    #autoUpdate = false;
 
     /**
      * Nombre total d'éléments disponibles côté source.
@@ -90,7 +90,7 @@ export class NPanel extends NTag {
      * @type {string}
      * @private
      */
-    #primaryKey = 'ID';
+    #primaryKey = 'id';
 
     /**
      * Paramètres par défaut fusionnés dans les requêtes.
@@ -107,18 +107,18 @@ export class NPanel extends NTag {
     #defaultItemClass = NItem;
 
     /**
-     * Paramètres de synchronisation temps réel (table / filtre).
-     * @type {Object|string|null}
+     * Filtres de journal associés au panneau.
+     * @type {Array<{table: string, id?: string|number}>}
      * @private
      */
-    #syncParams = null;
+    #journalFilters = [];
 
     /**
-     * Dernier identifiant d'événement reçu.
+     * Dernier identifiant de journal traité par le panneau.
      * @type {number|string|null}
      * @private
      */
-    #lastEventId = null;
+    #journalId = null;
 
     /**
      * Liste des identifiants d'items en cours de chargement.
@@ -160,14 +160,19 @@ export class NPanel extends NTag {
      * @type {Function|null}
      * @private
      */
-    #onEventChangeHandler = null;
-
     /**
-     * Gestionnaire d'événement `language:change` sur la fenêtre.
+     * Écouteur attaché à l'événement `newJournal` de la fenêtre.
      * @type {Function|null}
      * @private
      */
-    #onLanguageChangeHandler = null;
+    #journalHandler = null;
+
+    /**
+     * Écouteur de visibilité en attente pour les notifications différées.
+     * @type {Function|null}
+     * @private
+     */
+    #pendingVisibilityHandler = null;
 
     // =========================================================================
     // Constructeur
@@ -177,58 +182,63 @@ export class NPanel extends NTag {
      * Crée une nouvelle instance `NPanel`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Création avec options</caption>
+     * const panel = NPanel.create({ limit: 20, primaryKey: 'id', defaultRequestParams: { Type: 'GET_POSTS' } });
+     *
+     * @example <caption>Exemple 2 : Création par nom de balise</caption>
+     * const list = NPanel.create('ul');
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le panneau de liste et applique les options de configuration.
+     *
+     * @method init
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
      * @param {number} [options.limit=10] - Nombre d'éléments par page.
-     * @param {string} [options.primaryKey='ID'] - Clé primaire des enregistrements.
+     * @param {string} [options.primaryKey='id'] - Clé primaire des enregistrements.
      * @param {Object} [options.defaultRequestParams] - Paramètres par défaut des requêtes.
      * @param {typeof NItem} [options.itemClass=NItem] - Classe d'item utilisée pour créer les lignes.
-     * @param {boolean} [options.updatable=true] - Autorise les mises à jour automatiques.
-     * @param {Object|string|null} [options.syncParams=null] - Paramètres de synchronisation temps réel.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instanciation avec options</caption>
-     * const panel = new NPanel({ limit: 20, primaryKey: 'id', defaultRequestParams: { Type: 'GET_POSTS' } });
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class UsersPanel extends NPanel {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('users-panel');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Instanciation par nom de balise</caption>
-     * const list = new NPanel('ul');
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const panel = NPanel.create({ limit: 20, primaryKey: 'id' });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
 
         const {
             limit = 10,
-            primaryKey = 'ID',
+            primaryKey = 'id',
             defaultRequestParams = null,
             itemClass = NItem,
-            updatable = true,
-            syncParams = null,
             ...tagOpts
         } = opts;
 
-        super({ tagName: 'div', ...tagOpts });
+        super.init({ tagName: 'div', ...tagOpts });
 
         this.addClass('n-panel');
-        this.#lastEventId = NLog.getLogs?.().length ?? 0;
         this.setLimit(limit);
         this.setPrimaryKey(primaryKey);
-        this.setUpdatable(updatable);
         if (defaultRequestParams) {
             this.setDefaultRequestParams(defaultRequestParams);
         }
         if (itemClass) {
             this.setDefaultItemClass(itemClass);
-        }
-        if (syncParams !== null && syncParams !== undefined) {
-            this.setSyncParams(syncParams);
-        }
-
-        const win = this.getWindow();
-        if (win) {
-            this.#onEventChangeHandler = (e) => this.onEventChange(e?.lastEventId, e?.data);
-            this.#onLanguageChangeHandler = () => this.applyLanguage();
-            win.on('neventchange', this.#onEventChangeHandler);
-            win.on('language:change', this.#onLanguageChangeHandler);
         }
     }
 
@@ -294,7 +304,7 @@ export class NPanel extends NTag {
      * if (!panel.isLoading()) await panel.requestDataList();
      *
      * @example <caption>Exemple 2 : État initial</caption>
-     * console.log(new NPanel().isLoading()); // false
+     * console.log(NPanel.create().isLoading()); // false
      */
     isLoading() {
         return this.#loading;
@@ -327,7 +337,7 @@ export class NPanel extends NTag {
      * console.log(panel.getTextSearch());
      *
      * @example <caption>Exemple 2 : Valeur par défaut</caption>
-     * console.log(new NPanel().getTextSearch()); // ''
+     * console.log(NPanel.create().getTextSearch()); // ''
      */
     getTextSearch() {
         return this.#textSearch;
@@ -359,7 +369,7 @@ export class NPanel extends NTag {
      * console.log(panel.isFirstUpdate());
      *
      * @example <caption>Exemple 2 : État initial</caption>
-     * console.log(new NPanel().isFirstUpdate()); // false
+     * console.log(NPanel.create().isFirstUpdate()); // false
      */
     isFirstUpdate() {
         return this.#firstUpdate;
@@ -391,7 +401,7 @@ export class NPanel extends NTag {
      * if (!panel.isUpdated()) await panel.requestDataList({ action: 'update' });
      *
      * @example <caption>Exemple 2 : État initial</caption>
-     * console.log(new NPanel().isUpdated()); // false
+     * console.log(NPanel.create().isUpdated()); // false
      */
     isUpdated() {
         return this.#updated;
@@ -417,17 +427,22 @@ export class NPanel extends NTag {
     /**
      * Définit si le panneau autorise les mises à jour automatiques.
      *
-     * @param {boolean} updatable - `true` pour autoriser.
+     * @param {boolean} [autoUpdate=true] - `true` pour autoriser.
      * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Activer les mises à jour</caption>
-     * panel.setUpdatable(true);
+     * panel.setAutoUpdate(true);
      *
      * @example <caption>Exemple 2 : Désactiver les mises à jour</caption>
-     * panel.setUpdatable(false);
+     * panel.setAutoUpdate(false);
      */
-    setUpdatable(updatable) {
-        this.#updatable = Boolean(updatable);
+    setAutoUpdate(autoUpdate = true) {
+        this.#autoUpdate = Boolean(autoUpdate);
+        if (this.#autoUpdate) {
+            this.#bindJournalListener();
+        } else {
+            this.#unbindJournalListener();
+        }
         return this;
     }
 
@@ -437,13 +452,13 @@ export class NPanel extends NTag {
      * @returns {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier l'autorisation</caption>
-     * if (panel.isUpdatable()) await panel.requestDataList();
+     * if (panel.isAutoUpdate()) await panel.requestDataList();
      *
      * @example <caption>Exemple 2 : État par défaut</caption>
-     * console.log(new NPanel().isUpdatable()); // true
+     * console.log(NPanel.create().isAutoUpdate()); // false
      */
-    isUpdatable() {
-        return this.#updatable;
+    isAutoUpdate() {
+        return this.#autoUpdate;
     }
 
     /**
@@ -485,7 +500,7 @@ export class NPanel extends NTag {
      * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire la clé primaire</caption>
-     * console.log(panel.getPrimaryKey()); // 'ID'
+     * console.log(panel.getPrimaryKey()); // 'id'
      *
      * @example <caption>Exemple 2 : Après modification</caption>
      * panel.setPrimaryKey('uuid');
@@ -540,7 +555,7 @@ export class NPanel extends NTag {
      * console.log(panel.getDefaultRequestParams());
      *
      * @example <caption>Exemple 2 : Valeur par défaut</caption>
-     * console.log(new NPanel().getDefaultRequestParams()); // { Type: '' }
+     * console.log(NPanel.create().getDefaultRequestParams()); // { Type: '' }
      */
     getDefaultRequestParams() {
         return this.#defaultRequestParams ? { ...this.#defaultRequestParams } : { Type: '' };
@@ -598,7 +613,7 @@ export class NPanel extends NTag {
      * console.log(panel.getDefaultItemClass());
      *
      * @example <caption>Exemple 2 : Par défaut</caption>
-     * console.log(new NPanel().getDefaultItemClass() === NItem); // true
+     * console.log(NPanel.create().getDefaultItemClass() === NItem); // true
      */
     getDefaultItemClass() {
         return this.#defaultItemClass;
@@ -609,7 +624,7 @@ export class NPanel extends NTag {
     // =========================================================================
 
     /**
-     * Charge les données paginées et filtrées via `NWorker.request()`.
+     * Charge les données paginées et filtrées via `NWorker.requestWorker()`.
      *
      * @async
      * @param {Object|null} [params=null] - Paramètres de la requête.
@@ -622,7 +637,7 @@ export class NPanel extends NTag {
      * const more = await panel.requestDataList({ Type: 'GET_USERS', action: 'more' });
      */
     async requestDataList(params = null) {
-        if (this.isDestroyed || this.isLoading()) {
+        if (this.isLoading()) {
             return null;
         }
         this.setFirstUpdate(true);
@@ -636,7 +651,7 @@ export class NPanel extends NTag {
         const limit = this.getLimit();
         if (limit > 0) {
             rawParams.LIMITCHANGE = this.getItemCount();
-            if (NJson.getNumber(rawParams, 'AsList', -1) === 0) {
+            if (NJson.getNumber(rawParams, 'asList', -1) === 0) {
                 rawParams.LIMIT = limit;
             } else {
                 rawParams.LIMIT = 0;
@@ -653,37 +668,37 @@ export class NPanel extends NTag {
                 }
             }
         }
-        if (!NJson.has(rawParams, 'TS') && this.getTextSearch()) {
+        if (!NJson.has(rawParams, 'ts') && this.getTextSearch()) {
             rawParams.TS = this.getTextSearch();
         }
 
         const actionName = NStr.isString(rawParams.actionName) && !NStr.isEmpty(rawParams.actionName)
             ? rawParams.actionName
             : String(rawParams.Type);
-        const workerRes = await NWorker.request(actionName, rawParams);
-        const response = (workerRes && NJson.isPlainObject(workerRes.result) && (NJson.has(workerRes.result, 'DATALIST') || NJson.has(workerRes.result, 'UPDATED')))
+        const workerRes = await NWorker.requestWorker(actionName, rawParams);
+        const response = (workerRes && NJson.isPlainObject(workerRes.result) && (NJson.has(workerRes.result, 'dataList') || NJson.has(workerRes.result, 'UPDATED')))
             ? workerRes.result
             : workerRes;
 
         if (response && response.UPDATED) {
             this.setUpdated(true);
         }
-        if (response && NJson.has(response, 'DATALIST')) {
-            const countAll = NJson.has(response, 'COUNTALL')
-                ? NJson.getNumber(response, 'COUNTALL', 0)
+        if (response && NJson.has(response, 'dataList')) {
+            const countAll = NJson.has(response, 'countAll')
+                ? NJson.getNumber(response, 'countAll', 0)
                 : 0;
             this.setCountAll(countAll);
-            this.addDataListRequest(NJson.getArray(response, 'DATALIST', []));
-            if (NJson.has(rawParams, 'RequestWorkerCode')) {
+            this.addDataListRequest(NJson.getArray(response, 'dataList', []));
+            if (NJson.has(rawParams, 'requestWorkerCode')) {
                 const defaults = this.getDefaultRequestParams();
-                delete defaults.RequestWorkerCode;
+                delete defaults.requestWorkerCode;
                 this.setDefaultRequestParams(defaults);
             }
         } else if (rawParams.action === 'update') {
             this.resetPanel();
         }
 
-        if (NJson.has(rawParams, 'TS') && !NStr.equals(String(rawParams.TS ?? ''), this.getTextSearch())) {
+        if (NJson.has(rawParams, 'ts') && !NStr.equals(String(rawParams.TS ?? ''), this.getTextSearch())) {
             this.setTextSearch(rawParams.TS);
         }
 
@@ -969,7 +984,7 @@ export class NPanel extends NTag {
      * await panel.verifyPendingSearch();
      *
      * @example <caption>Exemple 2 : Aucune recherche en attente</caption>
-     * console.log(await new NPanel().verifyPendingSearch()); // false
+     * console.log(await NPanel.create().verifyPendingSearch()); // false
      */
     async verifyPendingSearch() {
         if (!this.#pendingSearch) {
@@ -1061,7 +1076,7 @@ export class NPanel extends NTag {
      * panel.updateItem(item, { ID: 1, ITEM_TITLE: 'Modifié' }, 0);
      */
     updateItem(item, data, index = null) {
-        if (!item || item.isDestroyed) {
+        if (!item) {
             return this;
         }
         this.#trackItemLoad(item, data);
@@ -1091,7 +1106,9 @@ export class NPanel extends NTag {
      */
     createItem(_data) {
         const ItemClass = this.getDefaultItemClass();
-        return new ItemClass({ primaryKey: this.#primaryKey });
+        return typeof ItemClass.create === 'function'
+            ? ItemClass.create({ primaryKey: this.#primaryKey })
+            : new ItemClass({ primaryKey: this.#primaryKey });
     }
 
     /**
@@ -1213,7 +1230,7 @@ export class NPanel extends NTag {
      * console.log(panel.getItemCount());
      *
      * @example <caption>Exemple 2 : Panneau vide</caption>
-     * console.log(new NPanel().getItemCount()); // 0
+     * console.log(NPanel.create().getItemCount()); // 0
      */
     getItemCount() {
         return this.getContainerItem().getChildCount();
@@ -1286,120 +1303,132 @@ export class NPanel extends NTag {
     }
 
     // =========================================================================
-    // Méthodes publiques — Langue, Événements & Défilement infini
+    // Méthodes publiques — Événements & Défilement infini
     // =========================================================================
 
     /**
-     * Réapplique la langue courante sur le panneau et ses items `NItem`.
-     *
-     * @returns {this} L'instance courante pour chaînage.
-     *
-     * @example <caption>Exemple 1 : Mettre à jour la langue</caption>
-     * panel.applyLanguage();
-     *
-     * @example <caption>Exemple 2 : Chaîner après changement de langue</caption>
-     * NLang.setLanguage('en');
-     * panel.applyLanguage();
-     */
-    applyLanguage() {
-        super.applyLanguage();
-        this.forEachItem((item) => {
-            item.applyLanguage();
-        });
-        return this;
-    }
-
-    /**
-     * Retourne le dernier identifiant d'événement enregistré.
+     * Retourne le dernier identifiant de journal traité par le panneau.
      *
      * @returns {number|string|null}
      *
-     * @example <caption>Exemple 1 : Lire le dernier ID d'événement</caption>
-     * console.log(panel.getLastEventId());
+     * @example <caption>Exemple 1 : Lire le dernier ID de journal</caption>
+     * console.log(panel.getJournalId());
      *
-     * @example <caption>Exemple 2 : Vérifier l'initialisation</caption>
-     * console.log(new NPanel().getLastEventId() !== undefined); // true
+     * @example <caption>Exemple 2 : Vérifier la valeur initiale</caption>
+     * console.log(NPanel.create().getJournalId()); // null
      */
-    getLastEventId() {
-        return this.#lastEventId;
+    getJournalId() {
+        return this.#journalId;
     }
 
     /**
-     * Retourne les paramètres de synchronisation temps réel.
+     * Retourne les filtres de journal configurés sur le panneau.
      *
-     * @returns {Object|string|null}
+     * @returns {Array<{table: string, id?: string|number}>} Liste des filtres de journal.
      *
-     * @example <caption>Exemple 1 : Lire syncParams</caption>
-     * console.log(panel.getSyncParams());
+     * @example <caption>Exemple 1 : Lire les filtres configurés</caption>
+     * console.log(panel.getJournalFilters());
      *
      * @example <caption>Exemple 2 : Par défaut</caption>
-     * console.log(new NPanel().getSyncParams()); // null
+     * console.log(NPanel.create().getJournalFilters()); // []
      */
-    getSyncParams() {
-        return this.#syncParams;
+    getJournalFilters() {
+        return [...this.#journalFilters];
     }
 
     /**
-     * Définit les paramètres de synchronisation temps réel.
+     * Définit les filtres de journal associés au panneau.
      *
-     * @param {Object|string|null} params - Paramètres de table ou filtre.
+     * @param {Array<{table: string, id?: string|number}>|null} filters - Liste des filtres contenant `table` et optionnellement `id`.
      * @returns {this} L'instance courante pour chaînage.
      *
-     * @example <caption>Exemple 1 : Configurer la table surveillée</caption>
-     * panel.setSyncParams({ table: 'users', record_id: 1 });
+     * @example <caption>Exemple 1 : Filtrer par table et identifiant</caption>
+     * panel.setJournalFilters([{ table: 'users', id: 1 }]);
      *
-     * @example <caption>Exemple 2 : Désactiver la synchronisation</caption>
-     * panel.setSyncParams(null);
+     * @example <caption>Exemple 2 : Réinitialiser les filtres</caption>
+     * panel.setJournalFilters([]);
      */
-    setSyncParams(params) {
-        this.#syncParams = params;
+    setJournalFilters(filters) {
+        if (!Array.isArray(filters)) {
+            this.#journalFilters = [];
+            return this;
+        }
+        const normalized = [];
+        NArray.forEach(filters, (entry) => {
+            if (!NJson.isPlainObject(entry)) {
+                return;
+            }
+            const table = NStr.trim(NJson.getString(entry, 'table', ''));
+            if (NStr.isEmpty(table)) {
+                return;
+            }
+            const filter = { table };
+            if (NJson.has(entry, 'id')) {
+                const id = NJson.get(entry, 'id', null);
+                if (id !== null && id !== undefined && id !== '') {
+                    filter.id = id;
+                }
+            }
+            normalized.push(filter);
+        });
+        this.#journalFilters = normalized;
         return this;
     }
 
     /**
-     * Traite un événement de changement distant (`neventchange`) et rafraîchit le panneau si nécessaire.
+     * Traite une notification de journal et rafraîchit le panneau lorsque ses filtres correspondent.
      *
-     * @param {number|string} lastEventId - Identifiant de l'événement.
-     * @param {Object} [data={}] - Données associées à l'événement.
+     * @param {Object} data - Charge utile du journal (`{ id, journal }`).
      * @returns {this} L'instance courante pour chaînage.
      *
-     * @example <caption>Exemple 1 : Notifier un changement</caption>
-     * panel.onEventChange(12, { table: 'users' });
+     * @example <caption>Exemple 1 : Notifier un changement de journal</caption>
+     * panel.onNewJournal({ id: 12, journal: [{ table: 'users', recordId: 1 }] });
      *
-     * @example <caption>Exemple 2 : Avec syncParams configurés</caption>
-     * panel.setSyncParams({ table: 'users' }).onEventChange(13);
+     * @example <caption>Exemple 2 : Avec filtres configurés</caption>
+     * panel.setJournalFilters([{ table: 'users' }]).onNewJournal({ id: 13, journal: [{ table: 'users' }] });
      */
-    onEventChange(lastEventId, data = {}) {
-        if (!this.isVisibleInScreen() || !this.isVisible()) {
-            if (this.#lastEventId !== lastEventId) {
-                const onVis = (e) => {
-                    if (e?.isVisible && this.isVisible()) {
-                        this.off('visibility', onVis);
-                        this.onEventChange(lastEventId, data);
-                    }
-                };
-                this.on('visibility', onVis);
-            }
-            return this;
-        }
-        if (this.isUpdatable()) {
-            const syncParams = this.getSyncParams();
-            if (syncParams) {
-                NWorker.request('CHECK_NEVENT', {
-                    Type: 'CHECK_NEVENT',
-                    id: this.#lastEventId,
-                    table: syncParams
-                }).then((res) => {
-                    const payload = res?.result && NJson.isPlainObject(res.result) ? res.result : res;
-                    if (payload && NJson.has(payload, 'id')) {
-                        if (this.isFirstUpdate() && !this.isLoading()) {
-                            this.requestDataList(this.generateRequestParams({ action: 'update' }));
+    onNewJournal(data) {
+        if (this.isAutoUpdate()) {
+            if (this.isVisible() && this.isVisibleInScreen()) {
+                this.#journalId = NJson.getInt(data, 'id', this.#journalId);
+                const journal = NJson.getArray(data, 'journal', null);
+                let isbreak = false;
+                NArray.forEach(journal, (j) => {
+                    const table = NJson.getString(j, 'table', '');
+                    const id = NJson.get(j, 'recordId', '');
+                    NArray.forEach(this.getJournalFilters(), (s) => {
+                        if (NStr.equals(NJson.getString(s, 'table', null), table)) {
+                            if (NJson.has(s, 'id')) {
+                                if (NJson.get(s, 'id', null) === id) {
+                                    this.requestDataList(this.generateRequestParams({ action: 'update' }));
+                                    isbreak = true;
+                                    return false;
+                                }
+                            } else {
+                                this.requestDataList(this.generateRequestParams({ action: 'update' }));
+                                isbreak = true;
+                                return false;
+                            }
                         }
+                    });
+                    if (isbreak) {
+                        return false;
                     }
                 });
+                return this;
+            }
+
+            if (this.#journalId !== NJson.getInt(data, 'id', this.#journalId)) {
+                this.#clearPendingVisibilityHandler();
+                this.#pendingVisibilityHandler = (e) => {
+                    if (e?.isVisible && this.isVisible()) {
+                        this.#clearPendingVisibilityHandler();
+                        this.onNewJournal(data);
+                    }
+                };
+                this.on('visibility', this.#pendingVisibilityHandler);
             }
         }
-        this.#lastEventId = lastEventId;
         return this;
     }
 
@@ -1467,7 +1496,7 @@ export class NPanel extends NTag {
         if (!this.isScrollMore(x, y, scrollTag)) {
             return this;
         }
-        if (!this.isLoading() && this.isUpdatable() && this.isFirstUpdate()) {
+        if (!this.isLoading() && this.isAutoUpdate() && this.isFirstUpdate()) {
             const isOnline = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
             if (!this.isUpdated() && isOnline) {
                 this.requestDataList(this.generateRequestParams({ action: 'more' }));
@@ -1501,7 +1530,7 @@ export class NPanel extends NTag {
         }
 
         const handler = (data = {}) => {
-            if (this.#tickScrollMore || this.isDestroyed) {
+            if (this.#tickScrollMore) {
                 return;
             }
             const win = this.getWindow();
@@ -1517,15 +1546,13 @@ export class NPanel extends NTag {
             }
             this.#tickScrollMore = true;
             this.requestAnimationFrame(() => {
-                if (!this.isDestroyed) {
-                    const sourceTag = data.target || targetTag;
-                    if (type === 0) {
-                        this.onScrollMore(1, null, sourceTag);
-                    } else if (type === 1) {
-                        this.onScrollMore(null, 1, sourceTag);
-                    } else {
-                        this.onScrollMore(1, 1, sourceTag);
-                    }
+                const sourceTag = data.target || targetTag;
+                if (type === 0) {
+                    this.onScrollMore(1, null, sourceTag);
+                } else if (type === 1) {
+                    this.onScrollMore(null, 1, sourceTag);
+                } else {
+                    this.onScrollMore(1, 1, sourceTag);
                 }
                 this.#tickScrollMore = false;
             });
@@ -1546,24 +1573,16 @@ export class NPanel extends NTag {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * panel.destroy();
-     * console.log(panel.isDestroyed); // true
      */
     destroy() {
         if (this.#scrollMoreCleanup) {
             this.#scrollMoreCleanup();
             this.#scrollMoreCleanup = null;
         }
-        const win = this.getWindow();
-        if (win) {
-            if (this.#onEventChangeHandler) {
-                win.off('neventchange', this.#onEventChangeHandler);
-            }
-            if (this.#onLanguageChangeHandler) {
-                win.off('language:change', this.#onLanguageChangeHandler);
-            }
-        }
-        this.#onEventChangeHandler = null;
-        this.#onLanguageChangeHandler = null;
+        this.#unbindJournalListener();
+        this.#clearPendingVisibilityHandler();
+        this.#journalFilters = [];
+        this.#journalId = null;
         this.#pendingSearch = null;
         this.#idsLoading = null;
         super.destroy();
@@ -1592,7 +1611,7 @@ export class NPanel extends NTag {
         const key = item.id || item.getItemId() || NJson.getString(data, this.#primaryKey, '');
         this.#idsLoading.push(key);
         item.requestData(data).then(() => {
-            if (this.isDestroyed || !this.#idsLoading) {
+            if (!this.#idsLoading) {
                 return;
             }
             const idx = this.#idsLoading.indexOf(key);
@@ -1614,10 +1633,10 @@ export class NPanel extends NTag {
      * @private
      *
      * @example <caption>Exemple 1 : Normaliser une chaîne</caption>
-     * NPanel.#normalizeItemData('Bonjour', 1, 'ID');
+     * NPanel.#normalizeItemData('Bonjour', 1, 'id');
      *
      * @example <caption>Exemple 2 : Normaliser un identifiant numérique</caption>
-     * NPanel.#normalizeItemData(42, 1, 'ID');
+     * NPanel.#normalizeItemData(42, 1, 'id');
      */
     static #normalizeItemData(entry, index, primaryKey) {
         if (NStr.isString(entry)) {
@@ -1648,6 +1667,86 @@ export class NPanel extends NTag {
             return item;
         }
         return { [primaryKey]: entry };
+    }
+
+    /**
+     * Détache l'écouteur de visibilité différée s'il est actif.
+     *
+     * @private
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Nettoyage interne</caption>
+     * this.#clearPendingVisibilityHandler();
+     *
+     * @example <caption>Exemple 2 : Avant réattachement</caption>
+     * this.#clearPendingVisibilityHandler();
+     */
+    #clearPendingVisibilityHandler() {
+        if (this.#pendingVisibilityHandler) {
+            this.off('visibility', this.#pendingVisibilityHandler);
+            this.#pendingVisibilityHandler = null;
+        }
+    }
+
+    /**
+     * Attache l'écouteur `newJournal` sur la fenêtre active pour déclencher `onNewJournal()`.
+     *
+     * @private
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Attacher l'écouteur journal</caption>
+     * this.#bindJournalListener();
+     *
+     * @example <caption>Exemple 2 : Réattacher lors du montage</caption>
+     * this.on('mount', () => this.#bindJournalListener());
+     */
+    #bindJournalListener() {
+        const win = this.getWindow();
+        if (!win || this.#journalHandler) {
+            return;
+        }
+        this.#journalHandler = (data) => {
+            this.onNewJournal(data);
+        };
+        win.on('newJournal', this.#journalHandler);
+    }
+
+    /**
+     * Détache l'écouteur `newJournal` de la fenêtre s'il est actif.
+     *
+     * @private
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Détacher lors de la destruction</caption>
+     * this.#unbindJournalListener();
+     *
+     * @example <caption>Exemple 2 : Détacher lors de la désactivation</caption>
+     * this.#unbindJournalListener();
+     */
+    #unbindJournalListener() {
+        const win = this.getWindow();
+        if (win && this.#journalHandler) {
+            win.off('newJournal', this.#journalHandler);
+        }
+        this.#journalHandler = null;
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NPanel`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NPanel} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const panel = NPanel.create({ limit: 20, primaryKey: 'id' });
+     *
+     * @example <caption>Exemple 2 : Création par nom de balise</caption>
+     * const list = NPanel.create('ul');
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

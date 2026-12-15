@@ -3,7 +3,7 @@ import { NButton, NInputSearch, NInputText } from '../../../../index.js';
 
 describe('NInputSearch (dom/components/inputs/NInputSearch.js)', () => {
     it('hérite de NInputText, émet search sur clic, Entrée et effacement', () => {
-        const field = new NInputSearch({
+        const field = NInputSearch.create({
             label: 'Recherche',
             value: 'alice'
         });
@@ -32,6 +32,5 @@ describe('NInputSearch (dom/components/inputs/NInputSearch.js)', () => {
         assert.equal(field.getInputValue(), '');
 
         field.destroy();
-        assert.equal(field.isDestroyed, true);
     });
 });

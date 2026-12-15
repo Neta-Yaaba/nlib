@@ -17,14 +17,14 @@ import { NInput } from './NInput.js';
  * @see NTextarea
  *
  * @example <caption>Exemple 1 : Zone de commentaire avec libellé et nombre de lignes</caption>
- * const comment = new NInputTextArea({
+ * const comment = NInputTextArea.create({
  *     label: 'Commentaire',
  *     placeholder: 'Votre message...',
  *     rows: 4
  * });
  *
  * @example <caption>Exemple 2 : Zone de description avec contrainte de longueur</caption>
- * const bio = new NInputTextArea({
+ * const bio = NInputTextArea.create({
  *     label: 'Biographie',
  *     maxLength: 500,
  *     required: true
@@ -53,18 +53,44 @@ export class NInputTextArea extends NInput {
      * @param {number} [options.minLength] - Longueur minimale autorisée.
      * @param {number} [options.maxLength] - Longueur maximale autorisée.
      *
+    /**
+     * Crée une instance brute de `NInputTextArea` sans initialisation.
+     *
+     * @constructor
+     *
      * @example <caption>Exemple 1 : Instanciation simple</caption>
-     * const area = new NInputTextArea({ label: 'Notes' });
+     * const area = NInputTextArea.create({ label: 'Notes' });
      *
      * @example <caption>Exemple 2 : Instanciation avec dimensions et valeur initiale</caption>
-     * const area = new NInputTextArea({
+     * const area = NInputTextArea.create({
      *     label: 'Description',
      *     rows: 6,
      *     cols: 40,
      *     value: 'Contenu initial'
      * });
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise la zone de texte multiligne et ses dimensions.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const area = NInputTextArea.create({ label: 'Notes' });
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputTextArea extends NInputTextArea {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -79,7 +105,7 @@ export class NInputTextArea extends NInput {
             ...inputOpts
         } = opts;
 
-        super({
+        super.init({
             input: true,
             inputTagName: 'textarea',
             ...inputOpts
@@ -156,6 +182,22 @@ export class NInputTextArea extends NInput {
             this.#isSyncing = false;
         }
         return this;
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputTextArea`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputTextArea} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const area = NInputTextArea.create({ label: 'Notes' });
+     *
+     * @example <caption>Exemple 2 : Création avec lignes</caption>
+     * const area = NInputTextArea.create({ label: 'Bio', rows: 4 });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

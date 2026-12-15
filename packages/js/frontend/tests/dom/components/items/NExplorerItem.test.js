@@ -2,10 +2,9 @@ import { describe, it, assert } from '../../../index.js';
 import { NCheckBox, NExplorerItem, NImage, NItem } from '../../../../index.js';
 
 describe('NExplorerItem (dom/components/items/NExplorerItem.js)', () => {
-    it('hérite de NItem, gère init(), autoInit, checkable et displayData()', () => {
-        const item = new NExplorerItem({
-            data: { id: 1, title: 'Contrat.pdf', resume: '240 Ko', image: '/doc.png' }
-        });
+    it('hérite de NItem, gère init(), checkable et displayData()', async () => {
+        const item = NExplorerItem.create();
+        item.setData({ id: 1, title: 'Contrat.pdf', resume: '240 Ko', image: '/doc.png' });
 
         assert.equal(item instanceof NItem, true);
         assert.equal(item.hasClass('n-exploreritem'), true);
@@ -24,13 +23,15 @@ describe('NExplorerItem (dom/components/items/NExplorerItem.js)', () => {
         assert.equal(item.isCheckable(), false);
 
         item.destroy();
-        assert.equal(item.isDestroyed, true);
 
-        // Mode sans éléments par défaut (autoInit: false)
-        const customItem = new NExplorerItem({
-            autoInit: false,
-            data: { id: 2, title: 'Brut' }
-        });
+        // Mode sans éléments par défaut via surcharge de init()
+        class CustomExplorerItem extends NExplorerItem {
+            init(options = {}) {
+                NItem.prototype.init.call(this, options);
+            }
+        }
+        const customItem = CustomExplorerItem.create();
+        customItem.setData({ id: 2, title: 'Brut' });
         assert.equal(customItem.getCheckTag(), null);
         assert.equal(customItem.getTitleTag(), null);
         assert.equal(customItem.element.children.length, 0);

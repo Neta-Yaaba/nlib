@@ -4,6 +4,8 @@
  * @description Classe utilitaire statique pour la validation, la sérialisation, la désérialisation et la manipulation de données JSON.
  */
 
+import { NNumber } from './NNumber.js';
+
 /**
  * @class NJson
  * @classdesc Utilitaire statique de validation, sérialisation et manipulation de structures JSON.
@@ -75,7 +77,7 @@ export class NJson {
             const keys = Object.keys(value).sort();
             for (let i = 0; i < keys.length; i++) {
                 const k = keys[i];
-                sorted[k] = NJson.#sortObjectKeys(value[k], seen);
+                NJson.#setOwnProperty(sorted, k, NJson.#sortObjectKeys(value[k], seen));
             }
             return sorted;
         } finally {
@@ -104,6 +106,32 @@ export class NJson {
         }
         const proto = Object.getPrototypeOf(value);
         return proto === null || proto === Object.prototype;
+    }
+
+    /**
+     * Définit une propriété de données propre sur un objet.
+     *
+     * @static
+     * @private
+     * @param {Object} target - Objet à mettre à jour.
+     * @param {string} key - Nom de la propriété.
+     * @param {any} value - Valeur de la propriété.
+     * @returns {Object} Objet mis à jour.
+     *
+     * @example <caption>Exemple 1 : Ajouter une propriété</caption>
+     * // Interne : #setOwnProperty({}, 'name', 'NLib') -> { name: 'NLib' }
+     *
+     * @example <caption>Exemple 2 : Préserver une clé spéciale</caption>
+     * // Interne : #setOwnProperty({}, '__proto__', 1) crée une propriété propre.
+     */
+    static #setOwnProperty(target, key, value) {
+        Object.defineProperty(target, key, {
+            configurable: true,
+            enumerable: true,
+            value,
+            writable: true
+        });
+        return target;
     }
 
     /**
@@ -210,6 +238,25 @@ export class NJson {
         }
         const proto = Object.getPrototypeOf(value);
         return proto === null || proto === Object.prototype;
+    }
+
+    /**
+     * Vérifie si une valeur est un objet simple.
+     *
+     * @static
+     * @method isPlainObject
+     * @param {any} value - Valeur à tester.
+     * @returns {boolean} `true` si `value` est un objet simple, sinon `false`.
+     *
+     * @example <caption>Exemple 1 : Objet simple</caption>
+     * console.log(NJson.isPlainObject({ id: 1 })); // true
+     *
+     * @example <caption>Exemple 2 : Tableau ou valeur non objet simple</caption>
+     * console.log(NJson.isPlainObject([1, 2])); // false
+     * console.log(NJson.isPlainObject(null));   // false
+     */
+    static isPlainObject(value) {
+        return NJson.#isPlainObject(value);
     }
 
     /**
@@ -361,7 +408,7 @@ export class NJson {
      * console.log(NJson.stringify(obj));
      */
     static stringify(value, options = {}) {
-        const fallback = options?.fallback ?? '';
+        const fallback = typeof options?.fallback === 'string' ? options.fallback : '';
         if (value === undefined || typeof value === 'function' || typeof value === 'symbol') {
             return fallback;
         }
@@ -370,10 +417,10 @@ export class NJson {
         const indent = pretty ? (options?.indent ?? 2) : 0;
         const sortKeys = options?.sortKeys ?? false;
 
-        const target = sortKeys ? NJson.#sortObjectKeys(value) : value;
         const ancestors = [];
 
         try {
+            const target = sortKeys ? NJson.#sortObjectKeys(value) : value;
             return JSON.stringify(
                 target,
                 function (key, val) {
@@ -533,15 +580,12 @@ export class NJson {
             const keys = Object.keys(source);
             for (let j = 0; j < keys.length; j++) {
                 const key = keys[j];
-                if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
-                    continue;
-                }
                 const srcVal = source[key];
-                const dstVal = result[key];
+                const dstVal = Object.prototype.hasOwnProperty.call(result, key) ? result[key] : undefined;
                 if (NJson.#isPlainObject(srcVal) && NJson.#isPlainObject(dstVal)) {
-                    result[key] = NJson.merge(dstVal, srcVal);
+                    NJson.#setOwnProperty(result, key, NJson.merge(dstVal, srcVal));
                 } else {
-                    result[key] = NJson.clone(srcVal);
+                    NJson.#setOwnProperty(result, key, NJson.clone(srcVal));
                 }
             }
         }
@@ -599,9 +643,6 @@ export class NJson {
                 }
                 current = current[resolvedIdx];
             } else {
-                if (k === '__proto__' || k === 'constructor' || k === 'prototype') {
-                    return fallback;
-                }
                 if (!Object.prototype.hasOwnProperty.call(current, k)) {
                     return fallback;
                 }
@@ -680,6 +721,9 @@ export class NJson {
      *
      * @example <caption>Exemple 2 : Depuis un tableau</caption>
      * console.log(NJson.getFloat({ rates: [1.5, 2.75] }, ['rates', 1])); // 2.75
+     *
+     * @example <caption>Exemple 3 : Rejeter une chaîne mal formée</caption>
+     * console.log(NJson.getFloat({ value: '12abc' }, 'value', -1)); // -1
      */
     static getFloat(data, path, fallback = 0.0) {
         const val = NJson.get(data, path, undefined);
@@ -687,12 +731,7 @@ export class NJson {
             return Number.isFinite(val) ? val : fallback;
         }
         if (typeof val === 'string') {
-            const normalized = val.trim().replace(',', '.');
-            if (normalized.length === 0) {
-                return fallback;
-            }
-            const parsed = Number.parseFloat(normalized);
-            return Number.isFinite(parsed) ? parsed : fallback;
+            return NNumber.toFloat(val, fallback);
         }
         return fallback;
     }
@@ -852,10 +891,43 @@ export class NJson {
      *
      * @example <caption>Exemple 2 : Index hors limites</caption>
      * console.log(NJson.has(['a', 'b'], 5)); // false
+     *
+     * @example <caption>Exemple 3 : Valeur présente et indéfinie</caption>
+     * console.log(NJson.has({ value: undefined }, 'value')); // true
      */
     static has(data, path) {
-        const sentinel = Symbol('not-found');
-        return NJson.get(data, path, sentinel) !== sentinel;
+        if (data === null || data === undefined || typeof data !== 'object') {
+            return false;
+        }
+        const keys = NJson.#normalizePath(path);
+        if (keys.length === 0) {
+            return false;
+        }
+
+        let current = data;
+        for (let i = 0; i < keys.length; i++) {
+            if (current === null || current === undefined || typeof current !== 'object') {
+                return false;
+            }
+
+            const key = keys[i];
+            let targetKey = key;
+            if (Array.isArray(current)) {
+                const index = Number(key);
+                if (!Number.isInteger(index)) {
+                    return false;
+                }
+                targetKey = index < 0 ? current.length + index : index;
+                if (targetKey < 0 || targetKey >= current.length) {
+                    return false;
+                }
+            }
+            if (!Object.prototype.hasOwnProperty.call(current, targetKey)) {
+                return false;
+            }
+            current = current[targetKey];
+        }
+        return true;
     }
 
     /**
@@ -877,6 +949,10 @@ export class NJson {
      * const obj = {};
      * NJson.set(obj, 'cle.cle.cle', 1);
      * NJson.set(obj, ['user', 1, 'name'], 'Neta');
+     *
+     * @example <caption>Exemple 3 : Dernier élément d'un tableau</caption>
+     * const users = [{ name: 'Ali' }];
+     * NJson.set(users, [-1, 'name'], 'Neta');
      */
     static set(data, path, value) {
         if (data === null || data === undefined || typeof data !== 'object') {
@@ -890,37 +966,48 @@ export class NJson {
         let current = data;
         for (let i = 0; i < keys.length - 1; i++) {
             const key = keys[i];
-            if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
-                return data;
-            }
             const nextKey = keys[i + 1];
             let targetKey = key;
-            if (Array.isArray(current) && /^-?\d+$/.test(key)) {
-                const idx = Number(key);
-                targetKey = idx < 0 ? current.length + idx : idx;
+            if (Array.isArray(current)) {
+                if (!/^-?\d+$/.test(key)) {
+                    return data;
+                }
+                const index = Number(key);
+                targetKey = index < 0 ? current.length + index : index;
+                if (targetKey < 0) {
+                    return data;
+                }
             }
 
-            if (
-                current[targetKey] === null ||
-                current[targetKey] === undefined ||
-                typeof current[targetKey] !== 'object'
-            ) {
-                current[targetKey] = /^\d+$/.test(String(nextKey)) ? [] : {};
+            const hasTarget = Object.prototype.hasOwnProperty.call(current, targetKey);
+            let next = hasTarget ? current[targetKey] : undefined;
+            if (next === null || next === undefined || typeof next !== 'object') {
+                if (/^-\d+$/.test(String(nextKey))) {
+                    return data;
+                }
+                next = /^\d+$/.test(String(nextKey)) ? [] : {};
+                if (Array.isArray(current)) {
+                    current[targetKey] = next;
+                } else {
+                    NJson.#setOwnProperty(current, targetKey, next);
+                }
             }
-            current = current[targetKey];
+            current = next;
         }
 
         const lastKey = keys[keys.length - 1];
-        if (lastKey !== '__proto__' && lastKey !== 'constructor' && lastKey !== 'prototype') {
-            let targetLastKey = lastKey;
-            if (Array.isArray(current) && /^-?\d+$/.test(lastKey)) {
-                const idx = Number(lastKey);
-                const resolvedIdx = idx < 0 ? current.length + idx : idx;
-                if (resolvedIdx >= 0) {
-                    targetLastKey = resolvedIdx;
-                }
+        if (Array.isArray(current)) {
+            if (!/^-?\d+$/.test(lastKey)) {
+                return data;
             }
-            current[targetLastKey] = value;
+            const index = Number(lastKey);
+            const targetIndex = index < 0 ? current.length + index : index;
+            if (targetIndex < 0) {
+                return data;
+            }
+            current[targetIndex] = value;
+        } else {
+            NJson.#setOwnProperty(current, lastKey, value);
         }
         return data;
     }
@@ -958,10 +1045,20 @@ export class NJson {
                 return false;
             }
             const k = keys[i];
-            if (k === '__proto__' || k === 'constructor' || k === 'prototype') {
+            let targetKey = k;
+            if (Array.isArray(current)) {
+                if (!/^-?\d+$/.test(k)) {
+                    return false;
+                }
+                const index = Number(k);
+                targetKey = index < 0 ? current.length + index : index;
+                if (targetKey < 0 || targetKey >= current.length) {
+                    return false;
+                }
+            }
+            if (!Object.prototype.hasOwnProperty.call(current, targetKey)) {
                 return false;
             }
-            const targetKey = Array.isArray(current) && /^\d+$/.test(k) ? Number(k) : k;
             current = current[targetKey];
         }
 
@@ -969,13 +1066,12 @@ export class NJson {
         if (!current || typeof current !== 'object') {
             return false;
         }
-        if (lastKey === '__proto__' || lastKey === 'constructor' || lastKey === 'prototype') {
-            return false;
-        }
-
-        if (Array.isArray(current) && /^-?\d+$/.test(String(lastKey))) {
-            const idx = Number(lastKey);
-            const resolvedIdx = idx < 0 ? current.length + idx : idx;
+        if (Array.isArray(current)) {
+            if (!/^-?\d+$/.test(String(lastKey))) {
+                return false;
+            }
+            const index = Number(lastKey);
+            const resolvedIdx = index < 0 ? current.length + index : index;
             if (resolvedIdx >= 0 && resolvedIdx < current.length) {
                 current.splice(resolvedIdx, 1);
                 return true;
@@ -1018,7 +1114,7 @@ export class NJson {
         for (let i = 0; i < keys.length; i++) {
             const k = keys[i];
             if (Object.prototype.hasOwnProperty.call(obj, k)) {
-                out[k] = obj[k];
+                NJson.#setOwnProperty(out, k, obj[k]);
             }
         }
         return out;
@@ -1050,7 +1146,7 @@ export class NJson {
         for (let i = 0; i < keys.length; i++) {
             const k = keys[i];
             if (!excluded.has(k)) {
-                out[k] = obj[k];
+                NJson.#setOwnProperty(out, k, obj[k]);
             }
         }
         return out;
@@ -1085,9 +1181,14 @@ export class NJson {
             const newKey = prefix ? `${prefix}${separator}${key}` : key;
 
             if (NJson.#isPlainObject(val) && Object.keys(val).length > 0) {
-                Object.assign(result, NJson.flatten(val, separator, newKey));
+                const flattened = NJson.flatten(val, separator, newKey);
+                const flattenedKeys = Object.keys(flattened);
+                for (let j = 0; j < flattenedKeys.length; j++) {
+                    const flattenedKey = flattenedKeys[j];
+                    NJson.#setOwnProperty(result, flattenedKey, flattened[flattenedKey]);
+                }
             } else {
-                result[newKey] = val;
+                NJson.#setOwnProperty(result, newKey, val);
             }
         }
         return result;
@@ -1165,6 +1266,53 @@ export class NJson {
         }
         return true;
     }
+
+    /**
+     * Parcourt de façon asynchrone les entrées d'un tableau ou d'un objet JSON.
+     *
+     * @static
+     * @async
+     * @method forEachAsync
+     * @param {Array|Object} data - Structure à parcourir.
+     * @param {Function} callback - Fonction asynchrone appelée pour chaque entrée `(value, keyOrIndex, source) => Promise<boolean|void>|boolean|void`.
+     * @returns {Promise<boolean>} `true` si le parcours a été exécuté, sinon `false`.
+     *
+     * @example <caption>Exemple 1 : Parcourir un tableau de façon asynchrone</caption>
+     * await NJson.forEachAsync(['a', 'b'], async (val, index) => {
+     *     console.log(index, val);
+     * });
+     *
+     * @example <caption>Exemple 2 : Arrêt anticipé sur un objet</caption>
+     * await NJson.forEachAsync({ host: 'localhost', port: 3306, ssl: true }, async (val, key) => {
+     *     console.log(key, val);
+     *     if (key === 'port') return false;
+     * });
+     */
+    static async forEachAsync(data, callback) {
+        if (typeof callback !== 'function' || data === null || typeof data !== 'object') {
+            return false;
+        }
+
+        if (Array.isArray(data)) {
+            for (let i = 0; i < data.length; i++) {
+                if ((await callback(data[i], i, data)) === false) {
+                    break;
+                }
+            }
+            return true;
+        }
+
+        const keys = Object.keys(data);
+        for (let i = 0; i < keys.length; i++) {
+            const key = keys[i];
+            if ((await callback(data[key], key, data)) === false) {
+                break;
+            }
+        }
+        return true;
+    }
+
+
 }
 
 export default NJson;

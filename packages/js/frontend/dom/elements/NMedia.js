@@ -19,7 +19,7 @@ import { NTag } from './NTag.js';
  * @see NVideo
  *
  * @example <caption>Exemple 1 : Instanciation directe</caption>
- * const media = new NMedia({ tagName: 'audio', src: '/sound.mp3', controls: true });
+ * const media = NMedia.create({ tagName: 'audio', src: '/sound.mp3', controls: true });
  *
  * @example <caption>Exemple 2 : Sous-classe spécialisée</caption>
  * class CustomAudio extends NMedia {
@@ -49,6 +49,25 @@ export class NMedia extends NTag {
      * Crée une nouvelle instance `NMedia`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Créer un média avec contrôles</caption>
+     * const m = NMedia.create({ tagName: 'video', src: '/clip.mp4', controls: true });
+     *
+     * @example <caption>Exemple 2 : Créer avec plusieurs sources</caption>
+     * const m = NMedia.create({
+     *     tagName: 'audio',
+     *     sources: [{ src: '/track.ogg', type: 'audio/ogg' }, { src: '/track.mp3', type: 'audio/mpeg' }]
+     * });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise la balise média (`<audio>` ou `<video>`) et applique les options de configuration.
+     *
+     * @method init
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou URL `src`.
      * @param {'audio'|'video'} [options.tagName='audio'] - Nom de la balise média (`'audio'` ou `'video'`).
      * @param {string} [options.src] - URL directe du flux média (mutuellement exclusif avec `sources` ; prioritaire si les deux sont fournis).
@@ -61,17 +80,20 @@ export class NMedia extends NTag {
      * @param {number} [options.playbackRate] - Vitesse de lecture initiale (`> 0`).
      * @param {string|null} [options.crossOrigin] - Politique CORS (`'anonymous'`, `'use-credentials'`).
      * @param {Array<{ src: string, type?: string }|string>} [options.sources] - Liste de sources `<source>` (utilisée uniquement si `src` est omis).
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Créer un média avec contrôles</caption>
-     * const m = new NMedia({ tagName: 'video', src: '/clip.mp4', controls: true });
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CustomMedia extends NMedia {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('custom-media');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Créer avec plusieurs sources</caption>
-     * const m = new NMedia({
-     *     tagName: 'audio',
-     *     sources: [{ src: '/track.ogg', type: 'audio/ogg' }, { src: '/track.mp3', type: 'audio/mpeg' }]
-     * });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const m = NMedia.create({ tagName: 'audio', src: '/clip.mp3', controls: true });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { src: options }
             : (options && typeof options === 'object' ? options : {});
@@ -82,7 +104,7 @@ export class NMedia extends NTag {
 
         const safeTag = NMedia.#ALLOWED_TAGS.has(rawTag) ? rawTag : 'audio';
 
-        super({ ...opts, tagName: safeTag });
+        super.init({ ...opts, tagName: safeTag });
 
         if (opts.controls !== undefined) {
             this.setControls(opts.controls);
@@ -133,7 +155,7 @@ export class NMedia extends NTag {
      * console.log(media.src);
      *
      * @example <caption>Exemple 2 : Média sans source</caption>
-     * console.log(new NMedia().src); // ''
+     * console.log(NMedia.create().src); // ''
      */
     get src() {
         return this.getAttr('src') ?? '';
@@ -161,7 +183,7 @@ export class NMedia extends NTag {
      * console.log(media.currentTime);
      *
      * @example <caption>Exemple 2 : Média neuf</caption>
-     * console.log(new NMedia().currentTime); // 0
+     * console.log(NMedia.create().currentTime); // 0
      */
     get currentTime() {
         return Number(this.element?.currentTime) || 0;
@@ -189,7 +211,7 @@ export class NMedia extends NTag {
      * console.log(media.duration);
      *
      * @example <caption>Exemple 2 : Avant chargement des métadonnées</caption>
-     * console.log(new NMedia().duration); // 0
+     * console.log(NMedia.create().duration); // 0
      */
     get duration() {
         const d = this.element?.duration;
@@ -231,7 +253,7 @@ export class NMedia extends NTag {
      * @returns {number}
      *
      * @example <caption>Exemple 1 : Vitesse par défaut</caption>
-     * console.log(new NMedia().playbackRate); // 1
+     * console.log(NMedia.create().playbackRate); // 1
      *
      * @example <caption>Exemple 2 : Vitesse accélérée</caption>
      * media.setPlaybackRate(1.5);
@@ -280,9 +302,7 @@ export class NMedia extends NTag {
         for (const child of this.children) {
             if (child.tagName === 'source') {
                 this.removeChild(child);
-                if (!child.isDestroyed) {
-                    child.destroy();
-                }
+                child.destroy();
             }
         }
         return this.setAttr('src', String(src));
@@ -303,11 +323,11 @@ export class NMedia extends NTag {
      * media.addSource('/track.ogg', 'audio/ogg').addSource('/track.mp3', 'audio/mpeg');
      */
     addSource(src, type) {
-        if (this.isDestroyed || typeof src !== 'string' || !src.trim()) {
+        if (typeof src !== 'string' || !src.trim()) {
             return this;
         }
         this.removeAttr('src');
-        const sourceTag = new NTag({
+        const sourceTag = NTag.create({
             tagName: 'source',
             attrs: {
                 src: src.trim(),
@@ -595,7 +615,7 @@ export class NMedia extends NTag {
      * @returns {boolean}
      *
      * @example <caption>Exemple 1 : État initial</caption>
-     * console.log(new NMedia().isPaused()); // true
+     * console.log(NMedia.create().isPaused()); // true
      *
      * @example <caption>Exemple 2 : Vérifier avant lecture</caption>
      * if (media.isPaused()) media.play();
@@ -650,11 +670,28 @@ export class NMedia extends NTag {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * media.destroy();
-     * console.log(media.isDestroyed); // true
      */
     destroy() {
         this.pause();
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NMedia`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou URL `src`.
+     * @returns {NMedia} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création par URL</caption>
+     * const media = NMedia.create('/sound.mp3');
+     *
+     * @example <caption>Exemple 2 : Création avec options</caption>
+     * const media = NMedia.create({ tagName: 'audio', src: '/sound.mp3', controls: true });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

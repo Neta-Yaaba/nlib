@@ -3,7 +3,7 @@ import { NAudio, NMedia, NTag } from '../../../index.js';
 
 describe('NAudio (dom/elements/NAudio.js)', () => {
     it('hérite de NTag, crée une balise audio et configure attributs, sources, volume et vitesse', () => {
-        const audio = new NAudio({
+        const audio = NAudio.create({
             controls: true,
             loop: true,
             muted: true,
@@ -46,15 +46,14 @@ describe('NAudio (dom/elements/NAudio.js)', () => {
         assert.equal(audio.isEnded(), false);
 
         audio.destroy();
-        assert.equal(audio.isDestroyed, true);
 
-        const fallbackMedia = new NMedia({ tagName: 'div' });
+        const fallbackMedia = NMedia.create({ tagName: 'div' });
         assert.equal(fallbackMedia.tagName, 'audio');
         fallbackMedia.destroy();
     });
 
     it('gère setSrc(null), stop() et destroy()', () => {
-        const audio = new NAudio('/sound.mp3');
+        const audio = NAudio.create('/sound.mp3');
         assert.equal(audio.src, '/sound.mp3');
 
         audio.setSrc(null).stop();
@@ -62,9 +61,8 @@ describe('NAudio (dom/elements/NAudio.js)', () => {
         assert.equal(audio.currentTime, 0);
 
         audio.destroy();
-        assert.equal(audio.isDestroyed, true);
 
-        const fallbackMedia = new NMedia({ tagName: 'div' });
+        const fallbackMedia = NMedia.create({ tagName: 'div' });
         assert.equal(fallbackMedia.tagName, 'audio');
         fallbackMedia.destroy();
     });

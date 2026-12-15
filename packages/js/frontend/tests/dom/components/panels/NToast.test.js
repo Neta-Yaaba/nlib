@@ -29,6 +29,5 @@ describe('NToast (dom/components/panels/NToast.js)', () => {
 
         toast.destroy();
         assert.equal(toast.showMessage('Ignoré'), toast);
-        assert.equal(toast.isDestroyed, true);
     });
 });

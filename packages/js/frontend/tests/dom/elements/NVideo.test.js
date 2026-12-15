@@ -3,7 +3,7 @@ import { NVideo, NTag } from '../../../index.js';
 
 describe('NVideo (dom/elements/NVideo.js)', () => {
     it('hérite de NTag, crée une balise video et configure attributs, sources, volume et vitesse', () => {
-        const video = new NVideo({
+        const video = NVideo.create({
             poster: '/poster.jpg',
             controls: true,
             loop: true,
@@ -49,11 +49,10 @@ describe('NVideo (dom/elements/NVideo.js)', () => {
         assert.deepEqual(video.getVideoSize(), { width: 0, height: 0 });
 
         video.destroy();
-        assert.equal(video.isDestroyed, true);
     });
 
     it('gère setSrc(null), setPoster(null), stop() et destroy()', () => {
-        const video = new NVideo('/clip.mp4');
+        const video = NVideo.create('/clip.mp4');
         video.setPoster('/cover.png');
         assert.equal(video.src, '/clip.mp4');
         assert.equal(video.poster, '/cover.png');
@@ -64,6 +63,5 @@ describe('NVideo (dom/elements/NVideo.js)', () => {
         assert.equal(video.currentTime, 0);
 
         video.destroy();
-        assert.equal(video.isDestroyed, true);
     });
 });

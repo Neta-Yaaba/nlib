@@ -3,7 +3,7 @@ import { NFilePicker, NTag } from '../../../index.js';
 
 describe('NFilePicker (dom/elements/NFilePicker.js)', () => {
     it('hérite de NTag, crée un input file et gère accept, multiple et getFiles', () => {
-        const fb = new NFilePicker({
+        const fb = NFilePicker.create({
             name: 'docs',
             accept: '.pdf,image/*',
             multiple: true,

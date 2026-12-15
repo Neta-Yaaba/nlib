@@ -1,5 +1,5 @@
 import { describe, it, assert } from '../../../index.js';
-import { NItem, NTag } from '../../../../index.js';
+import { NItem, NTag, NWindow } from '../../../../index.js';
 
 describe('NItem (dom/components/items/NItem.js)', () => {
     it('hérite de NTag, gère itemId, primaryKey, data, updateData et matchesData', () => {
@@ -11,11 +11,10 @@ describe('NItem (dom/components/items/NItem.js)', () => {
             }
         }
 
-        const item = new ProductItem({
+        const item = ProductItem.create({
             tagName: 'li',
-            primaryKey: 'ID',
-            data: { ID: 129, title: 'Initial', stock: 5 }
-        });
+            primaryKey: 'ID'
+        }).setData({ ID: 129, title: 'Initial', stock: 5 });
 
         assert.equal(item instanceof NTag, true);
         assert.equal(item.tagName, 'li');
@@ -46,20 +45,31 @@ describe('NItem (dom/components/items/NItem.js)', () => {
         assert.equal(item.displayData({ title: 'Ignoré' }), item);
     });
 
-    it('gère les états visuels, requestData() et notifyChange()', async () => {
+    it('gère les états visuels, requestData() et onNewJournal()', async () => {
         class AsyncItem extends NItem {
             async fetchData(params) {
-                return { id: params.id, name: 'Chargé' };
+                return { id: params[0].id, name: 'Chargé' };
             }
         }
 
-        const item = new AsyncItem({ autoUpdate: true, syncParams: { table: 'users' } });
+        const item = AsyncItem.create()
+            .setAutoUpdate(true)
+            .setJournalFilters([{ table: 'users' }, { invalid: true }]);
+        assert.deepEqual(item.getJournalFilters(), [{ table: 'users' }]);
+        item.setJournalFilters([{ table: 'orders', id: 10 }, { table: '' }]);
+        assert.deepEqual(item.getJournalFilters(), [{ table: 'orders', id: 10 }]);
+        item.setJournalFilters('invalid');
+        assert.deepEqual(item.getJournalFilters(), []);
         item.mount(document.body);
 
-        const res = await item.requestData({ id: 7 });
+        const res = await item.requestData([{ id: 7 }]);
         assert.deepEqual(res, { id: 7, name: 'Chargé' });
         assert.equal(item.getItemId(), 7);
         assert.equal(item.isLoading(), false);
+
+        const localRes = await item.requestData({ id: 9, name: 'Local' });
+        assert.deepEqual(localRes, { id: 9, name: 'Local' });
+        assert.equal(item.getItemId(), 9);
 
         item.setSelected(true).setDisabled(true);
         assert.equal(item.isSelected(), true);
@@ -67,17 +77,14 @@ describe('NItem (dom/components/items/NItem.js)', () => {
         assert.equal(item.hasClass('n-item--selected'), true);
         assert.equal(item.hasClass('n-item--disabled'), true);
 
-        const changes = [];
-        item.on('change', (e) => changes.push(e.eventId));
-        item.notifyChange(42, { table: 'users' });
-        assert.equal(item.getLastEventId(), 42);
-        assert.deepEqual(changes, [42]);
+        item.setJournalFilters([{ table: 'users' }]);
+        item.onNewJournal({ id: 42, journal: [{ table: 'users', recordId: 1 }] });
+        assert.equal(item.getJournalId(), 42);
 
         item.destroy();
-        assert.equal(await item.requestData({ id: 8 }), null);
     });
 
-    it('gère les accesseurs itemId/primaryKey, init(), applyLanguage() et notifyChange() différé', async () => {
+    it('gère les accesseurs itemId/primaryKey, init(), applyLanguage() et onNewJournal() différé', async () => {
         const events = [];
         class LifecycleItem extends NItem {
             init() {
@@ -89,7 +96,7 @@ describe('NItem (dom/components/items/NItem.js)', () => {
             }
         }
 
-        const item = new LifecycleItem({ data: { title: 'Sans ID', tag: 'alpha' } });
+        const item = LifecycleItem.create().setData({ title: 'Sans ID', tag: 'alpha' });
         await Promise.resolve();
 
         assert.equal(events.includes('init'), true);
@@ -107,12 +114,45 @@ describe('NItem (dom/components/items/NItem.js)', () => {
         item.applyLanguage();
         assert.equal(events.length > beforeCount, true);
 
-        // notifyChange différé lorsque l'élément est masqué
+        // onNewJournal différé lorsque l'élément est masqué
         item.hide();
-        item.notifyChange(101, { action: 'sync' });
-        assert.equal(item.getLastEventId(), null);
+        item.onNewJournal({ id: 101, journal: [{ table: 'users', recordId: 1 }] });
+        assert.equal(item.getJournalId(), null);
 
         item.destroy();
-        assert.equal(item.isDestroyed, true);
+    });
+
+    it('écoute newJournal sur getWindow() et déclenche onNewJournal()', () => {
+        const win = NWindow.create();
+        const received = [];
+        class WatchItem extends NItem {
+            onNewJournal(data) {
+                received.push(data);
+                return super.onNewJournal(data);
+            }
+        }
+
+        const item = WatchItem.create()
+            .setAutoUpdate(true)
+            .setJournalFilters([{ table: 'users', id: 5 }])
+            .mount(win.container);
+
+        win.emit('newJournal', { id: 12, journal: [{ table: 'users', recordId: 5 }] });
+        assert.equal(received.length, 1);
+        assert.equal(received[0].id, 12);
+
+        item.setAutoUpdate(false);
+        win.emit('newJournal', { id: 13, journal: [{ table: 'users', recordId: 5 }] });
+        assert.equal(received.length, 1);
+
+        item.setAutoUpdate(true);
+        win.emit('newJournal', { id: 14, journal: [{ table: 'users', recordId: 5 }] });
+        assert.equal(received.length, 2);
+
+        item.destroy();
+        win.emit('newJournal', { id: 15, journal: [{ table: 'users', recordId: 5 }] });
+        assert.equal(received.length, 2);
+
+        win.destroy();
     });
 });

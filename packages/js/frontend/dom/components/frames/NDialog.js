@@ -22,15 +22,15 @@ import { NFrame } from './NFrame.js';
  * @see NTag
  *
  * @example <caption>Exemple 1 : Dialogue simple avec titre et contenu</caption>
- * const dialog = new NDialog({
+ * const dialog = NDialog.create({
  *     headerTitle: 'Confirmation',
  *     headerBackButton: true,
  *     modal: true
  * });
- * dialog.getBodyTag()?.append(new NTag({ tagName: 'p', text: 'Voulez-vous continuer ?' }));
+ * dialog.getBodyTag()?.append(NTag.create({ tagName: 'p', text: 'Voulez-vous continuer ?' }));
  *
  * @example <caption>Exemple 2 : Dialogue en mode plein écran</caption>
- * const dialog = new NDialog({ sizeMax: true, headerTitle: 'Édition' });
+ * const dialog = NDialog.create({ sizeMax: true, headerTitle: 'Édition' });
  * dialog.on('headerback', () => dialog.destroy());
  */
 export class NDialog extends NFrame {
@@ -67,78 +67,67 @@ export class NDialog extends NFrame {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NDialog`.
+     * Crée une instance brute de `NDialog` sans initialisation.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
-     * @param {boolean} [options.sizeMax=false] - Étend le dialogue en mode taille maximale.
-     * @param {boolean} [options.modal=false] - Active le comportement modal.
-     * @param {boolean} [options.header=false] - Affiche l'en-tête.
-     * @param {string} [options.headerTitle] - Texte du titre d'en-tête (active automatiquement l'en-tête).
-     * @param {boolean} [options.headerBackButton=false] - Affiche le bouton retour d'en-tête.
-     * @param {boolean} [options.footer=false] - Affiche le pied de page.
-     * @param {string} [options.footerTitle] - Texte du titre de pied de page (active automatiquement le pied de page).
-     * @param {boolean} [options.footerBackButton=false] - Affiche le bouton retour de pied de page.
      *
      * @example <caption>Exemple 1 : Instanciation avec en-tête et pied de page</caption>
-     * const dialog = new NDialog({
-     *     headerTitle: 'Paramètres',
-     *     footerTitle: 'v1.0',
-     *     modal: true
-     * });
+     * const dialog = NDialog.create();
+     * dialog.enableHeader(true).enableHeaderTitle(true).setHeaderTitle('Paramètres');
      *
      * @example <caption>Exemple 2 : Instanciation minimale</caption>
-     * const dialog = new NDialog();
+     * const dialog = NDialog.create();
      * dialog.getBodyTag()?.setText('Contenu du dialogue');
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le dialogue et sa structure DOM.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const dialog = NDialog.create();
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomDialog extends NDialog {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
 
-        const {
-            sizeMax = false,
-            modal = false,
-            header = false,
-            headerTitle,
-            headerBackButton = false,
-            footer = false,
-            footerTitle,
-            footerBackButton = false,
-            ...frameOpts
-        } = opts;
-
-        super({ overlay: true, ...frameOpts });
+        super.init({ overlay: true, ...opts });
 
         this.addClass('n-dialog');
-        this.#buildDom();
 
-        if (sizeMax) {
-            this.setSizeMaxMode(true);
+        if (!this.#panelTag) {
+            this.#buildDom();
         }
-        if (modal) {
-            this.setModal(true);
-        }
-        if (header || headerBackButton || (NStr.isString(headerTitle) && !NStr.isEmpty(headerTitle))) {
-            this.enableHeader(true);
-        }
-        if (headerBackButton) {
-            this.enableHeaderBackButton(true);
-        }
-        if (NStr.isString(headerTitle) && !NStr.isEmpty(headerTitle)) {
-            this.enableHeaderTitle(true);
-            this.setHeaderTitle(headerTitle);
-        }
-        if (footer || footerBackButton || (NStr.isString(footerTitle) && !NStr.isEmpty(footerTitle))) {
-            this.enableFooter(true);
-        }
-        if (footerBackButton) {
-            this.enableFooterBackButton(true);
-        }
-        if (NStr.isString(footerTitle) && !NStr.isEmpty(footerTitle)) {
-            this.enableFooterTitle(true);
-            this.setFooterTitle(footerTitle);
-        }
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NDialog`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NDialog|null} Instance initialisée ou `null`.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const dialog = NDialog.create();
+     *
+     * @example <caption>Exemple 2 : Création avec nom de balise</caption>
+     * const dialog = NDialog.create('section');
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 
     // =========================================================================
@@ -150,12 +139,12 @@ export class NDialog extends NFrame {
      * @private
      */
     #buildDom() {
-        this.#panelTag = new NTag({
+        this.#panelTag = NTag.create({
             tagName: 'div',
             classes: ['n-dialog__panel']
         });
 
-        this.#bodyTag = new NTag({
+        this.#bodyTag = NTag.create({
             tagName: 'div',
             classes: ['n-dialog__body']
         });
@@ -189,7 +178,7 @@ export class NDialog extends NFrame {
      * @returns {NTag|null}
      *
      * @example <caption>Exemple 1 : Ajouter du contenu dans le corps</caption>
-     * dialog.getBodyTag()?.append(new NTag({ tagName: 'p', text: 'Bonjour' }));
+     * dialog.getBodyTag()?.append(NTag.create({ tagName: 'p', text: 'Bonjour' }));
      *
      * @example <caption>Exemple 2 : Vider le corps</caption>
      * dialog.getBodyTag()?.empty();
@@ -295,7 +284,7 @@ export class NDialog extends NFrame {
     enableHeader(enabled = true) {
         if (enabled) {
             if (!this.#headerTag && this.#panelTag) {
-                this.#headerTag = new NTag({
+                this.#headerTag = NTag.create({
                     tagName: 'div',
                     classes: ['n-dialog__header']
                 });
@@ -340,7 +329,7 @@ export class NDialog extends NFrame {
         if (enabled) {
             if (!this.#headerBackButtonTag) {
                 this.enableHeader(true);
-                const btn = new NButton({
+                const btn = NButton.create({
                     classes: ['n-dialog__header-back'],
                     text: '←',
                     attrs: { 'aria-label': 'Retour' }
@@ -406,7 +395,7 @@ export class NDialog extends NFrame {
         if (enabled) {
             if (!this.#headerTitleTag) {
                 this.enableHeader(true);
-                this.#headerTitleTag = new NTag({
+                this.#headerTitleTag = NTag.create({
                     tagName: 'span',
                     classes: ['n-dialog__header-title']
                 });
@@ -471,7 +460,7 @@ export class NDialog extends NFrame {
     enableFooter(enabled = true) {
         if (enabled) {
             if (!this.#footerTag && this.#panelTag) {
-                this.#footerTag = new NTag({
+                this.#footerTag = NTag.create({
                     tagName: 'div',
                     classes: ['n-dialog__footer']
                 });
@@ -516,7 +505,7 @@ export class NDialog extends NFrame {
         if (enabled) {
             if (!this.#footerBackButtonTag) {
                 this.enableFooter(true);
-                const btn = new NButton({
+                const btn = NButton.create({
                     classes: ['n-dialog__footer-back'],
                     text: '←',
                     attrs: { 'aria-label': 'Retour' }
@@ -582,7 +571,7 @@ export class NDialog extends NFrame {
         if (enabled) {
             if (!this.#footerTitleTag) {
                 this.enableFooter(true);
-                this.#footerTitleTag = new NTag({
+                this.#footerTitleTag = NTag.create({
                     tagName: 'span',
                     classes: ['n-dialog__footer-title']
                 });
@@ -642,7 +631,6 @@ export class NDialog extends NFrame {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * dialog.destroy();
-     * console.log(dialog.isDestroyed); // true
      */
     destroy() {
         if (this.#headerBackButtonTag && this.#onHeaderBackHandler) {

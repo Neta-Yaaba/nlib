@@ -3,7 +3,7 @@ import { NDataList, NOption, NPopup, NPanel } from '../../../../index.js';
 
 describe('NDataList (dom/components/panels/NDataList.js)', () => {
     it('hérite de NPopup, encapsule NPanel et émet itemselect', async () => {
-        const list = new NDataList({
+        const list = NDataList.create({
             autoMount: false,
             dataList: [
                 { id: 1, ITEM_TITLE: 'Alice', ITEM_VALUE: 'alice' },
@@ -36,6 +36,5 @@ describe('NDataList (dom/components/panels/NDataList.js)', () => {
         assert.equal(list.getItemCount(), 0);
 
         list.destroy();
-        assert.equal(list.isDestroyed, true);
     });
 });

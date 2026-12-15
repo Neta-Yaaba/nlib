@@ -1,5 +1,5 @@
 import { describe, it, assert } from '../index.js';
-import { NIDB, NIndexedDB } from '../../index.js';
+import { NIDB, NIndexedDB, NConfig } from '../../index.js';
 
 /**
  * Crée un mock léger en mémoire de l'API `indexedDB` pour tester `NIDB` sous Node.js.
@@ -236,6 +236,32 @@ function createMockIndexedDB() {
 }
 
 describe('NIDB (database/NIDB.js)', () => {
+    it('utilise le nom NConfig.name normalisé avant dbName', () => {
+        const previousDbName = NIDB.dbName;
+        const hadConfiguredName = NConfig.has('name');
+        const previousConfiguredName = NConfig.get('name');
+
+        try {
+            NIDB.close();
+            NIDB.dbName = 'nidb_config_fallback';
+            NConfig.set('name', 'My Application DB');
+            assert.equal(NIDB.instance.name, 'my_application_db');
+
+            NConfig.remove('name');
+            NIDB.dbName = 'nidb_config_fallback_2';
+            assert.equal(NIDB.instance.name, 'nidb_config_fallback_2');
+        } finally {
+            NIDB.close();
+            if (hadConfiguredName) {
+                NConfig.set('name', previousConfiguredName);
+            } else {
+                NConfig.remove('name');
+            }
+            NIDB.dbName = 'nidb_config_restore';
+            NIDB.dbName = previousDbName;
+        }
+    });
+
     it('expose les valeurs par défaut et permet de configurer dbName et version', () => {
         try {
             NIDB.dbName = 'nlib_db';
@@ -373,14 +399,17 @@ describe('NIDB (database/NIDB.js)', () => {
             assert.equal(await NIDB.count(), 3);
 
             const visited = [];
-            const visitedCount = await NIDB.cursor((data, key) => {
+            const visitedCount = await NIDB.cursor(async (data, key) => {
+                await Promise.resolve();
                 visited.push({ key, data });
+                if (visited.length === 2) {
+                    return false;
+                }
             });
-            assert.equal(visitedCount, 3);
+            assert.equal(visitedCount, 2);
             assert.deepEqual(visited, [
                 { key: 'k1', data: { v: 1 } },
-                { key: 'k2', data: { v: 2 } },
-                { key: 'k3', data: { v: 3 } }
+                { key: 'k2', data: { v: 2 } }
             ]);
 
             assert.equal(await NIDB.cursor(null), 0);

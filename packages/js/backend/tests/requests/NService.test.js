@@ -187,7 +187,7 @@ describe('NService (requests/NService.js)', () => {
             NService.configure({
                 id: 'sync_events',
                 url: 'https://api.nlib.dev/events',
-                lastId: 10,
+                lastId: '10',
                 persistLastId: true,
                 pollingInterval: 2000
             });
@@ -199,7 +199,7 @@ describe('NService (requests/NService.js)', () => {
             assert.equal(NService.activeDriver, null);
             assert.equal(['websocket', 'sse', 'polling'].includes(NService.driver), true);
 
-            const saved = await NService.saveLastId(25);
+            const saved = await NService.saveLastId('25');
             assert.equal(saved, true);
             assert.equal(NService.lastId, 25);
 
@@ -209,7 +209,7 @@ describe('NService (requests/NService.js)', () => {
             const loaded = await NService.loadLastId();
             assert.equal(loaded, 25);
 
-            await NService.resetLastId(0);
+            await NService.resetLastId('0');
             assert.equal(NService.lastId, 0);
 
             assert.equal(typeof NService.refreshId, 'function');
@@ -262,7 +262,7 @@ describe('NService (requests/NService.js)', () => {
             assert.equal(refreshed, 77);
             assert.equal(NService.lastId, 77);
 
-            const sent = await NService.send(80);
+            const sent = await NService.send('80');
             assert.equal(sent, true);
             assert.equal(NService.lastId, 88);
             assert.deepEqual(events, [77, 88]);
@@ -317,7 +317,7 @@ describe('NService (requests/NService.js)', () => {
                 id: 'ws_test',
                 url: 'https://api.nlib.dev/ws',
                 driver: 'websocket',
-                lastId: 10,
+                lastId: '10',
                 persistLastId: false
             });
             assert.equal(wsStart.ok, true);

@@ -20,7 +20,7 @@ import { NInputText } from './NInputText.js';
  * @see NDataList
  *
  * @example <caption>Exemple 1 : Champ longueur avec unités</caption>
- * const lengthInput = new NInputUnit({
+ * const lengthInput = NInputUnit.create({
  *     label: 'Longueur',
  *     unit: 'm',
  *     unitDataList: [
@@ -31,7 +31,7 @@ import { NInputText } from './NInputText.js';
  * });
  *
  * @example <caption>Exemple 2 : Changement d'unité par code</caption>
- * const weight = new NInputUnit({ label: 'Poids', value: '75' });
+ * const weight = NInputUnit.create({ label: 'Poids', value: '75' });
  * weight.setUnit('kg');
  */
 export class NInputUnit extends NInputText {
@@ -53,22 +53,45 @@ export class NInputUnit extends NInputText {
     /**
      * Crée une nouvelle instance `NInputUnit`.
      *
+    /**
+     * Crée une instance brute de `NInputUnit` sans initialisation.
+     *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
-     * @param {string} [options.unit=''] - Unité de mesure initiale.
-     * @param {NDataList|Array|boolean} [options.unitDataList] - Liste des unités disponibles.
      *
      * @example <caption>Exemple 1 : Instanciation avec unité par défaut</caption>
-     * const input = new NInputUnit({ label: 'Surface', unit: 'm²' });
+     * const input = NInputUnit.create({ label: 'Surface', unit: 'm²' });
      *
      * @example <caption>Exemple 2 : Instanciation avec liste d'unités</caption>
-     * const input = new NInputUnit({
+     * const input = NInputUnit.create({
      *     label: 'Durée',
      *     unit: 'min',
      *     unitDataList: [{ ITEM_TITLE: 'min', ITEM_VALUE: 'min' }, { ITEM_TITLE: 'h', ITEM_VALUE: 'h' }]
      * });
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le champ avec unité et sa liste déroulante éventuelle.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @param {string} [options.unit=''] - Unité de mesure initiale.
+     * @param {NDataList|Array|boolean} [options.unitDataList] - Liste des unités disponibles.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const input = NInputUnit.create({ label: 'Surface', unit: 'm²' });
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputUnit extends NInputUnit {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -79,7 +102,7 @@ export class NInputUnit extends NInputText {
             ...textOpts
         } = opts;
 
-        super(textOpts);
+        super.init(textOpts);
 
         this.addClass('n-inputunit');
 
@@ -211,7 +234,7 @@ export class NInputUnit extends NInputText {
     enableUnitDatalist(enabled = true, datalist = null) {
         if (enabled) {
             if (!this.#unitDatalistTag) {
-                const list = datalist instanceof NDataList ? datalist : new NDataList();
+                const list = datalist instanceof NDataList ? datalist : NDataList.create();
                 const onSelect = (ev) => this.onUnitItemSelect(ev?.detail?.item ?? ev?.item);
                 list.on('itemselect', onSelect);
                 this.#unitDatalistCleanupFns.push(() => list.off('itemselect', onSelect));
@@ -294,7 +317,7 @@ export class NInputUnit extends NInputText {
      * console.log(inputUnit.getUnitDataList());
      *
      * @example <caption>Exemple 2 : Absence de liste</caption>
-     * console.log(new NInputUnit().getUnitDataList()); // null
+     * console.log(NInputUnit.create().getUnitDataList()); // null
      */
     getUnitDataList() {
         return this.#unitDatalistTag ? this.#unitDatalistTag.getDataList() : null;
@@ -374,7 +397,6 @@ export class NInputUnit extends NInputText {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * inputUnit.destroy();
-     * console.log(inputUnit.isDestroyed); // true
      */
     destroy() {
         if (this.#unitButtonTag && this.#onUnitClickHandler) {
@@ -394,6 +416,22 @@ export class NInputUnit extends NInputText {
 
         this.#unitButtonTag = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputUnit`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputUnit} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const input = NInputUnit.create({ label: 'Poids', unit: 'kg' });
+     *
+     * @example <caption>Exemple 2 : Création avec valeur initiale</caption>
+     * const input = NInputUnit.create({ label: 'Longueur', unit: 'm', value: '12' });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

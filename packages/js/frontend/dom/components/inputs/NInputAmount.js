@@ -17,7 +17,7 @@ import { NInputUnit } from './NInputUnit.js';
  * @see NInputUnit
  *
  * @example <caption>Exemple 1 : Montant en euros avec 2 décimales</caption>
- * const amount = new NInputAmount({
+ * const amount = NInputAmount.create({
  *     label: 'Montant TTC',
  *     unit: '€',
  *     value: '1250.50'
@@ -25,7 +25,7 @@ import { NInputUnit } from './NInputUnit.js';
  * console.log(amount.getValue()); // '1250.50'
  *
  * @example <caption>Exemple 2 : Montant borné avec séparateurs personnalisés</caption>
- * const price = new NInputAmount({
+ * const price = NInputAmount.create({
  *     label: 'Prix',
  *     unit: 'USD',
  *     minValue: 0,
@@ -52,9 +52,24 @@ export class NInputAmount extends NInputUnit {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NInputAmount`.
+     * Crée une instance brute de `NInputAmount` sans initialisation.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Instanciation standard</caption>
+     * const amount = NInputAmount.create({ label: 'Total', unit: 'EUR' });
+     *
+     * @example <caption>Exemple 2 : Montant entier sans décimales</caption>
+     * const intAmount = NInputAmount.create({ label: 'Budget', decimalPlaces: 0, unit: 'XOF' });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le champ de saisie de montant et son formatage.
+     *
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
      * @param {number} [options.decimalPlaces=2] - Nombre de décimales affichées.
      * @param {string} [options.thousandSeparator=' '] - Séparateur de milliers.
@@ -62,14 +77,19 @@ export class NInputAmount extends NInputUnit {
      * @param {boolean} [options.allowNegative=false] - Autorise les montants négatifs.
      * @param {string} [options.prefix=''] - Préfixe affiché dans le champ.
      * @param {string} [options.suffix=''] - Suffixe affiché dans le champ.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instanciation standard</caption>
-     * const amount = new NInputAmount({ label: 'Total', unit: 'EUR' });
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const amount = NInputAmount.create({ label: 'Montant', unit: 'EUR' });
      *
-     * @example <caption>Exemple 2 : Montant entier sans décimales</caption>
-     * const intAmount = new NInputAmount({ label: 'Budget', decimalPlaces: 0, unit: 'XOF' });
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputAmount extends NInputAmount {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -85,7 +105,7 @@ export class NInputAmount extends NInputUnit {
             ...unitOpts
         } = opts;
 
-        super(unitOpts);
+        super.init(unitOpts);
 
         this.#decimalPlaces = Number.isFinite(Number(decimalPlaces)) && Number(decimalPlaces) >= 0
             ? Number(decimalPlaces)
@@ -106,7 +126,7 @@ export class NInputAmount extends NInputUnit {
             inputTag.setAttr('inputmode', 'decimal');
 
             this.#onAmountInputHandler = () => {
-                if (this.isDestroyed || !inputTag.element) return;
+                if (!inputTag.element) return;
                 this.formatMoneyInput(inputTag.element, this.#buildFormatOptions());
             };
             inputTag.on('input', this.#onAmountInputHandler, { capture: true });
@@ -311,7 +331,6 @@ export class NInputAmount extends NInputUnit {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * amount.destroy();
-     * console.log(amount.isDestroyed); // true
      */
     destroy() {
         const inputTag = this.getInputTag();
@@ -320,6 +339,22 @@ export class NInputAmount extends NInputUnit {
         }
         this.#onAmountInputHandler = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputAmount`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputAmount} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const amount = NInputAmount.create({ label: 'Montant', unit: 'EUR' });
+     *
+     * @example <caption>Exemple 2 : Création avec valeur initiale</caption>
+     * const amount = NInputAmount.create({ value: 1250.5, unit: 'USD' });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

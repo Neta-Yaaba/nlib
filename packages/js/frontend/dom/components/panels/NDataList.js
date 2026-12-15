@@ -21,7 +21,7 @@ import { NPanel } from './NPanel.js';
  * @see NOption
  *
  * @example <caption>Exemple 1 : Liste statique attachée à un champ</caption>
- * const list = new NDataList({
+ * const list = NDataList.create({
  *     indexedTag: inputTag,
  *     dataList: [
  *         { ID: 1, ITEM_TITLE: 'Alice', ITEM_VALUE: 'alice' },
@@ -32,7 +32,7 @@ import { NPanel } from './NPanel.js';
  * list.show(false);
  *
  * @example <caption>Exemple 2 : Liste alimentée par requête distante</caption>
- * const list = new NDataList({
+ * const list = NDataList.create({
  *     defaultRequestParams: { Type: 'GET_USERS' }
  * });
  * await list.requestDataList({ LIMIT: 20 });
@@ -72,21 +72,43 @@ export class NDataList extends NPopup {
      * Crée une nouvelle instance `NDataList`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Liste avec classe d'option par défaut</caption>
+     * const list = NDataList.create();
+     *
+     * @example <caption>Exemple 2 : Liste avec données initiales</caption>
+     * const list = NDataList.create({
+     *     dataList: [{ ITEM_TITLE: 'France', ITEM_VALUE: 'FR' }]
+     * });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise la liste flottante `NDataList`, son `NPanel` interne et ses écouteurs.
+     *
+     * @method init
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
      * @param {Function} [options.itemClass=NOption] - Classe d'élément instanciée par `NPanel`.
      * @param {Object|null} [options.defaultRequestParams=null] - Paramètres de requête par défaut.
      * @param {Object|string|null} [options.syncParams=null] - Paramètres de synchronisation temps réel.
      * @param {Array} [options.dataList] - Données initiales à afficher.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Liste avec classe d'option par défaut</caption>
-     * const list = new NDataList();
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CountryDataList extends NDataList {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('country-datalist');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Liste avec données initiales</caption>
-     * const list = new NDataList({
-     *     dataList: [{ ITEM_TITLE: 'France', ITEM_VALUE: 'FR' }]
-     * });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const list = NDataList.create({ autoMount: false });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -99,11 +121,11 @@ export class NDataList extends NPopup {
             ...popupOpts
         } = opts;
 
-        super(popupOpts);
+        super.init(popupOpts);
 
         this.addClass('n-datalist');
 
-        const panel = new NPanel({
+        const panel = NPanel.create({
             classes: ['n-datalist__panel'],
             itemClass,
             defaultRequestParams,
@@ -510,7 +532,6 @@ export class NDataList extends NPopup {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * list.destroy();
-     * console.log(list.isDestroyed); // true
      */
     destroy() {
         if (this.#panelTag) {
@@ -526,6 +547,24 @@ export class NDataList extends NPopup {
         this.#onUpdateDataListHandler = null;
         this.#onSearchEndHandler = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NDataList`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NDataList} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const list = NDataList.create();
+     *
+     * @example <caption>Exemple 2 : Création avec données</caption>
+     * const list = NDataList.create({ dataList: [{ ITEM_TITLE: 'France', ITEM_VALUE: 'FR' }] });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

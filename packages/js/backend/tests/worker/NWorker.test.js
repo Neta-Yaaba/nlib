@@ -17,11 +17,11 @@ describe('NWorker (worker/NWorker.js)', () => {
         const ready = await NWorker.init();
         assert.equal(ready, false);
 
-        const res = await NWorker.request('addition', { a: 15, b: 27 });
+        const res = await NWorker.requestWorker('addition', { a: 15, b: 27 });
         assert.equal(res.success, true);
         assert.equal(res.result, 42);
 
-        const factoryRes = await NWorker.request('factoryCalc', { x: 21 });
+        const factoryRes = await NWorker.requestWorker('factoryCalc', { x: 21 });
         assert.equal(factoryRes.success, true);
         assert.equal(factoryRes.result, 42);
 
@@ -30,7 +30,7 @@ describe('NWorker (worker/NWorker.js)', () => {
         assert.equal(typeof NWorker.isSupported, 'boolean');
         assert.equal(NWorker.pendingCount, 0);
 
-        const missingRes = await NWorker.request('unknown_action', {});
+        const missingRes = await NWorker.requestWorker('unknown_action', {});
         assert.equal(missingRes.success, false);
 
         NWorker.unregister('addition');
@@ -68,7 +68,7 @@ describe('NWorker (worker/NWorker.js)', () => {
             NWorker.destroy();
 
             const initPromise = NWorker.init({ url: 'mock-success.js' });
-            const pendingReq = NWorker.request('addition', { a: 1, b: 2 });
+            const pendingReq = NWorker.requestWorker('addition', { a: 1, b: 2 });
             const [ready, workerRes] = await Promise.all([initPromise, pendingReq]);
 
             assert.equal(ready, true);
@@ -94,7 +94,7 @@ describe('NWorker (worker/NWorker.js)', () => {
             globalThis.Worker = MockWorkerFail;
 
             const failInitPromise = NWorker.init({ url: 'mock-fail.js' });
-            const fallbackReq = NWorker.request('addition', { a: 20, b: 22 });
+            const fallbackReq = NWorker.requestWorker('addition', { a: 20, b: 22 });
             const [failReady, localRes] = await Promise.all([failInitPromise, fallbackReq]);
 
             assert.equal(failReady, false);
@@ -106,6 +106,78 @@ describe('NWorker (worker/NWorker.js)', () => {
             NWorker.destroy();
         } finally {
             globalThis.Worker = OriginalWorker;
+        }
+    });
+
+    it('limite le ping et respecte le timeout de request() pendant le handshake', async () => {
+        const OriginalWorker = globalThis.Worker;
+        const OriginalSetTimeout = globalThis.setTimeout;
+        let workerTerminated = false;
+        class MockWorkerNoPing {
+            postMessage() {}
+            terminate() {
+                workerTerminated = true;
+            }
+        }
+
+        try {
+            globalThis.Worker = MockWorkerNoPing;
+            globalThis.setTimeout = (callback, delay, ...args) => OriginalSetTimeout(
+                callback,
+                delay === 30000 ? 20 : delay,
+                ...args
+            );
+            NWorker.destroy();
+
+            const initPromise = NWorker.init({ url: 'mock-no-ping.js' });
+            const requestResult = await NWorker.requestWorker('addition', {}, null, 5);
+
+            assert.equal(requestResult.code, 'ERR_TIMEOUT');
+            assert.equal(requestResult.error, 'WORKER_TIMEOUT');
+            assert.equal(await initPromise, false);
+            assert.equal(workerTerminated, true);
+            assert.equal(NWorker.isRunning, false);
+        } finally {
+            globalThis.setTimeout = OriginalSetTimeout;
+            globalThis.Worker = OriginalWorker;
+            NWorker.destroy();
+        }
+    });
+
+    it('nettoie le timeout local lorsque le handler rejette', async () => {
+        const OriginalSetTimeout = globalThis.setTimeout;
+        const OriginalClearTimeout = globalThis.clearTimeout;
+        let requestTimer = null;
+        let requestTimerCleared = false;
+
+        try {
+            globalThis.setTimeout = (callback, delay, ...args) => {
+                const timer = OriginalSetTimeout(callback, delay, ...args);
+                if (delay >= 9000) {
+                    requestTimer = timer;
+                }
+                return timer;
+            };
+            globalThis.clearTimeout = (timer) => {
+                if (timer === requestTimer) {
+                    requestTimerCleared = true;
+                }
+                return OriginalClearTimeout(timer);
+            };
+            NWorker.destroy();
+            NWorker.register('rejectQuick', async () => {
+                throw new Error('expected failure');
+            });
+
+            const result = await NWorker.requestWorker('rejectQuick', {}, null, 10000);
+
+            assert.equal(result.code, 'WORKER_REQUEST_ERROR');
+            assert.equal(requestTimerCleared, true);
+        } finally {
+            globalThis.setTimeout = OriginalSetTimeout;
+            globalThis.clearTimeout = OriginalClearTimeout;
+            NWorker.unregister('rejectQuick');
+            NWorker.destroy();
         }
     });
 
@@ -137,48 +209,49 @@ describe('NWorker (worker/NWorker.js)', () => {
                 };
             };
 
-            const jsonRes = await NWorker.request('loadFile', { url: '/data.json', responseType: 'json', driver: 'fetch' });
+            const jsonRes = await NWorker.requestWorker('loadFile', { url: '/data.json', responseType: 'json', driver: 'fetch' });
             assert.equal(jsonRes.success, true);
             assert.equal(jsonRes.result.ok, true);
+            assert.equal(jsonRes.result.status, 200);
             assert.deepEqual(jsonRes.result.data, { ok: true });
 
-            const textRes = await NWorker.request('loadFile', { url: '/data.txt', responseType: 'text', driver: 'fetch' });
+            const textRes = await NWorker.requestWorker('loadFile', { url: '/data.txt', responseType: 'text', driver: 'fetch' });
             assert.equal(textRes.success, true);
             assert.equal(textRes.result.ok, true);
             assert.equal(textRes.result.data, '{"ok":true}');
 
-            const blobRes = await NWorker.request('loadFile', { url: '/data.bin', driver: 'fetch' });
+            const blobRes = await NWorker.requestWorker('loadFile', { url: '/data.bin', driver: 'fetch' });
             assert.equal(blobRes.success, true);
             assert.equal(blobRes.result.ok, true);
             assert.equal(blobRes.result.data instanceof Blob, true);
 
-            const abRes = await NWorker.request('loadFile', { url: '/data.bin', responseType: 'arrayBuffer', driver: 'fetch' });
+            const abRes = await NWorker.requestWorker('loadFile', { url: '/data.bin', responseType: 'arrayBuffer', driver: 'fetch' });
             assert.equal(abRes.success, true);
             assert.equal(abRes.result.data instanceof ArrayBuffer, true);
 
-            const bytesRes = await NWorker.request('loadFile', { url: '/data.bin', responseType: 'bytes', driver: 'fetch' });
+            const bytesRes = await NWorker.requestWorker('loadFile', { url: '/data.bin', responseType: 'bytes', driver: 'fetch' });
             assert.equal(bytesRes.success, true);
             assert.equal(bytesRes.result.data instanceof Uint8Array, true);
 
-            const errRes = await NWorker.request('loadFile', { url: '/missing', responseType: 'text', driver: 'fetch' });
+            const errRes = await NWorker.requestWorker('loadFile', { url: '/missing', responseType: 'text', driver: 'fetch' });
             assert.equal(errRes.success, true);
             assert.equal(errRes.result.ok, false);
             assert.equal(errRes.result.status, 404);
 
-            const invalidTypeRes = await NWorker.request('loadFile', { url: '/data.txt', responseType: 'xml', driver: 'fetch' });
+            const invalidTypeRes = await NWorker.requestWorker('loadFile', { url: '/data.txt', responseType: 'xml', driver: 'fetch' });
             assert.equal(invalidTypeRes.success, true);
             assert.equal(invalidTypeRes.result.ok, false);
             assert.equal(invalidTypeRes.result.error, 'INVALID_RESPONSE_TYPE');
 
             assert.equal(NWorker.has('headFile'), true);
-            const headRes = await NWorker.request('headFile', { url: '/data.json', driver: 'fetch' });
+            const headRes = await NWorker.requestWorker('headFile', { url: '/data.json', driver: 'fetch' });
             assert.equal(headRes.success, true);
             assert.equal(headRes.result.ok, true);
             assert.equal(headRes.result.status, 200);
             assert.equal(headRes.result.data, null);
             assert.equal(headRes.result.headers['content-type'], 'application/json');
 
-            const loadHeadRes = await NWorker.request('loadFile', { url: '/data.json', headOnly: true, driver: 'fetch' });
+            const loadHeadRes = await NWorker.requestWorker('loadFile', { url: '/data.json', headOnly: true, driver: 'fetch' });
             assert.equal(loadHeadRes.success, true);
             assert.equal(loadHeadRes.result.ok, true);
             assert.equal(loadHeadRes.result.data, null);
@@ -191,7 +264,7 @@ describe('NWorker (worker/NWorker.js)', () => {
         assert.equal(NWorker.has('addLanguage'), true);
         NLang.destroy();
 
-        const res = await NWorker.request('addLanguage', {
+        const res = await NWorker.requestWorker('addLanguage', {
             code: 'es',
             dictionary: { greeting: 'Hola' }
         });

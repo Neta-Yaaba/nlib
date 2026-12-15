@@ -10,21 +10,25 @@ import { NTag } from './NTag.js';
 /**
  * @class NImage
  * @extends NTag
- * @classdesc Représente un élément image avec gestion de la source, du texte alternatif traduisible et du repli sur erreur.
+ * @classdesc Représente un élément image avec gestion de la source, du texte alternatif et du repli sur erreur.
  *
  * @see NTag
  *
  * @example <caption>Exemple 1 : Instanciation rapide avec URL</caption>
- * const logo = new NImage('/assets/logo.png').setAlt('Logo NLib').mount('#header');
+ * const logo = NImage.create('/assets/logo.png').setAlt('Logo NLib').mount('#header');
  *
  * @example <caption>Exemple 2 : Image avec repli et chargement paresseux</caption>
- * const avatar = new NImage({
+ * const avatar = NImage.create({
  *     src: '/users/1.jpg',
  *     alt: 'Avatar',
  *     fallbackSrc: '/assets/default-avatar.png',
  *     loading: 'lazy',
  *     classes: ['rounded-full']
  * });
+ *
+ * @example <caption>Exemple 3 : Image traduisible avec chargement asynchrone</caption>
+ * const banner = NImage.create({ src: '/banner.webp', decoding: 'async' })
+ *     .setTextId('home.bannerAlt');
  */
 export class NImage extends NTag {
 
@@ -54,6 +58,22 @@ export class NImage extends NTag {
      * Crée une nouvelle instance `NImage`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Par chaîne URL</caption>
+     * const img = NImage.create('/banner.webp');
+     *
+     * @example <caption>Exemple 2 : Par objet d'options</caption>
+     * const img = NImage.create({ src: '/photo.jpg', alt: 'Photo', width: 320, height: 240 });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise la balise `<img>` et applique les options de configuration.
+     *
+     * @method init
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou URL `src`.
      * @param {string} [options.src] - URL de l'image.
      * @param {string} [options.alt=''] - Texte alternatif (`alt`).
@@ -63,19 +83,25 @@ export class NImage extends NTag {
      * @param {string|null} [options.crossOrigin] - Politique CORS (`'anonymous'`, `'use-credentials'`).
      * @param {number|string} [options.width] - Attribut `width`.
      * @param {number|string} [options.height] - Attribut `height`.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Par chaîne URL</caption>
-     * const img = new NImage('/banner.webp');
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class AvatarImage extends NImage {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('avatar');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Par objet d'options</caption>
-     * const img = new NImage({ src: '/photo.jpg', alt: 'Photo', width: 320, height: 240 });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const img = NImage.create({ src: '/photo.jpg', alt: 'Photo' });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { src: options }
             : (options && typeof options === 'object' ? options : {});
 
-        super({ ...opts, tagName: 'img' });
+        super.init({ ...opts, tagName: 'img' });
 
         this.addClass('n-image');
 
@@ -117,7 +143,7 @@ export class NImage extends NTag {
      * console.log(img.src);
      *
      * @example <caption>Exemple 2 : Image sans source</caption>
-     * console.log(new NImage().src); // ''
+     * console.log(NImage.create().src); // ''
      */
     get src() {
         return this.getAttr('src') ?? '';
@@ -145,7 +171,7 @@ export class NImage extends NTag {
      * console.log(img.alt);
      *
      * @example <caption>Exemple 2 : Image sans alt</caption>
-     * console.log(new NImage().alt); // ''
+     * console.log(NImage.create().alt); // ''
      */
     get alt() {
         return this.getAttr('alt') ?? '';
@@ -170,11 +196,11 @@ export class NImage extends NTag {
      * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire text sur une image</caption>
-     * const img = new NImage({ alt: 'Bannière' });
+     * const img = NImage.create({ alt: 'Bannière' });
      * console.log(img.text); // 'Bannière'
      *
      * @example <caption>Exemple 2 : Image sans alt</caption>
-     * console.log(new NImage().text); // ''
+     * console.log(NImage.create().text); // ''
      */
     get text() {
         return this.alt;
@@ -244,7 +270,7 @@ export class NImage extends NTag {
      * console.log(img.getTextId()); // 'brand.logoAlt'
      *
      * @example <caption>Exemple 2 : Image sans clé de traduction</caption>
-     * console.log(new NImage().getTextId()); // null
+     * console.log(NImage.create().getTextId()); // null
      */
     getTextId() {
         return this.getAltTextId();
@@ -260,7 +286,7 @@ export class NImage extends NTag {
      * console.log(img.getTextParams()); // { name: 'Madi' }
      *
      * @example <caption>Exemple 2 : Image sans paramètres</caption>
-     * console.log(new NImage().getTextParams()); // null
+     * console.log(NImage.create().getTextParams()); // null
      */
     getTextParams() {
         return this.getAttrTextParams('alt');
@@ -287,23 +313,24 @@ export class NImage extends NTag {
     }
 
     /**
-     * Définit le texte alternatif (`alt`).
+     * Définit le texte alternatif (`alt`) de l'image ou le retire si `null`.
      *
-     * @param {string|null} alt - Texte alternatif.
+     * @param {string|null} alt - Texte alternatif (`null` pour supprimer l'attribut).
      * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Définir un texte descriptif</caption>
      * img.setAlt('Photo de profil');
      *
-     * @example <caption>Exemple 2 : Marquer comme image décorative</caption>
+     * @example <caption>Exemple 2 : Marquer comme image décorative ou retirer l'attribut</caption>
      * img.setAlt('');
+     * img.setAlt(null);
      */
     setAlt(alt) {
-        return this.setAttr('alt', alt === null || alt === undefined ? '' : String(alt));
+        return super.setAlt(alt === null || alt === undefined ? null : String(alt));
     }
 
     /**
-     * Configure une URL de repli appliquée automatiquement lors d'un événement `'error'`.
+     * Configure une URL de repli appliquée automatiquement lors d'une erreur de chargement.
      *
      * @param {string|null} src - URL de repli (ou `null` pour désactiver).
      * @returns {this} L'instance courante pour chaînage.
@@ -315,13 +342,12 @@ export class NImage extends NTag {
      * img.setFallbackSrc(null);
      */
     setFallbackSrc(src) {
-        const hadFallback = Boolean(this.#fallbackSrc);
         this.#fallbackSrc = (typeof src === 'string' && src.trim()) ? src.trim() : null;
         this.#fallbackApplied = false;
 
-        if (this.#fallbackSrc && !hadFallback) {
+        if (this.#fallbackSrc && !this.hasListener('error', this.#handleErrorFallback)) {
             this.on('error', this.#handleErrorFallback);
-        } else if (!this.#fallbackSrc && hadFallback) {
+        } else if (!this.#fallbackSrc && this.hasListener('error', this.#handleErrorFallback)) {
             this.off('error', this.#handleErrorFallback);
         }
         return this;
@@ -385,7 +411,7 @@ export class NImage extends NTag {
     }
 
     /**
-     * Indique si l'image a terminé son chargement avec succès (`complete && naturalWidth > 0`).
+     * Indique si l'image a terminé son chargement avec succès.
      *
      * @returns {boolean}
      *
@@ -393,7 +419,7 @@ export class NImage extends NTag {
      * img.on('load', () => console.log(img.isLoaded())); // true
      *
      * @example <caption>Exemple 2 : Vérifier avant assignation de src</caption>
-     * console.log(new NImage().isLoaded()); // false
+     * console.log(NImage.create().isLoaded()); // false
      */
     isLoaded() {
         return Boolean(this.element?.complete && this.element?.naturalWidth > 0);
@@ -408,7 +434,7 @@ export class NImage extends NTag {
      * const { width, height } = img.getNaturalSize();
      *
      * @example <caption>Exemple 2 : Image non encore chargée</caption>
-     * console.log(new NImage().getNaturalSize()); // { width: 0, height: 0 }
+     * console.log(NImage.create().getNaturalSize()); // { width: 0, height: 0 }
      */
     getNaturalSize() {
         return {
@@ -418,7 +444,7 @@ export class NImage extends NTag {
     }
 
     /**
-     * Décode l'image de manière asynchrone via `HTMLImageElement.decode()` si disponible.
+     * Décode l'image de manière asynchrone avant son affichage.
      *
      * @returns {Promise<this>}
      *
@@ -431,7 +457,11 @@ export class NImage extends NTag {
      */
     async decode() {
         if (this.element && typeof this.element.decode === 'function') {
-            await this.element.decode();
+            try {
+                await this.element.decode();
+            } catch {
+
+            }
         }
         return this;
     }
@@ -446,7 +476,6 @@ export class NImage extends NTag {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * img.destroy();
-     * console.log(img.isDestroyed); // true
      */
     destroy() {
         this.#fallbackSrc = null;
@@ -454,12 +483,30 @@ export class NImage extends NTag {
         super.destroy();
     }
 
+    /**
+     * Crée et initialise une nouvelle instance de `NImage`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou URL `src`.
+     * @returns {NImage} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création par URL</caption>
+     * const img = NImage.create('/banner.webp');
+     *
+     * @example <caption>Exemple 2 : Création avec options</caption>
+     * const img = NImage.create({ src: '/photo.jpg', alt: 'Photo' });
+     */
+    static create(options = {}) {
+        return super.create(options);
+    }
+
     // =========================================================================
     // Méthodes privées (Helpers internes)
     // =========================================================================
 
     /**
-     * Gestionnaire interne appliquant `fallbackSrc` une seule fois sur erreur de chargement.
+     * Applique l'URL de repli lors d'une erreur de chargement de l'image.
      * @private
      *
      * @example <caption>Exemple 1 : Déclenchement automatique sur erreur</caption>
@@ -469,7 +516,7 @@ export class NImage extends NTag {
      * img.setSrc('/autre-image.png');
      */
     #handleErrorFallback = () => {
-        if (!this.isDestroyed && this.#fallbackSrc && !this.#fallbackApplied && this.src !== this.#fallbackSrc) {
+        if (this.#fallbackSrc && !this.#fallbackApplied && this.src !== this.#fallbackSrc) {
             this.#fallbackApplied = true;
             this.setAttr('src', this.#fallbackSrc);
         }

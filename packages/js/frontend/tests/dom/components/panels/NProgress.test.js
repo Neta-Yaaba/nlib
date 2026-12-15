@@ -3,8 +3,8 @@ import { NProgress, NTag } from '../../../../index.js';
 
 describe('NProgress (dom/components/panels/NProgress.js)', () => {
     it('peut être monté dans un conteneur et utilisé en mode global statique', () => {
-        const container = new NTag({ tagName: 'div' });
-        const localProgress = new NProgress();
+        const container = NTag.create({ tagName: 'div' });
+        const localProgress = NProgress.create();
         container.append(localProgress);
 
         assert.equal(localProgress instanceof NTag, true);
@@ -34,7 +34,6 @@ describe('NProgress (dom/components/panels/NProgress.js)', () => {
 
         localProgress.destroy();
         assert.equal(localProgress.showProgress('Ignoré'), localProgress);
-        assert.equal(localProgress.isDestroyed, true);
 
         assert.equal(NProgress.isShow(), false);
         const globalProgress = NProgress.show('Chargement...', 25);

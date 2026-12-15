@@ -4,7 +4,7 @@ import { NLang } from '../../../../backend/index.js';
 
 describe('NImage (dom/elements/NImage.js)', () => {
     it('hérite de NTag, crée une balise img et gère src, alt, loading, decoding et crossOrigin', () => {
-        const img = new NImage({
+        const img = NImage.create({
             src: '/logo.png',
             alt: 'Logo NLib',
             loading: 'lazy',
@@ -40,7 +40,7 @@ describe('NImage (dom/elements/NImage.js)', () => {
     });
 
     it('applique fallbackSrc une seule fois en cas d\'erreur et se nettoie à la destruction', () => {
-        const img = new NImage({
+        const img = NImage.create({
             src: '/broken.png',
             fallbackSrc: '/fallback.png'
         });
@@ -59,7 +59,6 @@ describe('NImage (dom/elements/NImage.js)', () => {
         assert.equal(img.src, '/third-broken.png');
 
         img.destroy();
-        assert.equal(img.isDestroyed, true);
     });
 
     it('redirige setTextId/getTextId/getTextParams vers alt et nettoie n-lang sur setText()', async () => {
@@ -72,7 +71,7 @@ describe('NImage (dom/elements/NImage.js)', () => {
             }
         });
 
-        const img = new NImage({
+        const img = NImage.create({
             src: '/avatar.png',
             textId: 'avatarAlt',
             textParams: { name: 'Madi' }

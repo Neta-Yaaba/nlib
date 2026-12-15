@@ -3,7 +3,7 @@ import { NInput, NInputSelect, NInputSelectDateTime } from '../../../../index.js
 
 describe('NInputSelectDateTime (dom/components/inputs/NInputSelectDateTime.js)', () => {
     it('hérite de NInput, gère les 6 NInputSelect et les modes date/time/datetime', () => {
-        const dt = new NInputSelectDateTime({
+        const dt = NInputSelectDateTime.create({
             label: 'Rendez-vous',
             inputType: 'datetime',
             value: '2026-09-15 14:30:45'
@@ -49,6 +49,5 @@ describe('NInputSelectDateTime (dom/components/inputs/NInputSelectDateTime.js)',
         assert.equal(dt.getInputSelectHourTag().getValue(), null);
 
         dt.destroy();
-        assert.equal(dt.isDestroyed, true);
     });
 });

@@ -30,6 +30,16 @@ import { NArray } from '../utils/NArray.js';
  * NConfig.configure({ apiKey: 'sec_123' });
  * NConfig.require(['apiKey']);
  * NConfig.freeze();
+ *
+ * @example <caption>Exemple 4 : Clés standards utilisées dans NLib</caption>
+ * NConfig.configure({
+ *     baseUrl: 'https://api.example.com', // {string} URL de base de l'application
+ *     name: 'MonApp',                     // {string} Nom de l'application
+ *     version: 1,                         // {int} Version de l'application
+ *     logDir: 'logs',                     // {string} Répertoire des fichiers de logs
+ *     uploadDir: 'uploads',               // {string} Répertoire local des fichiers uploadés
+ *     uploadUrl: 'https://cdn.example.com/uploads' // {string} URL pour télécharger un fichier qui a été uploadé
+ * });
  */
 export class NConfig {
 
@@ -163,11 +173,11 @@ export class NConfig {
      * console.log(NConfig.get(['api', 'timeout'], 5000)); // 5000
      */
     static get(path, fallback = undefined) {
-        if (!NConfig.#data) {
+        if (!NConfig.#data || !NConfig.has(path)) {
             return fallback;
         }
-        const value = NJson.get(NConfig.#data, path, fallback);
-        return NJson.isNJson(value) ? NJson.clone(value) : value;
+        const value = NJson.get(NConfig.#data, path);
+        return value !== null && typeof value === 'object' ? NJson.clone(value) : value;
     }
 
     /**
@@ -302,10 +312,11 @@ export class NConfig {
      * console.log(NConfig.getArray(['cors', 'missing'])); // []
      */
     static getArray(path, fallback = []) {
-        if (!NConfig.#data) {
+        if (!NConfig.#data || !NConfig.has(path)) {
             return fallback;
         }
-        return NJson.clone(NJson.getArray(NConfig.#data, path, fallback));
+        const value = NJson.get(NConfig.#data, path);
+        return NArray.isArray(value) ? NJson.clone(value) : fallback;
     }
 
     /**
@@ -325,10 +336,13 @@ export class NConfig {
      * console.log(NConfig.getObject('missingSection')); // {}
      */
     static getObject(path, fallback = {}) {
-        if (!NConfig.#data) {
+        if (!NConfig.#data || !NConfig.has(path)) {
             return fallback;
         }
-        return NJson.clone(NJson.getObject(NConfig.#data, path, fallback));
+        const value = NJson.get(NConfig.#data, path);
+        return NJson.isNJson(value) && !NArray.isArray(value)
+            ? NJson.clone(value)
+            : fallback;
     }
 
     // =========================================================================
@@ -358,7 +372,9 @@ export class NConfig {
         if (!NConfig.#data) {
             NConfig.#data = {};
         }
-        const stored = NJson.isNJson(value) ? NJson.clone(value) : value;
+        const stored = value !== null && typeof value === 'object'
+            ? NJson.clone(value)
+            : value;
         NJson.set(NConfig.#data, path, stored);
         return NConfig;
     }
@@ -525,6 +541,8 @@ export class NConfig {
         } else if (NStr.isString(requiredPaths) && !NStr.isEmpty(NStr.trim(requiredPaths))) {
             const parsed = NJson.parse(requiredPaths, null);
             paths = NArray.isArray(parsed) ? parsed : [NStr.trim(requiredPaths)];
+        } else if (!NArray.isArray(requiredPaths) && !NStr.isString(requiredPaths)) {
+            return false;
         }
         if (NArray.isEmpty(paths)) {
             return true;

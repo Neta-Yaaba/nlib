@@ -3,7 +3,7 @@ import { NColorPanel, NEditText, NTag } from '../../../../index.js';
 
 describe('NColorPanel (dom/components/panels/NColorPanel.js)', () => {
     it('gère les conversions HSV/RGB/HEX, les préréglages, la saisie HEX et valuechange', () => {
-        const panel = new NColorPanel({ value: '#395a86' });
+        const panel = NColorPanel.create({ value: '#395a86' });
 
         assert.equal(panel instanceof NTag, true);
         assert.equal(panel.hasClass('n-colorpanel'), true);
@@ -37,6 +37,5 @@ describe('NColorPanel (dom/components/panels/NColorPanel.js)', () => {
         assert.equal(panel.getContrastColor(20, 30, 40), '#ffffff');
 
         panel.destroy();
-        assert.equal(panel.isDestroyed, true);
     });
 });

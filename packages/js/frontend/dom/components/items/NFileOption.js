@@ -22,12 +22,12 @@ import { NOption } from './NOption.js';
  * @see NPopup
  *
  * @example <caption>Exemple 1 : Création d'une option de fichier</caption>
- * const fileOption = new NFileOption({
+ * const fileOption = NFileOption.create({
  *     data: { ID: 1, ITEM_TITLE: 'contrat.pdf', ITEM_TEXT: '420 Ko' }
  * });
  *
  * @example <caption>Exemple 2 : Personnalisation des icônes du menu</caption>
- * const fileOption = new NFileOption({
+ * const fileOption = NFileOption.create({
  *     data: { ITEM_TITLE: 'rapport.docx' },
  *     icons: {
  *         menu: '/icons/dots.png',
@@ -121,47 +121,58 @@ export class NFileOption extends NOption {
      * Crée une nouvelle instance `NFileOption`.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
-     * @param {Object} [options.icons] - Icônes personnalisées (`menu`, `moveTop`, `moveBottom`, `delete`).
-     * @param {boolean} [options.autoMountPopup=true] - Monte automatiquement le `NPopup` interne dans le DOM.
      *
-     * @example <caption>Exemple 1 : Instanciation standard</caption>
-     * const option = new NFileOption({
-     *     data: { ITEM_TITLE: 'facture.pdf', ITEM_TEXT: '1.1 Mo' }
-     * });
+     * @example <caption>Exemple 1 : Création standard</caption>
+     * const option = NFileOption.create().setData({ ITEM_TITLE: 'facture.pdf', ITEM_TEXT: '1.1 Mo' });
      *
-     * @example <caption>Exemple 2 : Instanciation avec popup non monté automatiquement</caption>
-     * const option = new NFileOption({
-     *     data: { ITEM_TITLE: 'archive.zip' },
-     *     autoMountPopup: false
-     * });
+     * @example <caption>Exemple 2 : Création par nom de balise</caption>
+     * const option = NFileOption.create('li');
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise les boutons d'actions et le popup contextuel de l'option de fichier.
+     *
+     * @method init
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CustomFileOption extends NFileOption {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('custom-fileoption');
+     *     }
+     * }
+     *
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const option = NFileOption.create('li');
+     */
+    init(options = {}) {
+        if (this.#actionsTag) {
+            return;
+        }
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
 
-        const {
-            icons = {},
-            autoMountPopup = true,
-            ...optionOpts
-        } = opts;
-
-        super(optionOpts);
-
+        super.init(opts);
         this.addClass('n-fileoption');
 
-        const menuIcon = icons?.menu ?? { type: 'emoji', value: '⋮', alt: 'Options' };
-        const moveTopIcon = icons?.moveTop ?? { type: 'emoji', value: '▲', alt: 'Monter' };
-        const moveBottomIcon = icons?.moveBottom ?? { type: 'emoji', value: '▼', alt: 'Descendre' };
-        const deleteIcon = icons?.delete ?? { type: 'emoji', value: '✕', alt: 'Supprimer' };
+        const menuIcon = { type: 'emoji', value: '⋮', alt: 'Options' };
+        const moveTopIcon = { type: 'emoji', value: '▲', alt: 'Monter' };
+        const moveBottomIcon = { type: 'emoji', value: '▼', alt: 'Descendre' };
+        const deleteIcon = { type: 'emoji', value: '✕', alt: 'Supprimer' };
 
-        this.#actionsTag = new NTag({
+        this.#actionsTag = NTag.create({
             tagName: 'div',
             classes: ['n-fileoption__actions']
         });
 
-        this.#optionButtonTag = new NButton({
+        this.#optionButtonTag = NButton.create({
             classes: ['n-fileoption__menu-button'],
             icon: menuIcon,
             disabled: this.isDisabled()
@@ -169,27 +180,26 @@ export class NFileOption extends NOption {
         this.#actionsTag.append(this.#optionButtonTag);
         this.append(this.#actionsTag);
 
-        this.#popupTag = new NPopup({
+        this.#popupTag = NPopup.create({
             classes: ['n-fileoption__popup'],
             indexedTag: this.#optionButtonTag,
             actionTag: this.#optionButtonTag,
             floatPositionX: 'leftright',
             floatPositionY: 'bottomtop',
             floatWidth: 50,
-            floatHeight: 'auto',
-            autoMount: autoMountPopup
+            floatHeight: 'auto'
         });
         this.#popupTag.setFloatMargin(-10, -10, 10, 10);
 
-        this.#moveToTopButton = new NButton({
+        this.#moveToTopButton = NButton.create({
             classes: ['n-fileoption__popup-button'],
             icon: moveTopIcon
         });
-        this.#moveToBottomButton = new NButton({
+        this.#moveToBottomButton = NButton.create({
             classes: ['n-fileoption__popup-button'],
             icon: moveBottomIcon
         });
-        this.#deleteButton = new NButton({
+        this.#deleteButton = NButton.create({
             classes: ['n-fileoption__popup-button', 'n-fileoption__popup-button--danger'],
             icon: deleteIcon
         });
@@ -200,7 +210,7 @@ export class NFileOption extends NOption {
             if (typeof event?.stopPropagation === 'function') {
                 event.stopPropagation();
             }
-            if (this.isDestroyed || this.isDisabled() || !this.#popupTag) {
+            if (this.isDisabled() || !this.#popupTag) {
                 return;
             }
             if (this.#popupTag.isShow()) {
@@ -430,7 +440,6 @@ export class NFileOption extends NOption {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * fileOption.destroy();
-     * console.log(fileOption.isDestroyed); // true
      */
     destroy() {
         if (this.#optionButtonTag && this.#onOptionClickHandler) {
@@ -460,6 +469,24 @@ export class NFileOption extends NOption {
         this.#actionsTag = null;
 
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NFileOption`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NFileOption} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const option = NFileOption.create().setData({ ITEM_TITLE: 'facture.pdf' });
+     *
+     * @example <caption>Exemple 2 : Création par nom de balise</caption>
+     * const option = NFileOption.create('li');
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

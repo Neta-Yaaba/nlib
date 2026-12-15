@@ -132,6 +132,7 @@ import './core/NEvent.test.js';
 
 // 2. log/
 import './log/NLog.test.js';
+import './log/NJournal.test.js';
 
 // 3. config/
 import './config/NConfig.test.js';

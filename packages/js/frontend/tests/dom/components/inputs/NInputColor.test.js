@@ -3,7 +3,7 @@ import { NButton, NColorPanel, NInputColor, NInputText, NPopup } from '../../../
 
 describe('NInputColor (dom/components/inputs/NInputColor.js)', () => {
     it('hérite de NInputText, embarque NColorPanel dans un NPopup et synchronise la couleur', () => {
-        const colorInput = new NInputColor({
+        const colorInput = NInputColor.create({
             label: 'Couleur',
             value: '#395a86'
         });
@@ -37,6 +37,5 @@ describe('NInputColor (dom/components/inputs/NInputColor.js)', () => {
         assert.equal(colorInput.getInputValue(), '');
 
         colorInput.destroy();
-        assert.equal(colorInput.isDestroyed, true);
     });
 });

@@ -317,7 +317,7 @@ function createMockIndexedDB() {
 
 describe('NIndexedDB (database/NIndexedDB.js)', () => {
     it('hérite de NObject et gère les options par défaut et personnalisées', async () => {
-        const db = new NIndexedDB();
+        const db = NIndexedDB.create();
         assert.equal(db instanceof NObject, true);
         assert.equal(NObject.isNObject(db), true);
         assert.equal(db.name, 'nlib_db');
@@ -327,7 +327,7 @@ describe('NIndexedDB (database/NIndexedDB.js)', () => {
         assert.equal(db.isDataEncrypted, false);
         assert.deepEqual(db.storeNames, []);
 
-        const custom = new NIndexedDB({
+        const custom = NIndexedDB.create({
             name: '  app_db  ',
             version: 2.9,
             encryptKey: true,
@@ -352,10 +352,9 @@ describe('NIndexedDB (database/NIndexedDB.js)', () => {
         globalThis.indexedDB = createMockIndexedDB();
 
         try {
-            const localKey = await NCrypto.generateLocalKey();
-            NCrypto.setLocalKey(localKey);
+            assert.ok(await NCrypto.encryptLocal('NIndexedDB test key'));
 
-            const db = new NIndexedDB({
+            const db = NIndexedDB.create({
                 name: 'test_idb',
                 version: 1,
                 stores: [
@@ -386,11 +385,11 @@ describe('NIndexedDB (database/NIndexedDB.js)', () => {
 
             // Chiffrement clé + donnée, préservation de type (42 vs '42') et remplacement sans doublon
             assert.equal(await db.add('products', { id: 42, secret: 'num' }, { encryptKey: true, encryptData: true }), 42);
-            assert.equal((await db.get('products', 42, { encryptKey: true })).id, 42);
+            assert.equal((await db.get('products', 42)).id, 42);
 
             await db.put('products', { id: 'sec_1', secret: 'v1' }, { encryptKey: true, encryptData: true });
             await db.put('products', { id: 'sec_1', secret: 'v2' }, { encryptKey: true, encryptData: true });
-            const secGet = await db.get('products', 'sec_1', { encryptKey: true });
+            const secGet = await db.get('products', 'sec_1');
             assert.equal(secGet.secret, 'v2');
 
             assert.equal(
@@ -407,15 +406,15 @@ describe('NIndexedDB (database/NIndexedDB.js)', () => {
             );
             const allKeys = await db.getAllKeys('products');
             assert.equal(allKeys.filter((k) => k === 'sec_1').length, 1);
-            assert.equal((await db.get('products', 'sec_1', { encryptKey: true })).secret, 'v3');
-            assert.equal(await db.count('products', 'sec_1', { encryptKey: true }), 1);
+            assert.equal((await db.get('products', 'sec_1')).secret, 'v3');
+            assert.equal(await db.count('products', 'sec_1'), 1);
 
             // Validation storeName vide / inexistant sur add et put
             assert.equal(await db.add('   ', { id: 'x' }), null);
             assert.equal(await db.put('unknown_store', { id: 'x' }), null);
 
-            // deleteMany avec clés chiffrées absentes -> retour 0 sans erreur
-            assert.equal(await db.deleteMany('products', ['inexistante'], { encryptKey: true }), 0);
+            // Une requête de suppression réussie compte même si la clé est absente.
+            assert.equal(await db.deleteMany('products', ['inexistante']), 1);
 
             // Curseur asynchrone avec déchiffrement et arrêt anticipé
             const visited = [];
@@ -423,13 +422,13 @@ describe('NIndexedDB (database/NIndexedDB.js)', () => {
                 await Promise.resolve();
                 visited.push({ key, val });
                 if (visited.length === 2) return false;
-            });
+            }, 'prev');
             assert.equal(visitedCount, 2);
             assert.equal(visited.length, 2);
 
             // deleteMany + clear + deleteDatabase
-            assert.equal(await db.deleteMany('products', ['sec_1', 'sec_2'], { encryptKey: true }), 2);
-            assert.equal(await db.delete('products', 42, { encryptKey: true }), true);
+            assert.equal(await db.deleteMany('products', ['sec_1', 'sec_2']), 4);
+            assert.equal(await db.delete('products', 42), true);
 
             assert.equal(await db.clear('products'), true);
             assert.equal(await db.count('products'), 0);

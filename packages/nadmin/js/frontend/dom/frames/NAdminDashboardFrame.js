@@ -2,7 +2,7 @@ import { NWorker, NLang, NJson } from '@nlib/js-backend';
 import { NFrame, NTag, NButton, NOption, NToast } from '@nlib/js-frontend';
 
 /**
- * Tableau de bord par défaut de `NAdminWindow` passant par `NWorker.request('request', ...)`.
+ * Tableau de bord par défaut de `NAdminWindow` passant par `NWorker.requestWorker('request', ...)`.
  *
  * @example
  * const dash = new NAdminDashboardFrame();
@@ -73,7 +73,7 @@ export class NAdminDashboardFrame extends NFrame {
         actions.append(
             new NButton({ textId: 'common.refresh' }).on('click', () => this.refresh()),
             new NButton({ textId: 'dashboard.logout' }).on('click', async () => {
-                await NWorker.request('request', { type: 'LOGOUT' });
+                await NWorker.requestWorker('request', { type: 'LOGOUT' });
                 this.getWindow().navigate('/login');
             })
         );
@@ -86,7 +86,7 @@ export class NAdminDashboardFrame extends NFrame {
     }
 
     /**
-     * Recharge la liste des tables via `NWorker.request('request', ...)`.
+     * Recharge la liste des tables via `NWorker.requestWorker('request', ...)`.
      *
      * @returns {Promise<void>}
      *
@@ -98,8 +98,8 @@ export class NAdminDashboardFrame extends NFrame {
      */
     async refresh() {
         const [sysRes, tablesRes] = await Promise.all([
-            NWorker.request('request', { type: 'SYSTEM' }),
-            NWorker.request('request', { type: 'TABLES' })
+            NWorker.requestWorker('request', { type: 'SYSTEM' }),
+            NWorker.requestWorker('request', { type: 'TABLES' })
         ]);
 
         if (NJson.getBoolean(sysRes, ['result', 'ok']) && this.#statusBanner) {

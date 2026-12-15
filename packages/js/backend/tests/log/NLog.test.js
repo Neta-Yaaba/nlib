@@ -19,11 +19,24 @@ function withVirtualFs(fn) {
     };
 
     const norm = (p) => String(p ?? '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const fileInfo = (path, entry) => {
+        const name = path.includes('/') ? path.slice(path.lastIndexOf('/') + 1) : path;
+        const directory = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+        return {
+            path,
+            name,
+            directory,
+            size: entry.content.length,
+            updatedAt: entry.updatedAt,
+            isFile: true,
+            isDirectory: false
+        };
+    };
 
     NDir.ensure = async (path) => {
         const clean = norm(path);
         dirs.add(clean);
-        return { ok: true, data: clean, error: null, code: null };
+        return { path: clean, name: clean, isDirectory: true };
     };
 
     NDir.listFiles = async (path) => {
@@ -44,7 +57,7 @@ function withVirtualFs(fn) {
                 });
             }
         }
-        return { ok: true, data: list, error: null, code: null };
+        return list;
     };
 
     NFile.exists = async (path) => files.has(norm(path));
@@ -53,29 +66,26 @@ function withVirtualFs(fn) {
         const clean = norm(path);
         const entry = files.get(clean);
         if (!entry) {
-            return { ok: false, data: null, error: 'Not found', code: 'ERR_NOT_FOUND' };
+            return null;
         }
-        return {
-            ok: true,
-            data: { path: clean, size: entry.content.length, updatedAt: entry.updatedAt },
-            error: null,
-            code: null
-        };
+        return fileInfo(clean, entry);
     };
 
     NFile.append = async (path, data) => {
         const clean = norm(path);
         const prev = files.get(clean)?.content ?? '';
         clock += 1;
-        files.set(clean, { content: prev + String(data ?? ''), updatedAt: clock });
-        return { ok: true, data: clean, error: null, code: null };
+        const entry = { content: prev + String(data ?? ''), updatedAt: clock };
+        files.set(clean, entry);
+        return fileInfo(clean, entry);
     };
 
     NFile.writeText = async (path, text) => {
         const clean = norm(path);
         clock += 1;
-        files.set(clean, { content: String(text ?? ''), updatedAt: clock });
-        return { ok: true, data: clean, error: null, code: null };
+        const entry = { content: String(text ?? ''), updatedAt: clock };
+        files.set(clean, entry);
+        return fileInfo(clean, entry);
     };
 
     NFile.readText = async (path) => files.get(norm(path))?.content ?? null;
@@ -85,17 +95,17 @@ function withVirtualFs(fn) {
         const d = norm(dst);
         const entry = files.get(s);
         if (!entry) {
-            return { ok: false, data: null, error: 'Not found', code: 'ERR_NOT_FOUND' };
+            return null;
         }
         files.delete(s);
         clock += 1;
-        files.set(d, { content: entry.content, updatedAt: clock });
-        return { ok: true, data: d, error: null, code: null };
+        const movedEntry = { content: entry.content, updatedAt: clock };
+        files.set(d, movedEntry);
+        return fileInfo(d, movedEntry);
     };
 
     NFile.delete = async (path) => {
-        files.delete(norm(path));
-        return { ok: true, data: null, error: null, code: null };
+        return files.delete(norm(path));
     };
 
     return Promise.resolve()
@@ -186,6 +196,7 @@ describe('NLog (log/NLog.js)', () => {
             const logs = await NLog.getLogs();
             assert.equal(logs.length >= 1, true);
             await NLog.clear();
+            assert.equal([...files.keys()].filter((p) => p.startsWith('logs_rot/rot-') && p.endsWith('.log')).length, 0);
             NLog.destroy();
         });
     });
@@ -317,36 +328,4 @@ describe('NLog (log/NLog.js)', () => {
         });
     });
 
-    it('gère le journal JSONL dans les fichiers avec rotation automatique', async () => {
-        await withVirtualFs(async ({ files }) => {
-            NLog.destroy();
-            NLog.setDirectory('logs_j', { journalPrefix: 'sync_journal', maxFileSize: 180, maxFiles: 3 });
-            assert.equal(NLog.getJournalPath(), 'logs_j/sync_journal.jsonl');
-
-            const ev1 = await NLog.recordJournal('users', '1', 'create', { id: 1, name: 'Alice' });
-            const ev2 = await NLog.recordJournal('users', '1', 'update', { id: 1, name: 'Alice 2' }, { id: 1, name: 'Alice' });
-            const ev3 = await NLog.recordJournal('posts', '10', 'create', { id: 10, title: 'Hello world' });
-            assert.equal(ev1.id, 1);
-            assert.equal(ev2.id, 2);
-            assert.equal(ev3.id, 3);
-            assert.equal(await NLog.getLatestJournalId(), 3);
-            assert.equal(await NLog.countJournal('users'), 2);
-            assert.equal((await NLog.getJournalAfter(1, 'users')).length, 1);
-
-            const journalFiles = [...files.keys()].filter((p) => p.startsWith('logs_j/sync_journal.') && p.endsWith('.jsonl'));
-            assert.equal(journalFiles.length <= 3, true);
-            assert.equal(journalFiles.length >= 2, true);
-
-            const jsonl = await NLog.exportJournal();
-            assert.equal(jsonl.split('\n').length >= 2, true);
-
-            await NLog.clearJournal('users');
-            assert.equal(await NLog.countJournal('users'), 0);
-
-            await NLog.clearJournal();
-            assert.equal(await NLog.countJournal(), 0);
-            assert.equal(await NLog.exportJournal(), '');
-            NLog.destroy();
-        });
-    });
 });

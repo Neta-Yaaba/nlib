@@ -85,4 +85,68 @@ describe('NStr (utils/NStr.js)', () => {
         assert.equal(uid.startsWith('usr_'), true);
         assert.equal(typeof NStr.uid(), 'string');
     });
+
+    it('fonctionne lorsque les méthodes sont appelées détachées de la classe', () => {
+        const equals = NStr.equals;
+        const slugify = NStr.slugify;
+        const uid = NStr.uid;
+        assert.equal(equals('a', 'a'), true);
+        assert.equal(slugify('A B'), 'a-b');
+        assert.equal(typeof uid('p_'), 'string');
+    });
+
+    it('ne lève jamais d\'exception sur un Symbol ou une valeur absente', () => {
+        const sym = Symbol('s');
+        assert.equal(NStr.truncate(sym, 3), '');
+        assert.equal(NStr.padStart(sym, 3, sym), '   ');
+        assert.equal(NStr.repeat(sym, 3), '');
+        assert.deepEqual(NStr.split(sym, ','), []);
+        assert.equal(NStr.splitAt('a,b', ',', sym, 'fb'), 'fb');
+        assert.equal(NStr.slugify('abc', []), 'abc');
+        assert.equal(NStr.slugify('abc', ''), 'abc');
+        assert.equal(NStr.random(sym), '');
+        assert.equal(NStr.indexOf(sym, 'a'), -1);
+    });
+
+    it('traite trim, truncate et mask sans dépasser les bornes', () => {
+        assert.equal(NStr.trim('dxd', 'a-z'), 'dxd');
+        assert.equal(NStr.trim('-x-', '-'), 'x');
+        assert.equal(NStr.trim('[x]', '[]'), 'x');
+        assert.equal(NStr.truncate('abcdef', 2), '..');
+        assert.equal(NStr.truncate('😀😀😀', 2, ''), '😀😀');
+        assert.equal(NStr.mask('1234', { visibleEnd: 4 }), '****');
+        assert.equal(NStr.mask('12345', { visibleStart: 'x', visibleEnd: 2 }), '***45');
+        assert.equal(NStr.mask('12345678', { visibleStart: 1, visibleEnd: 1, maskChar: '' }), '1******8');
+    });
+
+    it('renvoie les positions d\'origine dans indexOf', () => {
+        assert.equal(NStr.indexOf('œuf', 'uf', { ignoreAccents: true }), 1);
+        assert.equal(NStr.indexOf('İstanbul', 'stan', { caseSensitive: false }), 1);
+        assert.equal(NStr.indexOf('abcabc', 'b', { fromIndex: 2 }), 4);
+    });
+
+    it('conserve le texte littéral dans replace et replaceAll', () => {
+        assert.equal(NStr.replace('a', 'a', '$&'), '$&');
+        assert.equal(NStr.replace('a', /a/, '$&'), '$&');
+        assert.equal(NStr.replaceAll('a', 'a', '$&'), '$&');
+    });
+
+    it('inverse par graphème et garde les accents combinants', () => {
+        assert.equal(NStr.reverse('éa'), 'aé');
+        assert.equal(NStr.reverse('😀a'), 'a😀');
+    });
+
+    it('remplace les lettres sans décomposition et garde le slug en ASCII', () => {
+        assert.equal(NStr.removeAccents('Cœur & Straße Øresund'), 'Coeur & Strasse Oresund');
+        assert.equal(NStr.slugify('Øresund'), 'oresund');
+        assert.equal(NStr.slugify('Привет'), '');
+    });
+
+    it('borne les tailles et ignore les comptes invalides', () => {
+        assert.equal(NStr.random(Infinity).length, 4096);
+        assert.equal(NStr.uid('', 0).split('_')[1].length, 4);
+        assert.equal(NStr.repeat('a', -1), '');
+        assert.equal(NStr.isUuid('  f47ac10b-58cc-4372-a567-0e02b2c3d479  '), true);
+        assert.equal(NStr.equals(null, null), false);
+    });
 });

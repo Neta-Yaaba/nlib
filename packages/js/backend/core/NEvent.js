@@ -20,12 +20,12 @@ import NStr from '../utils/NStr.js';
  * obj.emit('updated', { value: 10 });
  *
  * @example <caption>Exemple 2 : Utiliser NEvent comme bus d'événements autonome</caption>
- * const bus = new NEvent();
+ * const bus = NEvent.create();
  * bus.on('message', (data) => console.log('Reçu :', data));
  * bus.emit('message', { texte: 'Bonjour NLib' });
  *
  * @example <caption>Exemple 3 : Désabonnement et nettoyage</caption>
- * const evt = new NEvent();
+ * const evt = NEvent.create();
  * const fn = () => console.log('Initialisé');
  * evt.on('pret', fn);
  * evt.emit('pret');
@@ -55,11 +55,11 @@ export class NEvent {
      * @constructor
      *
      * @example <caption>Exemple 1 : Création directe</caption>
-     * const evt = new NEvent();
+     * const evt = NEvent.create();
      * console.log(evt.listenerCount()); // 0
      *
      * @example <caption>Exemple 2 : Abonnement immédiat</caption>
-     * const evt = new NEvent().on('ping', () => console.log('pong'));
+     * const evt = NEvent.create().on('ping', () => console.log('pong'));
      * evt.emit('ping');
      */
     constructor() {
@@ -79,12 +79,12 @@ export class NEvent {
      * @returns {boolean} `true` si l'écouteur ou l'événement est présent, sinon `false`.
      *
      * @example <caption>Exemple 1 : Vérifier si un événement est écouté</caption>
-     * const evt = new NEvent();
+     * const evt = NEvent.create();
      * evt.on('message', () => {});
      * console.log(evt.has('message')); // true
      *
      * @example <caption>Exemple 2 : Vérifier une fonction précise</caption>
-     * const evt = new NEvent();
+     * const evt = NEvent.create();
      * const fn = () => {};
      * evt.on('message', fn);
      * console.log(evt.has('message', fn)); // true
@@ -108,12 +108,12 @@ export class NEvent {
      * @returns {number} Nombre d'écouteurs actifs.
      *
      * @example <caption>Exemple 1 : Compter les écouteurs d'un événement</caption>
-     * const evt = new NEvent();
+     * const evt = NEvent.create();
      * evt.on('log', () => {}).on('log', () => {});
      * console.log(evt.listenerCount('log')); // 2
      *
      * @example <caption>Exemple 2 : Compter tous les écouteurs</caption>
-     * const evt = new NEvent();
+     * const evt = NEvent.create();
      * evt.on('a', () => {}).on('b', () => {});
      * console.log(evt.listenerCount()); // 2
      */
@@ -138,12 +138,12 @@ export class NEvent {
      * @returns {string[]} Tableau des noms d'événements actifs.
      *
      * @example <caption>Exemple 1 : Lister les événements écoutés</caption>
-     * const evt = new NEvent();
+     * const evt = NEvent.create();
      * evt.on('open', () => {}).on('close', () => {});
      * console.log(evt.eventNames()); // ['open', 'close']
      *
      * @example <caption>Exemple 2 : Aucun événement enregistré</caption>
-     * const evt = new NEvent();
+     * const evt = NEvent.create();
      * console.log(evt.eventNames()); // []
      */
     eventNames() {
@@ -163,12 +163,12 @@ export class NEvent {
      * @returns {this} L'instance courante pour le chaînage.
      *
      * @example <caption>Exemple 1 : Écouter un événement personnalisé</caption>
-     * const evt = new NEvent();
+     * const evt = NEvent.create();
      * evt.on('message', (texte) => console.log('Reçu :', texte));
      * evt.emit('message', 'Bonjour NLib');
      *
      * @example <caption>Exemple 2 : Chaîner plusieurs abonnements</caption>
-     * const evt = new NEvent();
+     * const evt = NEvent.create();
      * evt.on('start', () => {}).on('stop', () => {});
      */
     on(event, callback) {
@@ -197,13 +197,13 @@ export class NEvent {
      * @returns {this} L'instance courante pour le chaînage.
      *
      * @example <caption>Exemple 1 : Retirer un écouteur spécifique</caption>
-     * const evt = new NEvent();
+     * const evt = NEvent.create();
      * const fn = () => console.log('Alarme !');
      * evt.on('alarme', fn);
      * evt.off('alarme', fn);
      *
      * @example <caption>Exemple 2 : Supprimer tous les écouteurs d'un événement</caption>
-     * const evt = new NEvent();
+     * const evt = NEvent.create();
      * evt.on('log', () => {}).on('log', () => {});
      * evt.off('log');
      * console.log(evt.has('log')); // false
@@ -236,12 +236,12 @@ export class NEvent {
      * @returns {this} L'instance courante pour le chaînage.
      *
      * @example <caption>Exemple 1 : Émettre un événement sans données</caption>
-     * const evt = new NEvent();
+     * const evt = NEvent.create();
      * evt.on('ping', () => console.log('pong'));
      * evt.emit('ping');
      *
      * @example <caption>Exemple 2 : Émettre un événement avec données</caption>
-     * const evt = new NEvent();
+     * const evt = NEvent.create();
      * evt.on('erreur', ({ code }) => console.log(`Erreur ${code}`));
      * evt.emit('erreur', { code: 500 });
      */
@@ -267,13 +267,13 @@ export class NEvent {
      * @returns {this} L'instance courante pour le chaînage.
      *
      * @example <caption>Exemple 1 : Nettoyer tous les écouteurs</caption>
-     * const evt = new NEvent();
+     * const evt = NEvent.create();
      * evt.on('a', () => {}).on('b', () => {});
      * evt.clear();
      * console.log(evt.listenerCount()); // 0
      *
      * @example <caption>Exemple 2 : Chaîner après clear()</caption>
-     * const evt = new NEvent().clear().on('nouveau', () => {});
+     * const evt = NEvent.create().clear().on('nouveau', () => {});
      */
     clear() {
         if (this.#listeners) {
@@ -315,7 +315,7 @@ export class NEvent {
      * @returns {boolean} `true` si `value` est une instance de `NEvent`, sinon `false`.
      *
      * @example <caption>Exemple 1 : Instance NEvent valide</caption>
-     * const bus = new NEvent();
+     * const bus = NEvent.create();
      * console.log(NEvent.isNEvent(bus)); // true
      *
      * @example <caption>Exemple 2 : Objet simple ou null</caption>

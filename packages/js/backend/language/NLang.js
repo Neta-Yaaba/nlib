@@ -7,14 +7,17 @@
  */
 
 import { NLog } from '../log/NLog.js';
+import { NArray } from '../utils/NArray.js';
 import { NJson } from '../utils/NJson.js';
+
+const isPlainObject = (value) => NJson.isNJson(value) && !NArray.isArray(value);
 
 /**
  * @class NLang
  * @classdesc Moteur statique d'internationalisation (i18n) de NLib.
  *
  * @example <caption>Exemple 1 : Initialisation avec dictionnaire par défaut et langues</caption>
- * await NLang.init({
+ * NLang.init({
  *     language: 'fr',
  *     defaults: { welcome: 'Welcome {name}', save: 'Save' },
  *     languages: {
@@ -31,6 +34,11 @@ import { NJson } from '../utils/NJson.js';
  * });
  * console.log(NLang.get('messages', { count: 3 })); // '3 messages'
  * console.log(NLang.get('auth.login')); // 'Connexion'
+ *
+ * @example <caption>Exemple 3 : Changer la langue active</caption>
+ * NLang.addLanguage('en', { hello: 'Hello' });
+ * NLang.setLanguage('en');
+ * console.log(NLang.get('hello')); // 'Hello'
  */
 export class NLang {
 
@@ -71,9 +79,8 @@ export class NLang {
     // =========================================================================
 
     /**
-     * Initialise le moteur avec la langue active, le dictionnaire par défaut et les langues fournies.
+     * Initialise le gestionnaire de traductions.
      *
-     * @async
      * @static
      * @method init
      * @param {Object} [options={}] - Options d'initialisation.
@@ -81,35 +88,35 @@ export class NLang {
      * @param {string[]|Set<string>|null} [options.availableLanguages] - Liste des codes de langue disponibles.
      * @param {Object} [options.defaults] - Dictionnaire par défaut utilisé en secours.
      * @param {Object<string, Object>} [options.languages] - Dictionnaires initiaux `{ [code]: dict }`.
-     * @returns {Promise<typeof NLang>} La classe `NLang` initialisée.
+     * @returns {typeof NLang} La classe `NLang` initialisée.
      *
      * @example <caption>Exemple 1 : Initialisation avec defaults et langues</caption>
-     * await NLang.init({
+     * NLang.init({
      *     language: 'fr',
      *     defaults: { save: 'Save', cancel: 'Cancel' },
      *     languages: { fr: { save: 'Enregistrer' } }
      * });
      *
      * @example <caption>Exemple 2 : Initialisation multilingue</caption>
-     * await NLang.init({
+     * NLang.init({
      *     language: 'en',
      *     availableLanguages: ['fr', 'en'],
      *     languages: { fr: { save: 'Enregistrer' }, en: { save: 'Save' } }
      * });
      */
-    static async init(options = {}) {
-        const opts = NJson.isPlainObject(options) ? options : {};
+    static init(options = {}) {
+        const opts = isPlainObject(options) ? options : {};
 
         const availableOpt = opts.availableLanguages !== undefined ? opts.availableLanguages : opts.availables;
         if (availableOpt !== undefined) {
             NLang.setAvailableLanguages(availableOpt);
         }
 
-        if (NJson.isPlainObject(opts.defaults)) {
+        if (isPlainObject(opts.defaults)) {
             NLang.setDefaults(opts.defaults);
         }
 
-        if (NJson.isPlainObject(opts.languages)) {
+        if (isPlainObject(opts.languages)) {
             for (const [code, dict] of Object.entries(opts.languages)) {
                 NLang.addLanguage(code, dict);
             }
@@ -154,7 +161,7 @@ export class NLang {
     }
 
     /**
-     * Modifie la langue active si le code est valide et enregistré.
+     * Définit la langue active.
      *
      * @static
      * @method setLanguage
@@ -186,7 +193,7 @@ export class NLang {
     }
 
     /**
-     * Définit la liste des codes de langue valides ou disponibles (`null` pour ne pas restreindre).
+     * Définit les langues disponibles.
      *
      * @static
      * @method setAvailableLanguages
@@ -215,6 +222,11 @@ export class NLang {
             }
         }
         NLang.#availableLanguages = normalized;
+        if (!normalized.has(NLang.#currentLanguage)) {
+            NLang.#currentLanguage = normalized.size > 0
+                ? normalized.values().next().value
+                : 'fr';
+        }
         return NLang;
     }
 
@@ -284,7 +296,7 @@ export class NLang {
     }
 
     /**
-     * Résout un code de langue (exact ou langue de base) vers un code disponible.
+     * Résout un code de langue parmi les langues disponibles.
      *
      * @static
      * @method resolveAvailableLanguage
@@ -310,7 +322,7 @@ export class NLang {
             return null;
         }
 
-        if (NJson.isPlainObject(candidates)) {
+        if (isPlainObject(candidates)) {
             const candidateSet = new Set();
             for (const key of Object.keys(candidates)) {
                 const keyNorm = NLang.#normalizeLanguageCode(key);
@@ -365,7 +377,7 @@ export class NLang {
     }
 
     /**
-     * Enregistre ou remplace le dictionnaire d'expressions par défaut utilisé en secours.
+     * Définit le dictionnaire par défaut.
      *
      * @static
      * @method setDefaults
@@ -379,7 +391,7 @@ export class NLang {
      * NLang.setDefaults({ auth: { login: 'Connexion' } });
      */
     static setDefaults(dictionary = {}) {
-        if (!NJson.isPlainObject(dictionary)) {
+        if (!isPlainObject(dictionary)) {
             return NLang;
         }
         NLang.#ensureDictionaries().set(NLang.#DEFAULT_LANG, dictionary);
@@ -404,7 +416,7 @@ export class NLang {
     }
 
     /**
-     * Ajoute ou remplace le dictionnaire d'une langue en mémoire.
+     * Enregistre un dictionnaire de langue.
      *
      * @static
      * @method addLanguage
@@ -428,7 +440,7 @@ export class NLang {
             NLog.warn(`NLang.addLanguage: La langue "${norm}" n'est pas dans la liste des langues disponibles.`);
             return NLang;
         }
-        if (!NJson.isPlainObject(dictionary)) {
+        if (!isPlainObject(dictionary)) {
             NLog.error(`NLang.addLanguage: Le dictionnaire pour "${norm}" doit être un objet.`);
             return NLang;
         }
@@ -438,7 +450,7 @@ export class NLang {
     }
 
     /**
-     * Supprime une langue et ses traductions (hors langue active).
+     * Supprime un dictionnaire de langue.
      *
      * @static
      * @method removeLanguage
@@ -475,9 +487,7 @@ export class NLang {
     // =========================================================================
 
     /**
-     * Récupère une expression traduite à partir de son identifiant (`'save'`, `'user.create'` ou `['user', 'create']`),
-     * avec support du pluriel (`zero`, `one`, `other` via `params.count`), repli sur le dictionnaire par défaut,
-     * puis sur une expression par défaut ponctuelle.
+     * Récupère une traduction à partir de sa clé.
      *
      * @static
      * @method get
@@ -495,7 +505,7 @@ export class NLang {
      */
     static get(key, params = {}, optionsOrDefault = {}) {
         const isDefaultStr = typeof optionsOrDefault === 'string';
-        const opts = !isDefaultStr && NJson.isPlainObject(optionsOrDefault) ? optionsOrDefault : {};
+        const opts = !isDefaultStr && isPlainObject(optionsOrDefault) ? optionsOrDefault : {};
         const defaultExpr = isDefaultStr
             ? optionsOrDefault
             : (typeof opts.default === 'string' ? opts.default : null);
@@ -565,7 +575,7 @@ export class NLang {
     // =========================================================================
 
     /**
-     * Alloue paresseusement la table des dictionnaires par langue.
+     * Retourne la table des dictionnaires.
      *
      * @static
      * @private
@@ -584,8 +594,7 @@ export class NLang {
     }
 
     /**
-     * Résout une clé (chaîne simple, pointée ou tableau de segments) dans un dictionnaire,
-     * avec sélection automatique de la forme plurielle (`zero`, `one`, `other`) si la valeur est un objet.
+     * Résout une clé de traduction dans un dictionnaire.
      *
      * @static
      * @private
@@ -603,9 +612,9 @@ export class NLang {
      * NLang.#resolveKey({ messages: { one: '1 msg', other: '{count} msgs' } }, 'messages', { count: 3 }); // '{count} msgs'
      */
     static #resolveKey(dict, key, params = {}, countParam = 'count') {
-        if (!NJson.isPlainObject(dict)) return undefined;
+        if (!isPlainObject(dict)) return undefined;
         let val = NJson.get(dict, key, undefined);
-        if (NJson.isPlainObject(val)) {
+        if (isPlainObject(val)) {
             const rawCount = params && typeof params === 'object' ? params[countParam] : undefined;
             const num = Number(rawCount);
             if (rawCount !== undefined && rawCount !== null && rawCount !== '' && Number.isFinite(num)) {
@@ -626,7 +635,7 @@ export class NLang {
     }
 
     /**
-     * Valide et normalise un code de langue selon les conventions BCP 47.
+     * Normalise un code de langue.
      *
      * @static
      * @private
@@ -643,9 +652,6 @@ export class NLang {
     static #normalizeLanguageCode(code) {
         if (typeof code !== 'string') return null;
         const cleaned = code.trim().replace(/_/g, '-');
-        if (!/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(cleaned)) {
-            return null;
-        }
         if (typeof Intl !== 'undefined' && typeof Intl.getCanonicalLocales === 'function') {
             try {
                 const canonical = Intl.getCanonicalLocales(cleaned);
@@ -655,6 +661,9 @@ export class NLang {
             } catch {
                 return null;
             }
+        }
+        if (!/^(?:[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*|x(?:-[a-zA-Z0-9]{1,8})+)$/i.test(cleaned)) {
+            return null;
         }
         const parts = cleaned.split('-');
         return parts
@@ -672,7 +681,7 @@ export class NLang {
     }
 
     /**
-     * Remplace en une seule passe les paramètres `{param}` dans une chaîne traduite.
+     * Interpole les paramètres d'une expression de traduction.
      *
      * @static
      * @private

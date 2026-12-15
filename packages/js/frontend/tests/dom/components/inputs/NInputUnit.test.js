@@ -3,7 +3,7 @@ import { NButton, NDataList, NInputText, NInputUnit } from '../../../../index.js
 
 describe('NInputUnit (dom/components/inputs/NInputUnit.js)', () => {
     it('hérite de NInputText, gère le bouton unité et la liste d\'unités', () => {
-        const field = new NInputUnit({
+        const field = NInputUnit.create({
             label: 'Longueur',
             unit: 'm',
             value: '12',
@@ -38,6 +38,5 @@ describe('NInputUnit (dom/components/inputs/NInputUnit.js)', () => {
         assert.equal(unitEvent.unit, 'cm');
 
         field.destroy();
-        assert.equal(field.isDestroyed, true);
     });
 });

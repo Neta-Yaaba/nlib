@@ -121,6 +121,9 @@ export class NCache {
      * console.log(NCache.getCacheName()); // 'site-v2'
      */
     static getCacheName() {
+        if(!NCache.#cacheName){
+            NCache.#cacheName = NStr.slugify(NConfig.getString('name','nlib-cache'),'_')+'_v'+NConfig.getInt('version',1);
+        }
         return NCache.#cacheName;
     }
 
@@ -139,6 +142,9 @@ export class NCache {
      * console.log(NCache.getHostDir()); // '/portal'
      */
     static getHostDir() {
+        if(!NCache.#hostDir){
+            NCache.#hostDir = NStr.trim(NConfig.getString('baseUrl',''));
+        }
         if (!NStr.isEmpty(NCache.#hostDir)) {
             return NCache.#hostDir;
         }
@@ -168,15 +174,15 @@ export class NCache {
      * console.log(nativeCache !== null);
      */
     static async openCache() {
-        if (!NCache.hasCacheApi() || NStr.isEmpty(NCache.#cacheName)) {
+        if (!NCache.hasCacheApi() || NStr.isEmpty(NCache.getCacheName())) {
             return null;
         }
         try {
-            return await globalThis.caches.open(NCache.#cacheName);
+            return await globalThis.caches.open(NCache.getCacheName());
         } catch (err) {
             NLog.error('NCache.openCache : Erreur lors de l\'ouverture du cache.', {
                 code: 'ERR_CACHE_OPEN',
-                cacheName: NCache.#cacheName,
+                cacheName: NCache.getCacheName(),
                 error: NJson.getString(err, 'message', String(err))
             });
             return null;
@@ -224,7 +230,7 @@ export class NCache {
         } catch (err) {
             NLog.error('NCache.put : Erreur lors de l\'enregistrement en cache.', {
                 code: 'ERR_CACHE_PUT',
-                cacheName: NCache.#cacheName,
+                cacheName: NCache.getCacheName(),
                 error: NJson.getString(err, 'message', String(err))
             });
             return false;
@@ -264,7 +270,7 @@ export class NCache {
         } catch (err) {
             NLog.error('NCache.match : Erreur lors de la lecture en cache.', {
                 code: 'ERR_CACHE_MATCH',
-                cacheName: NCache.#cacheName,
+                cacheName: NCache.getCacheName(),
                 error: NJson.getString(err, 'message', String(err))
             });
             return null;
@@ -372,12 +378,12 @@ export class NCache {
      * await NCache.deleteOldCaches();
      */
     static async deleteOldCaches() {
-        if (!NCache.hasCacheApi() || NStr.isEmpty(NCache.#cacheName)) {
+        if (!NCache.hasCacheApi() || NStr.isEmpty(NCache.getCacheName())) {
             return 0;
         }
         try {
             const keys = await globalThis.caches.keys();
-            const toDelete = keys.filter((k) => k !== NCache.#cacheName);
+            const toDelete = keys.filter((k) => k !== NCache.getCacheName());
             const results = await Promise.all(toDelete.map((k) => globalThis.caches.delete(k)));
             return NArray.count(results, Boolean);
         } catch {
@@ -400,11 +406,11 @@ export class NCache {
      * await NCache.deleteCache();
      */
     static async deleteCache() {
-        if (!NCache.hasCacheApi() || NStr.isEmpty(NCache.#cacheName)) {
+        if (!NCache.hasCacheApi() || NStr.isEmpty(NCache.getCacheName())) {
             return false;
         }
         try {
-            return await globalThis.caches.delete(NCache.#cacheName);
+            return await globalThis.caches.delete(NCache.getCacheName());
         } catch {
             return false;
         }

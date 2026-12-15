@@ -3,7 +3,7 @@ import { NEditTag, NInput, NInputTextFormatted } from '../../../../index.js';
 
 describe('NInputTextFormatted (dom/components/inputs/NInputTextFormatted.js)', () => {
     it('hérite de NInput, utilise NEditTag et gère la barre d outils de formatage', () => {
-        const editor = new NInputTextFormatted({
+        const editor = NInputTextFormatted.create({
             label: 'Contenu',
             placeholder: 'Rédigez...',
             value: '<p>Bonjour <b>NLib</b></p>'
@@ -36,6 +36,5 @@ describe('NInputTextFormatted (dom/components/inputs/NInputTextFormatted.js)', (
         assert.equal(boldBtn.isDisabled(), true);
 
         editor.destroy();
-        assert.equal(editor.isDestroyed, true);
     });
 });

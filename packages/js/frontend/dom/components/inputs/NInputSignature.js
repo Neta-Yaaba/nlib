@@ -19,7 +19,7 @@ import { NInputImage } from './NInputImage.js';
  * @see NSignatureDialog
  *
  * @example <caption>Exemple 1 : Champ signature avec zone d'indication</caption>
- * const sign = new NInputSignature({
+ * const sign = NInputSignature.create({
  *     label: 'Signature du client',
  *     imageHint: 'Cliquez pour signer',
  *     optionButton: true,
@@ -27,7 +27,7 @@ import { NInputImage } from './NInputImage.js';
  * });
  *
  * @example <caption>Exemple 2 : Champ signature initialisé avec une image</caption>
- * const sign = new NInputSignature({
+ * const sign = NInputSignature.create({
  *     label: 'Signature',
  *     value: '/uploads/signature.png'
  * });
@@ -45,22 +45,54 @@ export class NInputSignature extends NInputImage {
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
      *
      * @example <caption>Exemple 1 : Instanciation simple</caption>
-     * const signature = new NInputSignature({ label: 'Signature' });
+     * const signature = NInputSignature.create({ label: 'Signature' });
      *
      * @example <caption>Exemple 2 : Instanciation avec hint et menu contextuel</caption>
-     * const signature = new NInputSignature({
+     * const signature = NInputSignature.create({
      *     label: 'Bon pour accord',
      *     imageHint: 'Signer ici',
      *     optionButton: true,
      *     popupOptions: true
      * });
      */
-    constructor(options = {}) {
+    /**
+     * Crée une instance brute de `NInputSignature` sans initialisation.
+     *
+     * @constructor
+     *
+     * @example <caption>Exemple 1 : Instanciation simple</caption>
+     * const signature = NInputSignature.create({ label: 'Signature' });
+     *
+     * @example <caption>Exemple 2 : Instanciation avec menu d'options</caption>
+     * const signature = NInputSignature.create({ label: 'Validation', optionButton: true, popupOptions: true });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le champ de signature manuscrite.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const signature = NInputSignature.create({ label: 'Signature' });
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputSignature extends NInputSignature {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
 
-        super({
+        super.init({
             ...opts,
             captureMode: false
         });
@@ -180,10 +212,8 @@ export class NInputSignature extends NInputImage {
             });
         }
 
-        const dialog = new NSignatureDialog({
-            ...(postData.value !== undefined ? { value: postData.value } : {}),
-            responseFunction
-        });
+        const dialog = NSignatureDialog.create();
+        dialog.setResponseFunction(responseFunction);
         dialog.onActivate({ postData });
         dialog.show();
         return dialog;
@@ -205,6 +235,22 @@ export class NInputSignature extends NInputImage {
      */
     setCaptureMode(captureMode = false) {
         return super.setCaptureMode(false);
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputSignature`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputSignature} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const signature = NInputSignature.create({ label: 'Signature' });
+     *
+     * @example <caption>Exemple 2 : Création avec menu d'options</caption>
+     * const signature = NInputSignature.create({ label: 'Accord', optionButton: true });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

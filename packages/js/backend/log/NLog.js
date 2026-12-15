@@ -7,10 +7,12 @@
 import { NJson } from '../utils/NJson.js';
 import { NDate } from '../utils/NDate.js';
 import { NStr } from '../utils/NStr.js';
+import { NArray } from '../utils/NArray.js';
+import NConfig from '../config/NConfig.js';
 
 /**
  * @class NLog
- * @classdesc Gestionnaire statique de journalisation, de capture d'erreurs et de consultation des journaux.
+ * @classdesc Gestionnaire statique de journalisation, de capture d'erreurs et de consultation des logs.
  *
  * @example <caption>Exemple 1 : Journalisation avec affichage console</caption>
  * NLog.setConsoleEnabled(true);
@@ -91,53 +93,39 @@ export class NLog {
     static #traceEnabled = true;
 
     /**
-     * Chemin optionnel vers un fichier de log unique.
-     * @type {string|null}
-     * @private
-     */
-    static #filePath = null;
-
-    /**
-     * Répertoire de stockage et de rotation automatique des fichiers de log et du journal.
+     * Répertoire de stockage et de rotation automatique des fichiers de log.
      * @type {string|null}
      * @private
      */
     static #directory = null;
 
     /**
-     * Préfixe des fichiers de log générés dans `#logDirectory`.
+     * Préfixe des fichiers de log générés dans `#directory`.
      * @type {string}
      * @private
      */
     static #logFilePrefix = 'nlib';
 
     /**
-     * Préfixe des fichiers JSONL générés pour le journal dans `#logDirectory`.
-     * @type {string}
-     * @private
-     */
-    static #journalPrefix = 'nlib_journal';
-
-    /**
-     * Taille maximale en octets avant rotation d'un fichier de log ou de journal (`5 Mo` par défaut).
+     * Taille maximale en octets avant rotation d'un fichier de log (`5 Mo` par défaut).
      * @type {number}
      * @private
      */
     static #maxFileSizeBytes = 5242880;
 
     /**
-     * Nombre maximal de fichiers conservés lors de la rotation (`30` par défaut).
+     * Nombre maximal de fichiers de log conservés lors de la rotation (`30` par défaut).
      * @type {number}
      * @private
      */
     static #maxFiles = 30;
 
     /**
-     * Compteur séquentiel d'identifiant unique local pour chaque log.
+     * Dernier identifiant de log généré à partir du timestamp.
      * @type {number}
      * @private
      */
-    static #sequenceId = 0;
+    static #lastLogId = 0;
 
     /**
      * Indique si la capture globale est active.
@@ -173,13 +161,6 @@ export class NLog {
      * @private
      */
     static #originalConsole = null;
-
-    /**
-     * Compteur séquentiel des entrées du journal JSONL.
-     * @type {number}
-     * @private
-     */
-    static #journalSequence = 0;
 
     /**
      * Références des écouteurs globaux enregistrés pour désinstallation.
@@ -446,7 +427,7 @@ export class NLog {
                 : (NLog.#LEVEL_NAMES[String(level).toLowerCase()] ?? NLog.LEVEL.INFO);
             const levelLabel = this.#getLevelLabel(levelNum);
 
-            const meta = NJson.isPlainObject(extra) ? extra : {};
+            const meta = NJson.isNJson(extra) && !NArray.isArray(extra) ? extra : {};
             let stack = NJson.get(meta, 'stack', null);
             let code = NJson.get(meta, 'code', null);
             let caller = NJson.get(meta, 'caller', null);
@@ -478,10 +459,10 @@ export class NLog {
                 ? context
                 : null;
 
-            this.#sequenceId += 1;
+            this.#lastLogId = Math.max(NDate.timestamp(), this.#lastLogId + 1);
 
             const entry = {
-                id: this.#sequenceId,
+                id: this.#lastLogId,
                 timestamp: NDate.now(),
                 level: levelLabel,
                 levelNum,
@@ -498,7 +479,7 @@ export class NLog {
                 this.#printToConsole(entry);
             }
 
-            if (!this.#isWritingFile && (this.#directory !== null || this.#filePath !== null)) {
+            if (!this.#isWritingFile && this.getDirectory() !== null) {
                 this.#enqueueWrite(() => this.#appendLogToFile(entry));
             }
 
@@ -524,65 +505,22 @@ export class NLog {
     // =========================================================================
 
     /**
-     * Définit le chemin d'un fichier unique de logs.
-     *
-     * @static
-     * @method setFilePath
-     * @param {string|null} path - Chemin du fichier ou `null` pour désactiver.
-     * @returns {typeof NLog} La classe `NLog`.
-     *
-     * @example <caption>Exemple 1 : Définir un fichier de log</caption>
-     * NLog.setFilePath('logs/app.log');
-     *
-     * @example <caption>Exemple 2 : Désactiver le fichier unique</caption>
-     * NLog.setFilePath(null);
-     */
-    static setFilePath(path) {
-        if (path === null || path === undefined) {
-            this.#filePath = null;
-            return this;
-        }
-        const trimmed = String(path).trim();
-        this.#filePath = trimmed !== '' ? trimmed : null;
-        return this;
-    }
-
-    /**
-     * Retourne le chemin du fichier de log unique configuré, ou `null`.
-     *
-     * @static
-     * @method getFilePath
-     * @returns {string|null} Chemin du fichier ou `null`.
-     *
-     * @example <caption>Exemple 1 : Lire le chemin configuré</caption>
-     * const path = NLog.getFilePath();
-     *
-     * @example <caption>Exemple 2 : Vérifier après configuration</caption>
-     * NLog.setFilePath('logs/app.log');
-     * console.log(NLog.getFilePath()); // 'logs/app.log'
-     */
-    static getFilePath() {
-        return this.#filePath;
-    }
-
-    /**
-     * Définit le répertoire de stockage automatique des fichiers de logs et du journal JSONL, avec rotation.
+     * Définit le répertoire de stockage automatique des fichiers de logs, avec rotation.
      *
      * @static
      * @method setDirectory
      * @param {string|null} directory - Chemin du répertoire ou `null` pour désactiver.
      * @param {Object} [options={}] - Options de rotation et de nommage.
      * @param {string} [options.prefix='nlib'] - Préfixe des fichiers de log.
-     * @param {string} [options.journalPrefix='nlib_journal'] - Préfixe des fichiers JSONL du journal.
      * @param {number} [options.maxFileSize=5242880] - Taille maximale en octets avant rotation.
-     * @param {number} [options.maxFiles=30] - Nombre maximal de fichiers conservés par type.
+     * @param {number} [options.maxFiles=30] - Nombre maximal de fichiers de log conservés.
      * @returns {typeof NLog} La classe `NLog`.
      *
-     * @example <caption>Exemple 1 : Définir le répertoire des logs et du journal</caption>
+     * @example <caption>Exemple 1 : Définir le répertoire des logs</caption>
      * NLog.setDirectory('logs');
      *
-     * @example <caption>Exemple 2 : Configurer la rotation des logs et du journal</caption>
-     * NLog.setDirectory('logs', { prefix: 'app', journalPrefix: 'app_journal', maxFileSize: 1048576, maxFiles: 10 });
+     * @example <caption>Exemple 2 : Configurer la rotation des logs</caption>
+     * NLog.setDirectory('logs', { prefix: 'app', maxFileSize: 1048576, maxFiles: 10 });
      */
     static setDirectory(directory, options = {}) {
         if (directory === null || directory === undefined) {
@@ -592,14 +530,10 @@ export class NLog {
         const trimmed = String(directory).trim().replace(/[\\/]+$/, '');
         this.#directory = trimmed !== '' ? trimmed : null;
 
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const opts = NJson.isNJson(options) && !NArray.isArray(options) ? options : NJson.parse(options, {});
         const prefix = NJson.getString(opts, 'prefix', '').trim();
         if (prefix !== '') {
             this.#logFilePrefix = prefix;
-        }
-        const journalPrefix = NJson.getString(opts, 'journalPrefix', '').trim();
-        if (journalPrefix !== '') {
-            this.#journalPrefix = journalPrefix;
         }
         const maxFileSize = NJson.getNumber(opts, 'maxFileSize', 0);
         if (maxFileSize > 0) {
@@ -613,7 +547,7 @@ export class NLog {
     }
 
     /**
-     * Retourne le répertoire configuré pour les logs et le journal, ou `null`.
+     * Retourne le répertoire configuré pour les logs, ou `null`.
      *
      * @static
      * @method getDirectory
@@ -627,11 +561,15 @@ export class NLog {
      * console.log(NLog.getDirectory()); // 'logs'
      */
     static getDirectory() {
+        if(!this.#directory){
+            const dir = NConfig.getString('logDir', 'logs').trim();
+            this.setDirectory(dir);
+        }
         return this.#directory;
     }
 
     /**
-     * Retourne le chemin du fichier de log actif pour une date donnée (ou `filePath`).
+     * Retourne le chemin du fichier de log actif dans le répertoire configuré.
      *
      * @static
      * @method getLogPath
@@ -646,35 +584,13 @@ export class NLog {
      * const path = NLog.getLogPath('2026-12-06');
      */
     static getLogPath(date = null) {
-        if (this.#directory !== null) {
+        if (this.getDirectory() !== null) {
             const d = typeof date === 'string' && NStr.trim(date) !== ''
                 ? NStr.trim(date)
                 : NDate.nowDate();
-            return `${this.#directory}/${this.#logFilePrefix}-${d}.log`;
+            return `${this.getDirectory()}/${this.#logFilePrefix}-${d}.log`;
         }
-        return this.#filePath;
-    }
-
-    /**
-     * Retourne le chemin complet du fichier JSONL actif du journal dans le répertoire configuré.
-     *
-     * @static
-     * @method getJournalPath
-     * @returns {string} Chemin du fichier `.jsonl`.
-     *
-     * @example <caption>Exemple 1 : Obtenir le chemin du journal</caption>
-     * NLog.setDirectory('logs');
-     * console.log(NLog.getJournalPath()); // 'logs/nlib_journal.jsonl'
-     *
-     * @example <caption>Exemple 2 : Sans répertoire explicite</caption>
-     * NLog.setDirectory(null);
-     * console.log(NLog.getJournalPath()); // 'nlib_journal.jsonl'
-     */
-    static getJournalPath() {
-        if (this.#directory !== null) {
-            return `${this.#directory}/${this.#journalPrefix}.jsonl`;
-        }
-        return `${this.#journalPrefix}.jsonl`;
+        return null;
     }
 
     /**
@@ -723,7 +639,7 @@ export class NLog {
      */
     static async getLogs(filter = {}) {
         try {
-            const f = NJson.isPlainObject(filter) ? filter : NJson.parse(filter, {});
+            const f = NJson.isNJson(filter) && !NArray.isArray(filter) ? filter : NJson.parse(filter, {});
             let result = await this.#readLogs();
 
             const levelFilter = NJson.get(f, 'level');
@@ -789,19 +705,16 @@ export class NLog {
         const { NFile, NDir } = await this.#getFs();
         this.#isWritingFile = true;
         try {
-            if (this.#directory !== null) {
-                const listRes = await NDir.listFiles(this.#directory);
-                if (listRes?.ok && Array.isArray(listRes.data)) {
+            if (this.getDirectory() !== null) {
+                const files = await NDir.listFiles(this.getDirectory());
+                if (NArray.isArray(files)) {
                     const prefix = `${this.#logFilePrefix}-`;
-                    for (const file of listRes.data) {
+                    for (const file of files) {
                         if (String(file.name ?? '').startsWith(prefix) && String(file.name ?? '').endsWith('.log')) {
                             await NFile.delete(file.path);
                         }
                     }
                 }
-            }
-            if (this.#filePath !== null) {
-                await NFile.delete(this.#filePath);
             }
         } finally {
             this.#isWritingFile = false;
@@ -931,7 +844,7 @@ export class NLog {
             this.captureGlobal(false);
         }
 
-        const opts = NJson.isPlainObject(options) ? options : NJson.parse(options, {});
+        const opts = NJson.isNJson(options) && !NArray.isArray(options) ? options : NJson.parse(options, {});
         const captureConsole = NJson.get(opts, 'console', true) !== false;
         const captureErrors = NJson.get(opts, 'errors', true) !== false;
         const captureRejections = NJson.get(opts, 'rejections', true) !== false;
@@ -1141,237 +1054,11 @@ export class NLog {
         if (this.#globalCaptureActive) {
             this.captureGlobal(false);
         }
-        this.#sequenceId = 0;
-        this.#filePath = null;
+        this.#lastLogId = 0;
         this.#directory = null;
         this.#logFilePrefix = 'nlib';
-        this.#journalPrefix = 'nlib_journal';
         this.#maxFileSizeBytes = 5242880;
         this.#maxFiles = 30;
-        this.#journalSequence = 0;
-    }
-
-    // =========================================================================
-    // Journal de mutations JSONL (fichiers via NFile & NDir avec rotation)
-    // =========================================================================
-
-    /**
-     * Enregistre une entrée de mutation (`create`, `update`, `delete`) dans le fichier JSONL du journal avec rotation automatique.
-     *
-     * @static
-     * @async
-     * @method recordJournal
-     * @param {string} table - Nom de la table concernée.
-     * @param {string|number} recordId - Identifiant de l'enregistrement.
-     * @param {string} action - Action effectuée (`'create'`, `'update'`, `'delete'`).
-     * @param {Object|null} [data=null] - Données actuelles.
-     * @param {Object|null} [oldData=null] - Données précédentes éventuelles.
-     * @returns {Promise<Object>} Entrée enregistrée.
-     *
-     * @example <caption>Exemple 1 : Enregistrer une création</caption>
-     * const ev = await NLog.recordJournal('users', '1', 'create', { id: 1, name: 'Alice' });
-     *
-     * @example <caption>Exemple 2 : Enregistrer une suppression</caption>
-     * const ev = await NLog.recordJournal('users', '1', 'delete', null, { id: 1, name: 'Alice' });
-     */
-    static async recordJournal(table, recordId, action, data = null, oldData = null) {
-        return await this.#enqueueWrite(async () => {
-            if (this.#journalSequence === 0) {
-                this.#journalSequence = await this.#readLatestJournalIdUnsafe();
-            }
-            this.#journalSequence += 1;
-
-            const entry = {
-                id: this.#journalSequence,
-                table: NStr.trim(String(table ?? '')),
-                recordId: String(recordId ?? ''),
-                action: NStr.toLower(NStr.trim(String(action ?? ''))),
-                data: data ?? null,
-                oldData: oldData ?? null,
-                createdAt: NDate.now()
-            };
-
-            const { NFile, NDir } = await this.#getFs();
-            this.#isWritingFile = true;
-            try {
-                const journalPath = this.getJournalPath();
-                const dir = NFile.getDirName(journalPath);
-                if (dir !== '') {
-                    await NDir.ensure(dir);
-                }
-                await this.#rotateIfNeeded(
-                    journalPath,
-                    dir,
-                    this.#journalPrefix,
-                    '.jsonl',
-                    `${this.#journalPrefix}.`,
-                    '.jsonl'
-                );
-                await NFile.append(journalPath, `${NJson.stringify(entry)}\n`);
-            } finally {
-                this.#isWritingFile = false;
-            }
-            return entry;
-        });
-    }
-
-    /**
-     * Retourne les entrées du journal JSONL enregistrées après `afterId`.
-     *
-     * @static
-     * @async
-     * @method getJournalAfter
-     * @param {number} [afterId=0] - Dernier identifiant déjà traité.
-     * @param {string|null} [table=null] - Filtre optionnel sur la table.
-     * @param {number} [limit=100] - Nombre maximal d'entrées retournées.
-     * @returns {Promise<Array<Object>>} Liste ordonnée des entrées.
-     *
-     * @example <caption>Exemple 1 : Récupérer les entrées d'une table</caption>
-     * const list = await NLog.getJournalAfter(0, 'users', 50);
-     *
-     * @example <caption>Exemple 2 : Reprendre après un curseur</caption>
-     * const next = await NLog.getJournalAfter(lastId);
-     */
-    static async getJournalAfter(afterId = 0, table = null, limit = 100) {
-        const cleanTable = typeof table === 'string' && table.trim() ? table.trim() : null;
-        const max = limit > 0 ? limit : 100;
-        const events = await this.#readJournal();
-        return events
-            .filter((ev) => (Number(ev.id) || 0) > afterId && (cleanTable === null || ev.table === cleanTable))
-            .slice(0, max);
-    }
-
-    /**
-     * Retourne le dernier identifiant enregistré dans les fichiers du journal.
-     *
-     * @static
-     * @async
-     * @method getLatestJournalId
-     * @returns {Promise<number>} Dernier identifiant (`0` si vide).
-     *
-     * @example <caption>Exemple 1 : Lire le dernier ID</caption>
-     * const lastId = await NLog.getLatestJournalId();
-     *
-     * @example <caption>Exemple 2 : Vérifier s'il y a de nouvelles entrées</caption>
-     * if (await NLog.getLatestJournalId() > cursor) { console.log(await NLog.getJournalAfter(cursor)); }
-     */
-    static async getLatestJournalId() {
-        await this.#writeQueue;
-        return await this.#readLatestJournalIdUnsafe();
-    }
-
-    /**
-     * Compte le nombre d'entrées dans les fichiers du journal (globalement ou par table).
-     *
-     * @static
-     * @async
-     * @method countJournal
-     * @param {string|null} [table=null] - Filtre optionnel sur la table.
-     * @returns {Promise<number>} Nombre d'entrées.
-     *
-     * @example <caption>Exemple 1 : Compter toutes les entrées</caption>
-     * console.log(await NLog.countJournal());
-     *
-     * @example <caption>Exemple 2 : Compter pour une table</caption>
-     * console.log(await NLog.countJournal('users'));
-     */
-    static async countJournal(table = null) {
-        const cleanTable = typeof table === 'string' && table.trim() ? table.trim() : null;
-        const events = await this.#readJournal();
-        if (cleanTable === null) {
-            return events.length;
-        }
-        return events.filter((ev) => ev.table === cleanTable).length;
-    }
-
-    /**
-     * Exporte les fichiers du journal au format JSONL (une ligne JSON par entrée).
-     *
-     * @static
-     * @async
-     * @method exportJournal
-     * @returns {Promise<string>} Contenu JSONL.
-     *
-     * @example <caption>Exemple 1 : Exporter en JSONL</caption>
-     * const jsonl = await NLog.exportJournal();
-     *
-     * @example <caption>Exemple 2 : Vérifier un journal vide</caption>
-     * await NLog.clearJournal();
-     * console.log(await NLog.exportJournal()); // ''
-     */
-    static async exportJournal() {
-        const events = await this.#readJournal();
-        if (events.length === 0) {
-            return '';
-        }
-        return events.map((ev) => NJson.stringify(ev)).join('\n');
-    }
-
-    /**
-     * Vide les fichiers du journal (globalement ou pour une table).
-     *
-     * @static
-     * @async
-     * @method clearJournal
-     * @param {string|null} [table=null] - Table ciblée ou `null` pour tout vider.
-     * @returns {Promise<typeof NLog>} La classe `NLog`.
-     *
-     * @example <caption>Exemple 1 : Vider une table du journal</caption>
-     * await NLog.clearJournal('users');
-     *
-     * @example <caption>Exemple 2 : Vider tout le journal</caption>
-     * await NLog.clearJournal();
-     */
-    static async clearJournal(table = null) {
-        await this.#writeQueue;
-        const cleanTable = typeof table === 'string' && table.trim() ? table.trim() : null;
-        const { NFile, NDir } = await this.#getFs();
-        const journalPath = this.getJournalPath();
-        const dir = NFile.getDirName(journalPath);
-
-        if (cleanTable === null) {
-            this.#isWritingFile = true;
-            try {
-                const listRes = await NDir.listFiles(dir);
-                if (listRes?.ok && Array.isArray(listRes.data)) {
-                    const prefix = `${this.#journalPrefix}.`;
-                    for (const file of listRes.data) {
-                        if (String(file.name ?? '').startsWith(prefix) && String(file.name ?? '').endsWith('.jsonl')) {
-                            await NFile.delete(file.path);
-                        }
-                    }
-                }
-                await NFile.delete(journalPath);
-                this.#journalSequence = 0;
-            } finally {
-                this.#isWritingFile = false;
-            }
-            return this;
-        }
-
-        const remaining = (await this.#readJournalUnsafe()).filter((ev) => ev.table !== cleanTable);
-        this.#isWritingFile = true;
-        try {
-            const listRes = await NDir.listFiles(dir);
-            if (listRes?.ok && Array.isArray(listRes.data)) {
-                const prefix = `${this.#journalPrefix}.`;
-                for (const file of listRes.data) {
-                    const name = String(file.name ?? '');
-                    if (name.startsWith(prefix) && name.endsWith('.jsonl') && file.path !== journalPath) {
-                        await NFile.delete(file.path);
-                    }
-                }
-            }
-            if (remaining.length === 0) {
-                await NFile.delete(journalPath);
-            } else {
-                const content = `${remaining.map((ev) => NJson.stringify(ev)).join('\n')}\n`;
-                await NFile.writeText(journalPath, content);
-            }
-        } finally {
-            this.#isWritingFile = false;
-        }
-        return this;
     }
 
     // =========================================================================
@@ -1421,14 +1108,14 @@ export class NLog {
         const { NFile, NDir } = await this.#getFs();
         this.#isWritingFile = true;
         try {
-            if (this.#directory !== null) {
-                await NDir.ensure(this.#directory);
+            if (this.getDirectory() !== null) {
+                await NDir.ensure(this.getDirectory());
                 const date = NDate.nowDate();
                 const baseName = `${this.#logFilePrefix}-${date}`;
-                const targetPath = NFile.joinPath(this.#directory, `${baseName}.log`);
+                const targetPath = NFile.joinPath(this.getDirectory(), `${baseName}.log`);
                 await this.#rotateIfNeeded(
                     targetPath,
-                    this.#directory,
+                    this.getDirectory(),
                     baseName,
                     '.log',
                     `${this.#logFilePrefix}-`,
@@ -1436,13 +1123,6 @@ export class NLog {
                 );
                 await NFile.append(targetPath, `${NJson.stringify(entry)}\n`);
                 return;
-            }
-            if (this.#filePath !== null) {
-                const dir = NFile.getDirName(this.#filePath);
-                if (dir !== '') {
-                    await NDir.ensure(dir);
-                }
-                await NFile.append(this.#filePath, `${NJson.stringify(entry)}\n`);
             }
         } finally {
             this.#isWritingFile = false;
@@ -1465,8 +1145,8 @@ export class NLog {
      */
     static async #rotateIfNeeded(targetPath, directory, baseName, extension, prunePrefix, pruneExtension) {
         const { NFile } = await this.#getFs();
-        const statRes = await NFile.stat(targetPath);
-        if (statRes?.ok && statRes.data && Number(statRes.data.size) >= this.#maxFileSizeBytes) {
+        const stat = await NFile.stat(targetPath);
+        if (stat && Number(stat.size) >= this.#maxFileSizeBytes) {
             let index = 1;
             let rotatedPath = NFile.joinPath(directory, `${baseName}.${index}${extension}`);
             while (await NFile.exists(rotatedPath)) {
@@ -1493,15 +1173,17 @@ export class NLog {
      */
     static async #pruneRotatedFiles(directory, prefix, extension, maxFiles, activeFileName = '') {
         const { NFile, NDir } = await this.#getFs();
-        const listRes = await NDir.listFiles(directory);
-        if (!listRes?.ok || !Array.isArray(listRes.data)) {
+        const files = await NDir.listFiles(directory);
+        if (!NArray.isArray(files)) {
             return;
         }
-        const matching = listRes.data.filter((file) => {
+        const matching = files.filter((file) => {
             const name = String(file.name ?? '');
             return name.startsWith(prefix) && name.endsWith(extension);
         });
-        if (matching.length <= maxFiles) {
+        const hasActiveFile = matching.some((file) => String(file.name ?? '') === activeFileName);
+        const totalCount = matching.length + (activeFileName !== '' && !hasActiveFile ? 1 : 0);
+        if (totalCount <= maxFiles) {
             return;
         }
         const deletable = matching.filter((file) => String(file.name ?? '') !== activeFileName);
@@ -1509,7 +1191,7 @@ export class NLog {
             const diff = Number(a.updatedAt ?? 0) - Number(b.updatedAt ?? 0);
             return diff !== 0 ? diff : String(a.name ?? '').localeCompare(String(b.name ?? ''));
         });
-        const excess = Math.min(deletable.length, matching.length - maxFiles);
+        const excess = Math.min(deletable.length, totalCount - maxFiles);
         for (let i = 0; i < excess; i++) {
             await NFile.delete(deletable[i].path);
         }
@@ -1527,59 +1209,11 @@ export class NLog {
         await this.#writeQueue;
         const { NFile, NDir } = await this.#getFs();
         let entries = [];
-        if (this.#directory !== null) {
-            entries = await this.#readJsonlFiles(NFile, NDir, this.#directory, `${this.#logFilePrefix}-`, '.log');
-        } else if (this.#filePath !== null) {
-            entries = await this.#readSingleJsonlFile(NFile, this.#filePath);
+        if (this.getDirectory() !== null) {
+            entries = await this.#readJsonlFiles(NFile, NDir, this.getDirectory(), `${this.#logFilePrefix}-`, '.log');
         }
         entries.sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0));
         return entries;
-    }
-
-    /**
-     * Lit toutes les entrées du journal depuis les fichiers JSONL.
-     *
-     * @static
-     * @async
-     * @private
-     * @returns {Promise<Array<Object>>}
-     */
-    static async #readJournal() {
-        await this.#writeQueue;
-        return await this.#readJournalUnsafe();
-    }
-
-    /**
-     * Lit toutes les entrées du journal sans attendre `#writeQueue`.
-     *
-     * @static
-     * @async
-     * @private
-     * @returns {Promise<Array<Object>>}
-     */
-    static async #readJournalUnsafe() {
-        const { NFile, NDir } = await this.#getFs();
-        const journalPath = this.getJournalPath();
-        const dir = NFile.getDirName(journalPath);
-        const events = await this.#readJsonlFiles(NFile, NDir, dir, `${this.#journalPrefix}.`, '.jsonl');
-        events.sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0));
-        return events;
-    }
-
-    /**
-     * Retourne le dernier identifiant lu depuis les fichiers du journal sans attendre `#writeQueue`.
-     *
-     * @static
-     * @async
-     * @private
-     * @returns {Promise<number>}
-     */
-    static async #readLatestJournalIdUnsafe() {
-        const events = await this.#readJournalUnsafe();
-        if (events.length === 0) {
-            return this.#journalSequence;
-        }
-        return Number(events[events.length - 1].id) || this.#journalSequence;
     }
 
     /**
@@ -1596,11 +1230,11 @@ export class NLog {
      * @returns {Promise<Array<Object>>}
      */
     static async #readJsonlFiles(NFile, NDir, directory, prefix, extension) {
-        const listRes = await NDir.listFiles(directory);
-        if (!listRes?.ok || !Array.isArray(listRes.data)) {
+        const files = await NDir.listFiles(directory);
+        if (!NArray.isArray(files)) {
             return [];
         }
-        const files = listRes.data
+        const matchingFiles = files
             .filter((file) => {
                 const name = String(file.name ?? '');
                 return name.startsWith(prefix) && name.endsWith(extension);
@@ -1611,7 +1245,7 @@ export class NLog {
             });
 
         const entries = [];
-        for (const file of files) {
+        for (const file of matchingFiles) {
             const parsed = await this.#readSingleJsonlFile(NFile, file.path);
             entries.push(...parsed);
         }

@@ -6,6 +6,7 @@
  */
 
 import { NJson, NStr } from '../../../../backend/index.js';
+import NArray from '../../../../backend/utils/NArray.js';
 import { NTag } from '../../elements/NTag.js';
 
 /**
@@ -18,10 +19,10 @@ import { NTag } from '../../elements/NTag.js';
  * @fires NItem#change
  *
  * @example <caption>Exemple 1 : Créer un élément de liste avec données</caption>
- * const item = new NItem({ primaryKey: 'id', data: { id: 129, name: 'Produit A' } });
+ * const item = NItem.create({ primaryKey: 'id' }).setData({ id: 129, name: 'Produit A' });
  *
  * @example <caption>Exemple 2 : Mettre à jour partiellement les données</caption>
- * const item = new NItem({ data: { id: 1, title: 'Initial' } });
+ * const item = NItem.create().setData({ id: 1, title: 'Initial' });
  * item.updateData({ title: 'Modifié' });
  */
 export class NItem extends NTag {
@@ -63,14 +64,14 @@ export class NItem extends NTag {
      * @type {string|number|null}
      * @private
      */
-    #lastEventId = null;
+    #journalId = null;
 
     /**
-     * Paramètres de synchronisation associés à l'élément.
-     * @type {Object|string|null}
+     * Filtres de journal associés à l'élément.
+     * @type {Array<{table: string, id?: string|number}>}
      * @private
      */
-    #syncParams = null;
+    #journalFilters = [];
 
     /**
      * Écouteur de visibilité en attente pour les notifications différées.
@@ -78,6 +79,13 @@ export class NItem extends NTag {
      * @private
      */
     #pendingVisibilityHandler = null;
+
+    /**
+     * Écouteur attaché à l'événement `newJournal` de la fenêtre.
+     * @type {Function|null}
+     * @private
+     */
+    #journalHandler = null;
 
     /**
      * Indique si l'application initiale de langue a déjà eu lieu.
@@ -94,24 +102,48 @@ export class NItem extends NTag {
      * Crée une nouvelle instance `NItem`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Élément de liste HTML `li`</caption>
+     * const li = NItem.create({ tagName: 'li' }).setData({ id: 10, label: 'Accueil' });
+     *
+     * @example <caption>Exemple 2 : Élément sélectionnable</caption>
+     * const card = NItem.create({ selected: true });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise la balise racine de l'élément, ses classes et ses options de configuration.
+     *
+     * @method init
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML (`'div'`, `'li'`, `'tr'`, etc.).
      * @param {string} [options.tagName='div'] - Balise HTML racine.
      * @param {string|number|null} [options.itemId] - Identifiant métier initial.
      * @param {string} [options.primaryKey='id'] - Nom de la clé primaire dans les données.
-     * @param {Object|null} [options.data] - Données métier initiales.
-     * @param {boolean} [options.autoUpdate=false] - Active les mises à jour automatiques.
      * @param {boolean} [options.loading=false] - Active l'état de chargement initial.
      * @param {boolean} [options.selected=false] - Marque l'élément comme sélectionné.
      * @param {boolean} [options.disabled=false] - Désactive l'élément.
-     * @param {Object|string|null} [options.syncParams] - Paramètres de synchronisation.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Élément de liste HTML `li`</caption>
-     * const li = new NItem({ tagName: 'li', data: { id: 10, label: 'Accueil' } });
+     * @example <caption>Exemple 1 : Construire la structure interne d'un item</caption>
+     * class ProductItem extends NItem {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('product-item');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Élément sélectionnable</caption>
-     * const card = new NItem({ selected: true, autoUpdate: true });
+     * @example <caption>Exemple 2 : Appeler super.init() dans une sous-classe</caption>
+     * class FeaturedProductItem extends ProductItem {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('featured');
+     *     }
+     * }
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -120,24 +152,17 @@ export class NItem extends NTag {
             tagName = 'div',
             itemId,
             primaryKey = 'id',
-            data,
-            autoUpdate = false,
             loading = false,
             selected = false,
             disabled = false,
-            syncParams = null,
             ...tagOpts
         } = opts;
 
-        super({ ...tagOpts, tagName });
+        super.init({ ...tagOpts, tagName });
 
         this.addClass('n-item');
         this.setPrimaryKey(primaryKey);
-        this.setAutoUpdate(Boolean(autoUpdate));
 
-        if (syncParams !== null && syncParams !== undefined) {
-            this.setSyncParams(syncParams);
-        }
         if (itemId !== undefined && itemId !== null) {
             this.setItemId(itemId);
         }
@@ -150,37 +175,6 @@ export class NItem extends NTag {
         if (disabled) {
             this.setDisabled(true);
         }
-        if (data !== undefined) {
-            this.setData(data);
-        }
-        queueMicrotask(() => {
-            this.init();
-        });
-    }
-
-    /**
-     * Point d'extension protégé exécuté en micro-tâche après la construction pour initialiser le contenu DOM dans les sous-classes.
-     *
-     * @protected
-     * @returns {void}
-     *
-     * @example <caption>Exemple 1 : Construire la structure interne d'un item</caption>
-     * class ProductItem extends NItem {
-     *     init() {
-     *         this.addClass('product-item');
-     *     }
-     * }
-     *
-     * @example <caption>Exemple 2 : Appeler super.init() dans une sous-classe</caption>
-     * class FeaturedProductItem extends ProductItem {
-     *     init() {
-     *         super.init();
-     *         this.addClass('featured');
-     *     }
-     * }
-     */
-    init() {
-
     }
 
     // =========================================================================
@@ -331,6 +325,11 @@ export class NItem extends NTag {
      */
     setAutoUpdate(autoUpdate = true) {
         this.#autoUpdate = Boolean(autoUpdate);
+        if (this.#autoUpdate) {
+            this.#bindJournalListener();
+        } else {
+            this.#unbindJournalListener();
+        }
         return this;
     }
 
@@ -441,21 +440,15 @@ export class NItem extends NTag {
      * }
      */
     async requestData(params = null) {
-        if (this.isDestroyed) {
-            return null;
-        }
         this.setLoading(true);
         try {
             let resolved = null;
-            if (typeof this.fetchData === 'function') {
+            if (NArray.isArray(params)) {
                 resolved = await this.fetchData(params);
             } else if (NJson.isPlainObject(params)) {
                 resolved = params;
             }
 
-            if (this.isDestroyed) {
-                return null;
-            }
 
             if (NJson.isPlainObject(resolved)) {
                 this.setData(resolved);
@@ -464,9 +457,7 @@ export class NItem extends NTag {
             this.setData(null);
             return null;
         } finally {
-            if (!this.isDestroyed) {
-                this.setLoading(false);
-            }
+            this.setLoading(false);
         }
     }
 
@@ -519,9 +510,6 @@ export class NItem extends NTag {
      * }
      */
     displayData(data = this.#itemData) {
-        if (this.isDestroyed) {
-            return this;
-        }
         this.setLoading(false);
         this.emit('displaydata', { item: this, data });
         return this;
@@ -659,89 +647,128 @@ export class NItem extends NTag {
     // =========================================================================
 
     /**
-     * Définit les paramètres de synchronisation associés à l'élément.
+     * Définit les filtres de journal associés à l'élément.
      *
-     * @param {Object|string|null} params - Paramètres de synchronisation (ex. `{ table: 'users', recordId: 1 }`).
+     * @param {Array<{table: string, id?: string|number}>|null} filters - Liste des filtres contenant `table` et optionnellement `id`.
      * @returns {this} L'instance courante.
      *
-     * @example <caption>Exemple 1 : Définir des paramètres structurés</caption>
-     * item.setSyncParams({ table: 'users', recordId: 1 });
+     * @example <caption>Exemple 1 : Filtrer par table et identifiant</caption>
+     * item.setJournalFilters([{ table: 'users', id: 1 }]);
      *
-     * @example <caption>Exemple 2 : Définir un nom de table</caption>
-     * item.setSyncParams('products');
+     * @example <caption>Exemple 2 : Filtrer sur une table entière</caption>
+     * item.setJournalFilters([{ table: 'orders' }]);
      */
-    setSyncParams(params) {
-        this.#syncParams = params ?? null;
+    setJournalFilters(filters) {
+        if (!Array.isArray(filters)) {
+            this.#journalFilters = [];
+            return this;
+        }
+        const normalized = [];
+        NArray.forEach(filters, (entry) => {
+            if (!NJson.isPlainObject(entry)) {
+                return;
+            }
+            const table = NStr.trim(NJson.getString(entry, 'table', ''));
+            if (NStr.isEmpty(table)) {
+                return;
+            }
+            const filter = { table };
+            if (NJson.has(entry, 'id')) {
+                const id = NJson.get(entry, 'id', null);
+                if (id !== null && id !== undefined && id !== '') {
+                    filter.id = id;
+                }
+            }
+            normalized.push(filter);
+        });
+        this.#journalFilters = normalized;
         return this;
     }
 
     /**
-     * Retourne les paramètres de synchronisation configurés.
+     * Retourne les filtres de journal configurés sur l'élément.
      *
-     * @returns {Object|string|null} Paramètres de synchronisation.
+     * @returns {Array<{table: string, id?: string|number}>} Liste des filtres de journal.
      *
-     * @example <caption>Exemple 1 : Lire les paramètres</caption>
-     * console.log(item.getSyncParams());
+     * @example <caption>Exemple 1 : Lire les filtres configurés</caption>
+     * console.log(item.getJournalFilters());
      *
-     * @example <caption>Exemple 2 : Vérifier si configuré</caption>
-     * if (item.getSyncParams()) console.log('Synchronisable');
+     * @example <caption>Exemple 2 : Vérifier la présence de filtres</caption>
+     * if (item.getJournalFilters().length > 0) console.log('Synchronisable');
      */
-    getSyncParams() {
-        return this.#syncParams;
+    getJournalFilters() {
+        return [...this.#journalFilters];
     }
 
     /**
-     * Retourne le dernier identifiant d'événement reçu via `notifyChange()`.
+     * Retourne le dernier identifiant de journal reçu via `onNewJournal()`.
      *
-     * @returns {string|number|null} Dernier identifiant d'événement.
+     * @returns {string|number|null} Dernier identifiant de journal.
      *
-     * @example <caption>Exemple 1 : Lire le dernier ID d'événement</caption>
-     * console.log(item.getLastEventId());
+     * @example <caption>Exemple 1 : Lire le dernier ID de journal</caption>
+     * console.log(item.getJournalId());
      *
      * @example <caption>Exemple 2 : Après une notification</caption>
-     * item.notifyChange(7, { action: 'update' });
-     * console.log(item.getLastEventId()); // 7
+     * item.onNewJournal({ id: 7, journal: [{ table: 'users', recordId: 1 }] });
+     * console.log(item.getJournalId()); // 7
      */
-    getLastEventId() {
-        return this.#lastEventId;
+    getJournalId() {
+        return this.#journalId;
     }
 
     /**
-     * Notifie l'élément d'un changement externe ; diffère le traitement à la prochaine visibilité si l'élément est masqué.
+     * Traite une notification de journal et rafraîchit l'élément lorsque ses filtres correspondent.
      *
-     * @param {string|number} eventId - Identifiant de l'événement.
-     * @param {*} [payload=null] - Données associées à l'événement.
+     * @param {Object} data - Charge utile du journal (`{ id, journal }`).
      * @returns {this} L'instance courante.
      *
      * @example <caption>Exemple 1 : Notifier une mise à jour</caption>
-     * item.notifyChange(12, { table: 'orders' });
+     * item.onNewJournal({ id: 12, journal: [{ table: 'orders', recordId: 1 }] });
      *
-     * @example <caption>Exemple 2 : Écouter l'événement émis</caption>
-     * item.on('change', ({ eventId, data }) => console.log(eventId, data));
+     * @example <caption>Exemple 2 : Avec filtres configurés</caption>
+     * item.setJournalFilters([{ table: 'orders' }]).onNewJournal({ id: 13, journal: [{ table: 'orders' }] });
      */
-    notifyChange(eventId, payload = null) {
-        if (this.isDestroyed) {
-            return this;
-        }
-
-        if (this.isVisible() && this.isVisibleInScreen()) {
-            this.#lastEventId = eventId;
-            if (this.isAutoUpdate() && typeof this.onSyncCheck === 'function') {
-                this.onSyncCheck(eventId, payload);
+    onNewJournal(data) {
+        if (this.isAutoUpdate()) {
+            if (this.isVisible() && this.isVisibleInScreen()) {
+                this.#journalId = NJson.getInt(data, 'id', this.#journalId);
+                const journal = NJson.getArray(data, 'journal', null);
+                let isbreak = false;
+                NArray.forEach(journal, (j) => {
+                    const table = NJson.getString(j, 'table', '');
+                    const id = NJson.get(j, 'recordId', '');
+                    NArray.forEach(this.getJournalFilters(), (s) => {
+                        if (NStr.equals(NJson.getString(s, 'table', null), table)) {
+                            if (NJson.has(s, 'id')) {
+                                if (NJson.get(s, 'id', null) === id) {
+                                    this.requestData({});
+                                    isbreak = true;
+                                    return false;
+                                }
+                            } else {
+                                this.requestData({});
+                                isbreak = true;
+                                return false;
+                            }
+                        }
+                    });
+                    if (isbreak) {
+                        return false;
+                    }
+                });
+                return this;
             }
-            this.emit('change', { item: this, eventId, data: payload });
-            return this;
-        }
 
-        if (this.#lastEventId !== eventId) {
-            this.#clearPendingVisibilityHandler();
-            this.#pendingVisibilityHandler = (e) => {
-                if (e?.isVisible && this.isVisible()) {
-                    this.#clearPendingVisibilityHandler();
-                    this.notifyChange(eventId, payload);
-                }
-            };
-            this.on('visibility', this.#pendingVisibilityHandler);
+            if (this.#journalId !== NJson.getInt(data, 'id', this.#journalId)) {
+                this.#clearPendingVisibilityHandler();
+                this.#pendingVisibilityHandler = (e) => {
+                    if (e?.isVisible && this.isVisible()) {
+                        this.#clearPendingVisibilityHandler();
+                        this.onNewJournal(data);
+                    }
+                };
+                this.on('visibility', this.#pendingVisibilityHandler);
+            }
         }
         return this;
     }
@@ -755,15 +782,13 @@ export class NItem extends NTag {
      * item.destroy();
      *
      * @example <caption>Exemple 2 : Destruction conditionnelle</caption>
-     * if (!item.isDestroyed) item.destroy();
+     * item.destroy();
      */
     destroy() {
-        if (this.isDestroyed) {
-            return;
-        }
+        this.#unbindJournalListener();
         this.#clearPendingVisibilityHandler();
         this.#itemData = null;
-        this.#syncParams = null;
+        this.#journalFilters = [];
         this.#itemId = null;
         super.destroy();
     }
@@ -810,6 +835,67 @@ export class NItem extends NTag {
             this.off('visibility', this.#pendingVisibilityHandler);
             this.#pendingVisibilityHandler = null;
         }
+    }
+
+    /**
+     * Attache l'écouteur `newJournal` sur la fenêtre active pour déclencher `onNewJournal()`.
+     *
+     * @private
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Attacher l'écouteur journal</caption>
+     * this.#bindJournalListener();
+     *
+     * @example <caption>Exemple 2 : Réattacher lors du montage</caption>
+     * this.on('mount', () => this.#bindJournalListener());
+     */
+    #bindJournalListener() {
+        const win = this.getWindow();
+        if (!win || this.#journalHandler) {
+            return;
+        }
+        this.#journalHandler = (data) => {
+            this.onNewJournal(data);
+        };
+        win.on('newJournal', this.#journalHandler);
+    }
+
+    /**
+     * Détache l'écouteur `newJournal` de la fenêtre s'il est actif.
+     *
+     * @private
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Détacher lors de la destruction</caption>
+     * this.#unbindJournalListener();
+     *
+     * @example <caption>Exemple 2 : Détacher lors de la désactivation</caption>
+     * this.#unbindJournalListener();
+     */
+    #unbindJournalListener() {
+        const win = this.getWindow();
+        if (win && this.#journalHandler) {
+            win.off('newJournal', this.#journalHandler);
+        }
+        this.#journalHandler = null;
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NItem`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NItem} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const item = NItem.create({ primaryKey: 'id' });
+     *
+     * @example <caption>Exemple 2 : Création avec balise personnalisée</caption>
+     * const li = NItem.create('li').setData({ id: 1, label: 'Test' });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

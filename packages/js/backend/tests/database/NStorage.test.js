@@ -1,7 +1,38 @@
 import { describe, it, assert } from '../index.js';
-import { NStorage } from '../../index.js';
+import { NStorage, NConfig } from '../../index.js';
 
 describe('NStorage (database/NStorage.js)', () => {
+    it('dérive son contexte de NConfig.name et le respecte lors du vidage', () => {
+        const hadConfiguredName = NConfig.has('name');
+        const previousConfiguredName = NConfig.get('name');
+
+        try {
+            NStorage.destroy();
+            NConfig.set('name', 'Storage Config Test');
+            const isolatedStorage = NStorage.withContext('storage_config_test_other');
+            isolatedStorage.clear();
+
+            assert.equal(NStorage.context, 'storage_config_test');
+            assert.equal(NStorage.set('entry', 'scoped'), true);
+            assert.equal(isolatedStorage.set('entry', 'isolated'), true);
+
+            assert.equal(NStorage.clear(), true);
+            assert.equal(NStorage.has('entry'), false);
+            assert.equal(isolatedStorage.getString('entry'), 'isolated');
+
+            NStorage.setContext('');
+            assert.equal(NStorage.context, '');
+            isolatedStorage.clear();
+        } finally {
+            if (hadConfiguredName) {
+                NConfig.set('name', previousConfiguredName);
+            } else {
+                NConfig.remove('name');
+            }
+            NStorage.destroy();
+        }
+    });
+
     it('stocke, lit, gère les contextes et manipule les clés via setContext', () => {
         NStorage.setContext('teststore_app');
 

@@ -22,7 +22,7 @@ import { NFilePicker } from '../../elements/NFilePicker.js';
  * @see NFilePicker
  *
  * @example <caption>Exemple 1 : Création d'un éditeur avec image initiale</caption>
- * const editor = new NImageEditor({
+ * const editor = NImageEditor.create({
  *     src: '/images/avatar.jpg',
  *     imageWidth: 300,
  *     imageHeight: 300
@@ -30,7 +30,7 @@ import { NFilePicker } from '../../elements/NFilePicker.js';
  * editor.on('confirm', (ev) => console.log(ev.detail.base64));
  *
  * @example <caption>Exemple 2 : Rotation et zoom par code</caption>
- * const editor = new NImageEditor();
+ * const editor = NImageEditor.create();
  * editor.open('/images/photo.png');
  * editor.rotate(90).setZoom(1.5);
  */
@@ -94,6 +94,26 @@ export class NImageEditor extends NTag {
      * Crée une nouvelle instance `NImageEditor`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Éditeur carré PNG</caption>
+     * const editor = NImageEditor.create({
+     *     mimeType: 'image/png',
+     *     imageWidth: 512,
+     *     imageHeight: 512
+     * });
+     *
+     * @example <caption>Exemple 2 : Éditeur avec limites de zoom</caption>
+     * const editor = NImageEditor.create({ minZoom: 1, maxZoom: 4, quality: 0.85 });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise l'éditeur d'image, construit sa grille et configure ses paramètres d'exportation.
+     *
+     * @method init
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
      * @param {string|null} [options.src=null] - URL ou Data URL de l'image initiale.
      * @param {number} [options.minZoom=1] - Facteur de zoom minimal.
@@ -103,18 +123,20 @@ export class NImageEditor extends NTag {
      * @param {number} [options.imageWidth=400] - Largeur de sortie en pixels.
      * @param {number} [options.imageHeight=400] - Hauteur de sortie en pixels.
      * @param {Object<string, string>} [options.labels] - Libellés personnalisés.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Éditeur carré PNG</caption>
-     * const editor = new NImageEditor({
-     *     mimeType: 'image/png',
-     *     imageWidth: 512,
-     *     imageHeight: 512
-     * });
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class AvatarEditor extends NImageEditor {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('avatar-editor');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Éditeur avec limites de zoom</caption>
-     * const editor = new NImageEditor({ minZoom: 1, maxZoom: 4, quality: 0.85 });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const editor = NImageEditor.create({ src: '/images/sample.jpg', quality: 0.9 });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -131,7 +153,7 @@ export class NImageEditor extends NTag {
             ...tagOpts
         } = opts;
 
-        super({ tagName: 'div', ...tagOpts });
+        super.init({ tagName: 'div', ...tagOpts });
 
         this.#minZoom = Number.isFinite(Number(minZoom)) ? Number(minZoom) : 1;
         this.#maxZoom = Number.isFinite(Number(maxZoom)) ? Number(maxZoom) : 3;
@@ -171,25 +193,25 @@ export class NImageEditor extends NTag {
      * @private
      */
     #buildDom() {
-        this.#cardTag = new NTag({
+        this.#cardTag = NTag.create({
             tagName: 'div',
             classes: ['n-imageeditor__card']
         });
         this.append(this.#cardTag);
 
-        const viewportContainer = new NTag({
+        const viewportContainer = NTag.create({
             tagName: 'div',
             classes: ['n-imageeditor__viewport-container']
         });
         this.#cardTag.append(viewportContainer);
 
-        this.#viewportTag = new NTag({
+        this.#viewportTag = NTag.create({
             tagName: 'div',
             classes: ['n-imageeditor__viewport']
         });
         viewportContainer.append(this.#viewportTag);
 
-        this.#canvasTag = new NTag({
+        this.#canvasTag = NTag.create({
             tagName: 'canvas',
             classes: ['n-imageeditor__canvas']
         });
@@ -199,60 +221,60 @@ export class NImageEditor extends NTag {
         this.#ctx = canvasEl && typeof canvasEl.getContext === 'function' ? canvasEl.getContext('2d') : null;
 
         this.#viewportTag.append(
-            new NTag({ tagName: 'div', classes: ['n-imageeditor__mask', 'n-imageeditor__mask--left'] }),
-            new NTag({ tagName: 'div', classes: ['n-imageeditor__mask', 'n-imageeditor__mask--right'] })
+            NTag.create({ tagName: 'div', classes: ['n-imageeditor__mask', 'n-imageeditor__mask--left'] }),
+            NTag.create({ tagName: 'div', classes: ['n-imageeditor__mask', 'n-imageeditor__mask--right'] })
         );
 
-        this.#cropBoxTag = new NTag({
+        this.#cropBoxTag = NTag.create({
             tagName: 'div',
             classes: ['n-imageeditor__crop-box']
         });
         this.#viewportTag.append(this.#cropBoxTag);
 
-        const grid = new NTag({
+        const grid = NTag.create({
             tagName: 'div',
             classes: ['n-imageeditor__grid']
         });
         grid.append(
-            new NTag({ tagName: 'div', classes: ['n-imageeditor__grid-line-h', 'n-imageeditor__grid-h1'] }),
-            new NTag({ tagName: 'div', classes: ['n-imageeditor__grid-line-h', 'n-imageeditor__grid-h2'] }),
-            new NTag({ tagName: 'div', classes: ['n-imageeditor__grid-line-v', 'n-imageeditor__grid-v1'] }),
-            new NTag({ tagName: 'div', classes: ['n-imageeditor__grid-line-v', 'n-imageeditor__grid-v2'] })
+            NTag.create({ tagName: 'div', classes: ['n-imageeditor__grid-line-h', 'n-imageeditor__grid-h1'] }),
+            NTag.create({ tagName: 'div', classes: ['n-imageeditor__grid-line-h', 'n-imageeditor__grid-h2'] }),
+            NTag.create({ tagName: 'div', classes: ['n-imageeditor__grid-line-v', 'n-imageeditor__grid-v1'] }),
+            NTag.create({ tagName: 'div', classes: ['n-imageeditor__grid-line-v', 'n-imageeditor__grid-v2'] })
         );
         this.#cropBoxTag.append(grid);
 
         // Contrôles
-        const controls = new NTag({
+        const controls = NTag.create({
             tagName: 'div',
             classes: ['n-imageeditor__controls']
         });
         this.#cardTag.append(controls);
 
-        const labelsRow = new NTag({
+        const labelsRow = NTag.create({
             tagName: 'div',
             classes: ['n-imageeditor__labels-row']
         });
         controls.append(labelsRow);
 
-        this.#labelRotateTag = new NTag({
+        this.#labelRotateTag = NTag.create({
             tagName: 'span',
             classes: ['n-imageeditor__label', 'n-imageeditor__label--rotate'],
             text: this.#labels.rotate
         });
-        this.#labelZoomTag = new NTag({
+        this.#labelZoomTag = NTag.create({
             tagName: 'span',
             classes: ['n-imageeditor__label', 'n-imageeditor__label--zoom'],
             text: this.#labels.zoom
         });
         labelsRow.append(this.#labelRotateTag, this.#labelZoomTag);
 
-        const inputsRow = new NTag({
+        const inputsRow = NTag.create({
             tagName: 'div',
             classes: ['n-imageeditor__inputs-row']
         });
         controls.append(inputsRow);
 
-        this.#btnRotateTag = new NButton({
+        this.#btnRotateTag = NButton.create({
             classes: ['n-imageeditor__btn-rotate'],
             attrs: { title: 'Pivoter de 90°', 'aria-label': 'Pivoter de 90°' },
             html: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6"></path><path d="M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.19"></path></svg>'
@@ -263,7 +285,7 @@ export class NImageEditor extends NTag {
         this.#btnRotateTag.on('click', onRotateClick);
         this.#cleanupFns.push(() => this.#btnRotateTag?.off('click', onRotateClick));
 
-        this.#sliderZoomTag = new NTag({
+        this.#sliderZoomTag = NTag.create({
             tagName: 'input',
             classes: ['n-imageeditor__slider-zoom'],
             attrs: {
@@ -287,13 +309,13 @@ export class NImageEditor extends NTag {
         this.#cleanupFns.push(() => this.#sliderZoomTag?.off('input', onSliderInput));
 
         // Pied de page
-        const footer = new NTag({
+        const footer = NTag.create({
             tagName: 'div',
             classes: ['n-imageeditor__footer']
         });
         this.#cardTag.append(footer);
 
-        this.#filePickerTag = new NFilePicker({
+        this.#filePickerTag = NFilePicker.create({
             accept: 'image/*',
             classes: ['n-imageeditor__file-picker']
         });
@@ -318,7 +340,7 @@ export class NImageEditor extends NTag {
         this.#filePickerTag.on('change', onFileChange);
         this.#cleanupFns.push(() => this.#filePickerTag?.off('change', onFileChange));
 
-        this.#btnUploadTag = new NButton({
+        this.#btnUploadTag = NButton.create({
             classes: ['n-imageeditor__btn-upload'],
             text: this.#labels.upload
         });
@@ -327,7 +349,7 @@ export class NImageEditor extends NTag {
         this.#btnUploadTag.on('click', onUploadClick);
         this.#cleanupFns.push(() => this.#btnUploadTag?.off('click', onUploadClick));
 
-        this.#btnConfirmTag = new NButton({
+        this.#btnConfirmTag = NButton.create({
             classes: ['n-imageeditor__btn-confirm'],
             text: this.#labels.confirm
         });
@@ -352,7 +374,7 @@ export class NImageEditor extends NTag {
         if (!vp) return;
 
         const onPointerDown = (clientX, clientY) => {
-            if (!this.#imageLoaded || this.isDestroyed) return;
+            if (!this.#imageLoaded) return;
             this.#isDragging = true;
             this.#dragStartX = clientX;
             this.#dragStartY = clientY;
@@ -362,7 +384,7 @@ export class NImageEditor extends NTag {
         };
 
         const onPointerMove = (clientX, clientY) => {
-            if (!this.#isDragging || this.isDestroyed) return;
+            if (!this.#isDragging) return;
             this.#panX = this.#initialPanX + (clientX - this.#dragStartX);
             this.#panY = this.#initialPanY + (clientY - this.#dragStartY);
             this.render();
@@ -955,7 +977,6 @@ export class NImageEditor extends NTag {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * editor.destroy();
-     * console.log(editor.isDestroyed); // true
      */
     destroy() {
         for (const cleanup of this.#cleanupFns) {
@@ -987,6 +1008,24 @@ export class NImageEditor extends NTag {
         this.#btnConfirmTag = null;
 
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NImageEditor`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NImageEditor} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const editor = NImageEditor.create({ src: '/images/sample.jpg' });
+     *
+     * @example <caption>Exemple 2 : Création avec format personnalisé</caption>
+     * const editor = NImageEditor.create({ mimeType: 'image/png', imageWidth: 512, imageHeight: 512 });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

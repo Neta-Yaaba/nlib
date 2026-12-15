@@ -2,15 +2,8 @@ import { describe, it, assert } from '../../../index.js';
 import { NExplorerItemDetail, NItem } from '../../../../index.js';
 
 describe('NExplorerItemDetail (dom/components/items/NExplorerItemDetail.js)', () => {
-    it('hérite de NItem, gère les sections, lignes typées et le rendu générique', () => {
-        const detail = new NExplorerItemDetail({
-            fields: [
-                { key: 'title', label: 'Titre', type: 'text' },
-                { key: 'description', label: 'Description', type: 'textarea' },
-                { key: 'url', label: 'Lien', type: 'link' },
-                { key: 'preview', label: 'AperÃ§u', type: 'image' }
-            ]
-        });
+    it('hérite de NItem, gère les sections, lignes typées et le rendu générique', async () => {
+        const detail = NExplorerItemDetail.create();
 
         assert.equal(detail instanceof NItem, true);
         assert.equal(detail.hasClass('n-exploreritemdetail'), true);
@@ -27,19 +20,21 @@ describe('NExplorerItemDetail (dom/components/items/NExplorerItemDetail.js)', ()
         assert.equal(detail.getTitleTag().isShow(), true);
         assert.equal(detail.getSectionsContainerTag().children.length, 1);
 
-        // Rendu personnalisÃ©
-        detail.setRenderer((data, panel) => {
-            const sec = panel.addSection('PersonnalisÃ©');
-            panel.addLineText('Code', data.code, sec);
-        });
-        detail.setData({ id: 8, title: 'Custom', code: 'X-42' });
+        // Ajout manuel de section et ligne typée
+        detail.clearSections();
+        const sec = detail.addSection('Personnalisé');
+        detail.addLineText('Code', 'X-42', sec);
         assert.equal(detail.getSectionsContainerTag().children.length, 1);
 
         detail.destroy();
-        assert.equal(detail.isDestroyed, true);
 
-        // Mode sans Ã©lÃ©ments par dÃ©faut (autoInit: false)
-        const customDetail = new NExplorerItemDetail({ autoInit: false });
+        // Mode sans éléments par défaut via surcharge de init()
+        class CustomExplorerItemDetail extends NExplorerItemDetail {
+            init(options = {}) {
+                NItem.prototype.init.call(this, options);
+            }
+        }
+        const customDetail = CustomExplorerItemDetail.create();
         assert.equal(customDetail.getTitleTag(), null);
         assert.equal(customDetail.getSectionsContainerTag(), null);
         customDetail.destroy();

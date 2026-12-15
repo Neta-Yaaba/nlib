@@ -15,11 +15,11 @@ import { NTag } from './NTag.js';
  * @see NTag
  *
  * @example <caption>Exemple 1 : Créer un bouton radio</caption>
- * const radio = new NRadioBox({ name: 'plan', value: 'pro', checked: true });
+ * const radio = NRadioBox.create({ name: 'plan', value: 'pro', checked: true });
  *
  * @example <caption>Exemple 2 : Créer un groupe de boutons radio</caption>
- * const r1 = new NRadioBox({ name: 'choice', value: 'a' });
- * const r2 = new NRadioBox({ name: 'choice', value: 'b', checked: true });
+ * const r1 = NRadioBox.create({ name: 'choice', value: 'a' });
+ * const r2 = NRadioBox.create({ name: 'choice', value: 'b', checked: true });
  */
 export class NRadioBox extends NTag {
 
@@ -31,6 +31,22 @@ export class NRadioBox extends NTag {
      * Crée une nouvelle instance `NRadioBox`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Radio sélectionné</caption>
+     * const radio = NRadioBox.create({ name: 'gender', value: 'f', checked: true });
+     *
+     * @example <caption>Exemple 2 : Radio désactivé</caption>
+     * const radio = NRadioBox.create({ name: 'tier', value: 'vip', disabled: true });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le bouton radio `<input type="radio">` et applique les options de configuration.
+     *
+     * @method init
+     * @protected
      * @param {Object} [options={}] - Options de configuration.
      * @param {string} [options.name] - Nom du groupe radio.
      * @param {string} [options.value] - Valeur du bouton radio.
@@ -38,16 +54,22 @@ export class NRadioBox extends NTag {
      * @param {boolean} [options.disabled=false] - Désactive le bouton.
      * @param {boolean} [options.required=false] - Rend la sélection obligatoire.
      * @param {boolean} [options.autofocus=false] - Donne le focus automatiquement.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Radio sélectionné</caption>
-     * const radio = new NRadioBox({ name: 'gender', value: 'f', checked: true });
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class PlanRadio extends NRadioBox {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('plan-radio');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Radio désactivé</caption>
-     * const radio = new NRadioBox({ name: 'tier', value: 'vip', disabled: true });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const radio = NRadioBox.create({ name: 'plan', value: 'pro', checked: true });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = options && typeof options === 'object' ? options : {};
-        super({ ...opts, tagName: 'input', text: undefined, html: undefined });
+        super.init({ ...opts, tagName: 'input', text: undefined, html: undefined });
 
         this.addClass('n-radiobox');
         this.setAttr('type', 'radio');
@@ -72,7 +94,7 @@ export class NRadioBox extends NTag {
      * console.log(radio.name);
      *
      * @example <caption>Exemple 2 : Radio sans nom</caption>
-     * console.log(new NRadioBox().name); // ''
+     * console.log(NRadioBox.create().name); // ''
      */
     get name() {
         return this.element?.name ?? '';
@@ -129,7 +151,7 @@ export class NRadioBox extends NTag {
      * console.log(radio.checked);
      *
      * @example <caption>Exemple 2 : État par défaut</caption>
-     * console.log(new NRadioBox().checked); // false
+     * console.log(NRadioBox.create().checked); // false
      */
     get checked() {
         return this.isChecked();
@@ -413,6 +435,24 @@ export class NRadioBox extends NTag {
      */
     clear() {
         return this.setChecked(false);
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NRadioBox`.
+     *
+     * @static
+     * @method create
+     * @param {Object} [options={}] - Options de configuration.
+     * @returns {NRadioBox} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const radio = NRadioBox.create({ name: 'plan', value: 'pro', checked: true });
+     *
+     * @example <caption>Exemple 2 : Création sans options</caption>
+     * const radio = NRadioBox.create();
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

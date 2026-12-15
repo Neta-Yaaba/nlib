@@ -3,7 +3,7 @@ import { NCheckBox, NTag } from '../../../index.js';
 
 describe('NCheckBox (dom/elements/NCheckBox.js)', () => {
     it('hérite de NTag, crée un input checkbox et gère checked, indeterminate et clear', () => {
-        const cb = new NCheckBox({
+        const cb = NCheckBox.create({
             name: 'terms',
             value: 'accepted',
             checked: true,

@@ -5,7 +5,7 @@ describe('NInputPhone (dom/components/inputs/NInputPhone.js)', () => {
     it('hérite de NInputText, expose les 254 pays et gère le format du bouton', () => {
         assert.equal(NInputPhone.COUNTRIES.length, 254);
 
-        const phone = new NInputPhone({
+        const phone = NInputPhone.create({
             label: 'Téléphone',
             codePhone: '+226',
             buttonDisplay: 'both',
@@ -50,6 +50,5 @@ describe('NInputPhone (dom/components/inputs/NInputPhone.js)', () => {
         assert.equal(phone.getValue(), null);
 
         phone.destroy();
-        assert.equal(phone.isDestroyed, true);
     });
 });

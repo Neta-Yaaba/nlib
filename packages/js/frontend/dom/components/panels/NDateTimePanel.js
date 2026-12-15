@@ -21,12 +21,12 @@ import { NButton } from '../../elements/NButton.js';
  * @see NDate
  *
  * @example <caption>Exemple 1 : Panneau complet date + heure</caption>
- * const picker = new NDateTimePanel({ type: NDateTimePanel.TYPES.DATETIME, value: '2026-12-31 14:30:00' });
+ * const picker = NDateTimePanel.create({ type: NDateTimePanel.TYPES.DATETIME, value: '2026-12-31 14:30:00' });
  * picker.on('change', (ev) => console.log(ev.detail.value));
  *
  * @example <caption>Exemple 2 : Panneau date seule ou heure seule</caption>
- * const dateOnly = new NDateTimePanel({ type: NDateTimePanel.TYPES.DATE });
- * const timeOnly = new NDateTimePanel({ type: NDateTimePanel.TYPES.TIME });
+ * const dateOnly = NDateTimePanel.create({ type: NDateTimePanel.TYPES.DATE });
+ * const timeOnly = NDateTimePanel.create({ type: NDateTimePanel.TYPES.TIME });
  */
 export class NDateTimePanel extends NTag {
 
@@ -109,17 +109,39 @@ export class NDateTimePanel extends NTag {
      * Crée une nouvelle instance `NDateTimePanel`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Sélecteur de date seule</caption>
+     * const picker = NDateTimePanel.create({ type: 'date', value: '2026-05-15' });
+     *
+     * @example <caption>Exemple 2 : Sélecteur d'heure seule</caption>
+     * const picker = NDateTimePanel.create({ type: 'time', value: '09:45:00' });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le panneau date/heure, construit ses grilles et applique la valeur initiale.
+     *
+     * @method init
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
      * @param {'date'|'time'|'datetime'} [options.type='datetime'] - Section(s) affichée(s).
      * @param {Date|string|null} [options.value] - Valeur initiale (date, heure ou date-heure).
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Sélecteur de date seule</caption>
-     * const picker = new NDateTimePanel({ type: 'date', value: '2026-05-15' });
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CustomDateTimePanel extends NDateTimePanel {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('custom-datetime');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Sélecteur d'heure seule</caption>
-     * const picker = new NDateTimePanel({ type: 'time', value: '09:45:00' });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const picker = NDateTimePanel.create({ type: 'datetime', value: '2026-05-15 14:30:00' });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -130,7 +152,7 @@ export class NDateTimePanel extends NTag {
             ...tagOpts
         } = opts;
 
-        super({ tagName: 'div', ...tagOpts });
+        super.init({ tagName: 'div', ...tagOpts });
 
         this.addClass('n-datetimepanel');
         this.#buildDom();
@@ -161,19 +183,19 @@ export class NDateTimePanel extends NTag {
      * @private
      */
     #buildDateSection() {
-        this.#dateSection = new NTag({
+        this.#dateSection = NTag.create({
             tagName: 'div',
             classes: ['n-datetimepanel__date']
         });
         this.append(this.#dateSection);
 
-        const header = new NTag({
+        const header = NTag.create({
             tagName: 'div',
             classes: ['n-datetimepanel__date-header']
         });
         this.#dateSection.append(header);
 
-        this.#prevButton = new NButton({
+        this.#prevButton = NButton.create({
             classes: ['n-datetimepanel__nav-btn', 'n-datetimepanel__prev-btn'],
             text: '◀',
             attrs: { 'aria-label': 'Précédent' }
@@ -183,7 +205,7 @@ export class NDateTimePanel extends NTag {
         this.#prevButton.on('click', onPrev);
         this.#staticCleanupFns.push(() => this.#prevButton?.off('click', onPrev));
 
-        this.#dateDisplay = new NButton({
+        this.#dateDisplay = NButton.create({
             classes: ['n-datetimepanel__date-display']
         });
         header.append(this.#dateDisplay);
@@ -191,7 +213,7 @@ export class NDateTimePanel extends NTag {
         this.#dateDisplay.on('click', onDisplay);
         this.#staticCleanupFns.push(() => this.#dateDisplay?.off('click', onDisplay));
 
-        this.#nextButton = new NButton({
+        this.#nextButton = NButton.create({
             classes: ['n-datetimepanel__nav-btn', 'n-datetimepanel__next-btn'],
             text: '▶',
             attrs: { 'aria-label': 'Suivant' }
@@ -201,7 +223,7 @@ export class NDateTimePanel extends NTag {
         this.#nextButton.on('click', onNext);
         this.#staticCleanupFns.push(() => this.#nextButton?.off('click', onNext));
 
-        this.#dateGrid = new NTag({
+        this.#dateGrid = NTag.create({
             tagName: 'div',
             classes: ['n-datetimepanel__date-grid']
         });
@@ -213,25 +235,25 @@ export class NDateTimePanel extends NTag {
      * @private
      */
     #buildTimeSection() {
-        this.#timeSection = new NTag({
+        this.#timeSection = NTag.create({
             tagName: 'div',
             classes: ['n-datetimepanel__time']
         });
         this.append(this.#timeSection);
 
-        const header = new NTag({
+        const header = NTag.create({
             tagName: 'div',
             classes: ['n-datetimepanel__time-header']
         });
         this.#timeSection.append(header);
 
-        const labelsContainer = new NTag({
+        const labelsContainer = NTag.create({
             tagName: 'div',
             classes: ['n-datetimepanel__time-labels']
         });
         header.append(labelsContainer);
 
-        this.#hourLabel = new NButton({
+        this.#hourLabel = NButton.create({
             classes: ['n-datetimepanel__time-label']
         });
         labelsContainer.append(this.#hourLabel);
@@ -239,7 +261,7 @@ export class NDateTimePanel extends NTag {
         this.#hourLabel.on('click', onHourLabel);
         this.#staticCleanupFns.push(() => this.#hourLabel?.off('click', onHourLabel));
 
-        this.#minuteLabel = new NButton({
+        this.#minuteLabel = NButton.create({
             classes: ['n-datetimepanel__time-label']
         });
         labelsContainer.append(this.#minuteLabel);
@@ -247,7 +269,7 @@ export class NDateTimePanel extends NTag {
         this.#minuteLabel.on('click', onMinuteLabel);
         this.#staticCleanupFns.push(() => this.#minuteLabel?.off('click', onMinuteLabel));
 
-        this.#secondLabel = new NButton({
+        this.#secondLabel = NButton.create({
             classes: ['n-datetimepanel__time-label']
         });
         labelsContainer.append(this.#secondLabel);
@@ -255,14 +277,14 @@ export class NDateTimePanel extends NTag {
         this.#secondLabel.on('click', onSecondLabel);
         this.#staticCleanupFns.push(() => this.#secondLabel?.off('click', onSecondLabel));
 
-        this.#timeDisplay = new NTag({
+        this.#timeDisplay = NTag.create({
             tagName: 'div',
             classes: ['n-datetimepanel__time-display'],
             text: '--:--:--'
         });
         header.append(this.#timeDisplay);
 
-        this.#timeGrid = new NTag({
+        this.#timeGrid = NTag.create({
             tagName: 'div',
             classes: ['n-datetimepanel__time-grid']
         });
@@ -539,7 +561,7 @@ export class NDateTimePanel extends NTag {
      */
     #renderDaysGrid() {
         for (const dayName of NDateTimePanel.#WEEK_DAYS) {
-            const dayHeader = new NTag({
+            const dayHeader = NTag.create({
                 tagName: 'div',
                 classes: ['n-datetimepanel__day-header'],
                 text: dayName
@@ -554,14 +576,14 @@ export class NDateTimePanel extends NTag {
         const today = new Date();
 
         for (let i = 0; i < firstDayOfWeek; i++) {
-            this.#dateGrid?.append(new NTag({
+            this.#dateGrid?.append(NTag.create({
                 tagName: 'div',
                 classes: ['n-datetimepanel__cell', 'n-datetimepanel__cell--empty']
             }));
         }
 
         for (let day = 1; day <= numberOfDays; day++) {
-            const btn = new NButton({
+            const btn = NButton.create({
                 classes: ['n-datetimepanel__cell', 'n-datetimepanel__day-cell'],
                 text: String(day)
             });
@@ -594,7 +616,7 @@ export class NDateTimePanel extends NTag {
         const today = new Date();
 
         NDateTimePanel.#MONTHS_SHORT.forEach((label, monthIndex) => {
-            const btn = new NButton({
+            const btn = NButton.create({
                 classes: ['n-datetimepanel__cell', 'n-datetimepanel__month-cell'],
                 text: label
             });
@@ -627,7 +649,7 @@ export class NDateTimePanel extends NTag {
 
         for (let i = 0; i < 12; i++) {
             const targetYear = startYear + i;
-            const btn = new NButton({
+            const btn = NButton.create({
                 classes: ['n-datetimepanel__cell', 'n-datetimepanel__year-cell'],
                 text: String(targetYear)
             });
@@ -816,7 +838,7 @@ export class NDateTimePanel extends NTag {
     #renderHoursGrid() {
         const now = new Date();
         for (let hour = 0; hour < 24; hour++) {
-            const btn = new NButton({
+            const btn = NButton.create({
                 classes: ['n-datetimepanel__cell', 'n-datetimepanel__hour-cell'],
                 text: NStr.padStart(String(hour), 2, '0')
             });
@@ -845,7 +867,7 @@ export class NDateTimePanel extends NTag {
         const isMinute = kind === 'minute';
 
         for (let val = 0; val < 60; val += 5) {
-            const btn = new NButton({
+            const btn = NButton.create({
                 classes: ['n-datetimepanel__cell', isMinute ? 'n-datetimepanel__minute-cell' : 'n-datetimepanel__second-cell'],
                 text: NStr.padStart(String(val), 2, '0')
             });
@@ -868,7 +890,7 @@ export class NDateTimePanel extends NTag {
             this.#timeGrid?.append(btn);
         }
 
-        const minusBtn = new NButton({
+        const minusBtn = NButton.create({
             classes: ['n-datetimepanel__cell', 'n-datetimepanel__step-cell'],
             text: '-1'
         });
@@ -886,7 +908,7 @@ export class NDateTimePanel extends NTag {
         this.#timeGridCleanupFns.push(() => minusBtn.off('click', onMinus));
         this.#timeGrid?.append(minusBtn);
 
-        const plusBtn = new NButton({
+        const plusBtn = NButton.create({
             classes: ['n-datetimepanel__cell', 'n-datetimepanel__step-cell'],
             text: '+1'
         });
@@ -1087,7 +1109,6 @@ export class NDateTimePanel extends NTag {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * picker.destroy();
-     * console.log(picker.isDestroyed); // true
      */
     destroy() {
         for (const fn of this.#staticCleanupFns) {
@@ -1111,6 +1132,24 @@ export class NDateTimePanel extends NTag {
         this.#timeGrid = null;
 
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NDateTimePanel`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NDateTimePanel} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création date seule</caption>
+     * const picker = NDateTimePanel.create({ type: 'date', value: '2026-05-15' });
+     *
+     * @example <caption>Exemple 2 : Création par défaut</caption>
+     * const picker = NDateTimePanel.create();
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

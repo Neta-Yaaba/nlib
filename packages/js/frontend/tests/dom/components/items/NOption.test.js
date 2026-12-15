@@ -2,16 +2,15 @@ import { describe, it, assert } from '../../../index.js';
 import { NImage, NItem, NOption } from '../../../../index.js';
 
 describe('NOption (dom/components/items/NOption.js)', () => {
-    it('hérite de NItem, affiche image/titre/texte et gère enter', () => {
-        const option = new NOption({
-            data: {
-                id: 1,
-                ITEM_IMAGE: '/img/avatar.png',
-                ITEM_TITLE: 'Alice',
-                ITEM_VALUE: 'alice',
-                ITEM_TEXT: 'Administrateur'
-            }
+    it('hérite de NItem, affiche image/titre/texte et gère enter', async () => {
+        const option = NOption.create().setData({
+            id: 1,
+            ITEM_IMAGE: '/img/avatar.png',
+            ITEM_TITLE: 'Alice',
+            ITEM_VALUE: 'alice',
+            ITEM_TEXT: 'Administrateur'
         });
+        await Promise.resolve();
 
         assert.equal(option instanceof NItem, true);
         assert.equal(option.hasClass('n-option'), true);
@@ -36,6 +35,5 @@ describe('NOption (dom/components/items/NOption.js)', () => {
         assert.equal(enterFired, true);
 
         option.destroy();
-        assert.equal(option.isDestroyed, true);
     });
 });

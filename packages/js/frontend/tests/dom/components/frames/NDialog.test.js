@@ -2,15 +2,19 @@ import { describe, it, assert } from '../../../index.js';
 import { NButton, NDialog, NFrame, NTag } from '../../../../index.js';
 
 describe('NDialog (dom/components/frames/NDialog.js)', () => {
-    it('hérite de NFrame en mode overlay et gère header, footer, modal et sizeMax', () => {
-        const dialog = new NDialog({
-            headerTitle: 'Confirmation',
-            headerBackButton: true,
-            footerTitle: 'Étape 1',
-            footerBackButton: true,
-            modal: true,
-            sizeMax: true
-        });
+    it('hérite de NFrame en mode overlay et gère header, footer, modal et sizeMax', async () => {
+        const dialog = NDialog.create();
+        await Promise.resolve();
+        dialog.setSizeMaxMode(true)
+            .setModal(true)
+            .enableHeader(true)
+            .enableHeaderBackButton(true)
+            .enableHeaderTitle(true)
+            .setHeaderTitle('Confirmation')
+            .enableFooter(true)
+            .enableFooterBackButton(true)
+            .enableFooterTitle(true)
+            .setFooterTitle('Étape 1');
 
         assert.equal(dialog instanceof NFrame, true);
         assert.equal(NDialog.overlay, true);
@@ -47,6 +51,5 @@ describe('NDialog (dom/components/frames/NDialog.js)', () => {
         assert.equal(dialog.isModal(), false);
 
         dialog.destroy();
-        assert.equal(dialog.isDestroyed, true);
     });
 });

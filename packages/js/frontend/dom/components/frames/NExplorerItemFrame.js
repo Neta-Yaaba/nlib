@@ -15,24 +15,23 @@ import { NFrame } from './NFrame.js';
 /**
  * @class NExplorerItemFrame
  * @extends NFrame
- * @classdesc Vue dédiée présentant un élément individuel de l'explorateur via `NExplorerItemDetail`, avec navigation précédent/suivant et personnalisation de l'affichage.
+ * @classdesc Vue dédiée présentant un élément individuel de l'explorateur avec navigation entre éléments.
  *
  * @see NFrame
  * @see NExplorerItemDetail
  * @see NExplorerFrame
  *
  * @example <caption>Exemple 1 : Afficher un élément unique</caption>
- * const itemFrame = new NExplorerItemFrame({
- *     title: 'Détail',
- *     item: { id: 1, title: 'Contrat', status: 'Signé' }
- * });
+ * const itemFrame = NExplorerItemFrame.create({ title: 'Détail' });
+ * itemFrame.setItem({ id: 1, title: 'Contrat', status: 'Signé' });
  *
  * @example <caption>Exemple 2 : Navigation entre éléments</caption>
- * const itemFrame = new NExplorerItemFrame({
- *     items: [{ id: 1, title: 'Un' }, { id: 2, title: 'Deux' }],
- *     currentIndex: 0
- * });
+ * const itemFrame = NExplorerItemFrame.create();
+ * itemFrame.setItems([{ id: 1, title: 'Un' }, { id: 2, title: 'Deux' }], 0);
  * itemFrame.nextItem();
+ *
+ * @example <caption>Exemple 3 : Écouter la fermeture de la vue</caption>
+ * itemFrame.on('close', () => console.log('Fermée'));
  */
 export class NExplorerItemFrame extends NFrame {
 
@@ -57,119 +56,114 @@ export class NExplorerItemFrame extends NFrame {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NExplorerItemFrame`.
+     * Crée une instance brute de `NExplorerItemFrame` sans initialisation.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
-     * @param {Object|null} [options.item=null] - �0lément initial à afficher.
-     * @param {Array<Object>} [options.items] - Collection d'éléments pour la navigation précédent/suivant.
-     * @param {number} [options.currentIndex=0] - Index initial dans `options.items`.
-     * @param {Object} [options.detailOptions] - Options transmises à `NExplorerItemDetail`.
-     * @param {boolean} [options.showNavigation=true] - Affiche les boutons Précédent / Suivant.
-     * @param {boolean} [options.showBackButton=true] - Affiche le bouton Retour.
      *
      * @example <caption>Exemple 1 : Instanciation avec un élément</caption>
-     * const frame = new NExplorerItemFrame({ item: { id: 10, title: 'Article' } });
+     * const frame = NExplorerItemFrame.create();
+     * frame.setItem({ id: 10, title: 'Article' });
      *
      * @example <caption>Exemple 2 : Instanciation avec collection navigable</caption>
-     * const frame = new NExplorerItemFrame({
-     *     items: [{ id: 1, title: 'A' }, { id: 2, title: 'B' }],
-     *     currentIndex: 0
-     * });
+     * const frame = NExplorerItemFrame.create();
+     * frame.setItems([{ id: 1, title: 'A' }, { id: 2, title: 'B' }], 0);
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise la structure DOM et le panneau de détail de la frame.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const itemFrame = NExplorerItemFrame.create({ title: 'Détail' });
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomItemFrame extends NExplorerItemFrame {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
 
-        const {
-            item = null,
-            items,
-            currentIndex = 0,
-            detailOptions = {},
-            showNavigation = true,
-            showBackButton = true,
-            ...frameOpts
-        } = opts;
-
-        super(frameOpts);
+        super.init(opts);
 
         this.addClass('n-exploreritemframe');
 
-        this.#wrapperTag = new NTag({
+        if (this.#wrapperTag) {
+            return;
+        }
+
+        this.#wrapperTag = NTag.create({
             tagName: 'div',
             classes: ['n-exploreritemframe__wrapper']
         });
         this.append(this.#wrapperTag);
 
-        this.#headerTag = new NTag({
+        this.#headerTag = NTag.create({
             tagName: 'div',
             classes: ['n-exploreritemframe__header']
         });
         this.#wrapperTag.append(this.#headerTag);
 
-        if (showBackButton) {
-            this.#backButton = new NButton({
-                classes: ['n-exploreritemframe__back-btn'],
-                text: '� � Retour'
-            });
-            const onBack = () => this.close();
-            this.#backButton.on('click', onBack);
-            this.#cleanupFns.push(() => this.#backButton?.off('click', onBack));
-            this.#headerTag.append(this.#backButton);
-        }
+        this.#backButton = NButton.create({
+            classes: ['n-exploreritemframe__back-btn'],
+            text: '← Retour'
+        });
+        const onBack = () => this.close();
+        this.#backButton.on('click', onBack);
+        this.#cleanupFns.push(() => this.#backButton?.off('click', onBack));
+        this.#headerTag.append(this.#backButton);
 
-        this.#titleTag = new NTag({
+        this.#titleTag = NTag.create({
             tagName: 'h1',
             classes: ['n-exploreritemframe__title'],
             text: this.getTitle() || ''
         });
         this.#headerTag.append(this.#titleTag);
 
-        if (showNavigation) {
-            this.#navTag = new NTag({
-                tagName: 'div',
-                classes: ['n-exploreritemframe__nav']
-            });
-            this.#prevButton = new NButton({
-                classes: ['n-exploreritemframe__prev-btn'],
-                text: '�� Précédent'
-            });
-            this.#nextButton = new NButton({
-                classes: ['n-exploreritemframe__next-btn'],
-                text: 'Suivant ��'
-            });
-            const onPrev = () => this.previousItem();
-            const onNext = () => this.nextItem();
-            this.#prevButton.on('click', onPrev);
-            this.#nextButton.on('click', onNext);
-            this.#cleanupFns.push(
-                () => this.#prevButton?.off('click', onPrev),
-                () => this.#nextButton?.off('click', onNext)
-            );
-            this.#navTag.append(this.#prevButton, this.#nextButton);
-            this.#headerTag.append(this.#navTag);
-        }
+        this.#navTag = NTag.create({
+            tagName: 'div',
+            classes: ['n-exploreritemframe__nav']
+        });
+        this.#prevButton = NButton.create({
+            classes: ['n-exploreritemframe__prev-btn'],
+            text: '← Précédent'
+        });
+        this.#nextButton = NButton.create({
+            classes: ['n-exploreritemframe__next-btn'],
+            text: 'Suivant →'
+        });
+        const onPrev = () => this.previousItem();
+        const onNext = () => this.nextItem();
+        this.#prevButton.on('click', onPrev);
+        this.#nextButton.on('click', onNext);
+        this.#cleanupFns.push(
+            () => this.#prevButton?.off('click', onPrev),
+            () => this.#nextButton?.off('click', onNext)
+        );
+        this.#navTag.append(this.#prevButton, this.#nextButton);
+        this.#headerTag.append(this.#navTag);
 
-        this.#detailPanel = new NExplorerItemDetail({
-            classes: ['n-exploreritemframe__detail'],
-            ...detailOptions
+        this.#detailPanel = NExplorerItemDetail.create({
+            classes: ['n-exploreritemframe__detail']
         });
         this.#wrapperTag.append(this.#detailPanel);
 
         this.initAlert(this.#wrapperTag);
-
-        if (Array.isArray(items) && items.length > 0) {
-            this.setItems(items, currentIndex);
-        } else if (item !== null && item !== undefined) {
-            this.setItem(item);
-        } else {
-            this.#syncNavButtons();
-        }
+        this.#syncNavButtons();
     }
 
     // =========================================================================
-    // Méthodes publiques � Accesseurs & Données
+    // Méthodes publiques — Accesseurs & Données
     // =========================================================================
 
     /**
@@ -180,8 +174,8 @@ export class NExplorerItemFrame extends NFrame {
      * @example <caption>Exemple 1 : Accéder au panneau de détail</caption>
      * const detail = itemFrame.getItem();
      *
-     * @example <caption>Exemple 2 : Configurer des champs personnalisés</caption>
-     * itemFrame.getItem()?.setFields([{ key: 'title', label: 'Nom' }]);
+     * @example <caption>Exemple 2 : Accéder au NExplorerItemDetail</caption>
+     * itemFrame.getItem()?.setData({ id: 1, title: 'Nom' });
      */
     getItem() {
         return this.#detailPanel;
@@ -255,40 +249,6 @@ export class NExplorerItemFrame extends NFrame {
     }
 
     /**
-     * Configure une fonction de rendu personnalisée sur le `NExplorerItemDetail` interne.
-     *
-     * @param {Function|null} renderer - Fonction `(data, detailPanel) => void`.
-     * @returns {this} L'instance courante pour chaînage.
-     *
-     * @example <caption>Exemple 1 : Personnaliser l'affichage</caption>
-     * itemFrame.setDetailRenderer((data, detail) => detail.addLineText('Code', data.code));
-     *
-     * @example <caption>Exemple 2 : Revenir au rendu par défaut</caption>
-     * itemFrame.setDetailRenderer(null);
-     */
-    setDetailRenderer(renderer = null) {
-        this.#detailPanel?.setRenderer(renderer);
-        return this;
-    }
-
-    /**
-     * Configure le schéma de champs affiché par `NExplorerItemDetail`.
-     *
-     * @param {Array<Object>|null} fields - Liste des champs.
-     * @returns {this} L'instance courante pour chaînage.
-     *
-     * @example <caption>Exemple 1 : Définir les champs visibles</caption>
-     * itemFrame.setDetailFields([{ key: 'title', label: 'Titre' }]);
-     *
-     * @example <caption>Exemple 2 : Afficher tous les champs</caption>
-     * itemFrame.setDetailFields(null);
-     */
-    setDetailFields(fields = null) {
-        this.#detailPanel?.setFields(fields);
-        return this;
-    }
-
-    /**
      * Met à jour le titre de la frame et celui affiché dans l'en-tête.
      *
      * @param {string} title - Nouveau titre.
@@ -302,12 +262,14 @@ export class NExplorerItemFrame extends NFrame {
      */
     setTitle(title) {
         super.setTitle(title);
-        this.#titleTag?.setText(title || '');
+        if (#titleTag in this && this.#titleTag) {
+            this.#titleTag.setText(title || '');
+        }
         return this;
     }
 
     // =========================================================================
-    // Méthodes publiques � Navigation & Cycle de vie
+    // Méthodes publiques — Navigation & Cycle de vie
     // =========================================================================
 
     /**
@@ -412,7 +374,7 @@ export class NExplorerItemFrame extends NFrame {
      * @example <caption>Exemple 1 : Fermer la vue de détail</caption>
      * itemFrame.close();
      *
-     * @example <caption>Exemple 2 : �0couter l'événement close</caption>
+     * @example <caption>Exemple 2 : —0couter l'événement close</caption>
      * itemFrame.on('close', () => console.log('Fermé'));
      */
     close() {
@@ -445,7 +407,6 @@ export class NExplorerItemFrame extends NFrame {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * itemFrame.destroy();
-     * console.log(itemFrame.isDestroyed); // true
      */
     destroy() {
         for (const fn of this.#cleanupFns) {
@@ -463,6 +424,22 @@ export class NExplorerItemFrame extends NFrame {
         this.#headerTag = null;
         this.#wrapperTag = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NExplorerItemFrame`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NExplorerItemFrame|null} Instance initialisée ou `null`.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const itemFrame = NExplorerItemFrame.create({ title: 'Détail' });
+     *
+     * @example <caption>Exemple 2 : Création avec nom de balise</caption>
+     * const itemFrame = NExplorerItemFrame.create('section');
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

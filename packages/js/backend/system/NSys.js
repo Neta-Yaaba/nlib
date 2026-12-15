@@ -864,7 +864,7 @@ export class NSys {
             }
 
             if (!window.NLibNativeBridgeEvent) {
-                window.NLibNativeBridgeEvent = new NEvent();
+                window.NLibNativeBridgeEvent = NEvent.create();
             }
 
             const result = await window.NLibNativeBridge.invoke(params);

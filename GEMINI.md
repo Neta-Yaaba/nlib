@@ -1,10 +1,3 @@
-# Skills obligatoires NLib
-
-- Avant toute conception, écriture, modification ou revue de code dans NLib, lire obligatoirement les instructions des trois skills suivants :
-  - `.agents/skills/nlib-first/SKILL.md`
-  - `.agents/skills/nlib-architecture/SKILL.md`
-  - `.agents/skills/nlib-documentation/SKILL.md`
-
 # Règles de documentation NLib
 
 - La documentation JSDoc des classes et méthodes doit décrire uniquement ce que la classe et chaque méthode font une phrase generique (rôle) eveite les details.

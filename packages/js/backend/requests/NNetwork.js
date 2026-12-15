@@ -16,6 +16,7 @@ import { NJson } from '../utils/NJson.js';
 import { NArray } from '../utils/NArray.js';
 import { NEnv } from '../environment/NEnv.js';
 import { NSys } from '../system/NSys.js';
+import { NConfig } from '../config/NConfig.js';
 
 /**
  * @class NNetwork
@@ -78,14 +79,14 @@ export class NNetwork {
     static #baseUrl = null;
 
     /**
-     * Paire de clés cryptographiques RSA du client (`CryptoKey`).
+     * Paire de clés cryptographiques ECDH P-256 du client (`CryptoKey`).
      * @type {{ publicKey: CryptoKey, privateKey: CryptoKey }|null}
      * @private
      */
     static #clientKeyPair = null;
 
     /**
-     * Clé publique RSA du serveur pour le chiffrement des requêtes.
+     * Clé publique ECDH P-256 du serveur pour le chiffrement des requêtes.
      * @type {CryptoKey|null}
      * @private
      */
@@ -146,6 +147,15 @@ export class NNetwork {
      * if (NNetwork.baseUrl) { console.log('Préfixe :', NNetwork.baseUrl); }
      */
     static get baseUrl() {
+        if (!NNetwork.#baseUrl) {
+            NNetwork.baseUrl = NStr.trim(NConfig.getString('baseUrl', ''));
+        }
+        if (!NNetwork.#baseUrl && typeof location !== 'undefined') {
+            const origin = NStr.isString(location.origin) ? NStr.trim(location.origin) : '';
+            if (!NStr.isEmpty(origin) && !NStr.equals(origin, 'null') && (NStr.startsWith(origin, 'http://') || NStr.startsWith(origin, 'https://'))) {
+                NNetwork.baseUrl = origin;
+            }
+        }
         return NNetwork.#baseUrl;
     }
 
@@ -339,15 +349,34 @@ export class NNetwork {
                         }
                     });
                     const encryptedEnvelope = await NNetwork.#encryptPayload(plainFields, opts);
+                    if (encryptedEnvelope === null) {
+                        return NNetwork.#buildResponse({
+                            status: false,
+                            httpStatus: 0,
+                            statusText: 'Encryption Failed',
+                            code: 'CRYPTO_ENCRYPT_FAILED',
+                            error: 'Échec du chiffrement du corps de la requête.'
+                        });
+                    }
                     const fd = new FormData();
-                    fd.append('ENCRYPTED', typeof encryptedEnvelope === 'object' ? NJson.stringify(encryptedEnvelope) : String(encryptedEnvelope));
+                    fd.append('ENCRYPTED', encryptedEnvelope);
                     for (const [k, blobVal] of binaryEntries) {
                         fd.append(k, blobVal);
                     }
                     requestBody = fd;
                     requestHeaders['X-Encrypted'] = '1';
                 } else {
-                    requestBody = await NNetwork.#encryptPayload(requestBody, opts);
+                    const encryptedBody = await NNetwork.#encryptPayload(requestBody, opts);
+                    if (encryptedBody === null) {
+                        return NNetwork.#buildResponse({
+                            status: false,
+                            httpStatus: 0,
+                            statusText: 'Encryption Failed',
+                            code: 'CRYPTO_ENCRYPT_FAILED',
+                            error: 'Échec du chiffrement du corps de la requête.'
+                        });
+                    }
+                    requestBody = encryptedBody;
                     requestHeaders['X-Encrypted'] = '1';
                 }
             }
@@ -441,8 +470,77 @@ export class NNetwork {
      * const res = await NNetwork.post({ url: '/api/messages', body: fd });
      */
     static async post(params = {}) {
-        const opts = NNetwork.#isObject(params) ? params : {};
+        const opts = NNetwork.#isObject(params) ? { ...params } : {};
+        if (opts.body !== undefined && opts.body !== null) {
+            opts.body = NNetwork.#jsonToFormData(opts.body);
+        }
         return NNetwork.request({ ...opts, method: 'POST' });
+    }
+
+    /**
+     * Convertit un corps JSON (objet ou chaîne JSON) en `FormData`.
+     *
+     * @static
+     * @private
+     * @method #jsonToFormData
+     * @param {*} body - Corps de requête initial.
+     * @returns {*} `FormData` si `body` est un JSON, sinon la valeur d'origine.
+     *
+     * @example <caption>Exemple 1 : Conversion d'un objet JSON</caption>
+     * const fd = NNetwork.#jsonToFormData({ nom: 'Alice', age: 30 });
+     *
+     * @example <caption>Exemple 2 : Conversion d'une chaîne JSON</caption>
+     * const fd = NNetwork.#jsonToFormData('{"nom":"Alice"}');
+     */
+    static #jsonToFormData(body) {
+        if (typeof FormData === 'undefined') return body;
+        if (
+            body instanceof FormData
+            || (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams)
+            || (typeof Blob !== 'undefined' && body instanceof Blob)
+            || body instanceof ArrayBuffer
+            || ArrayBuffer.isView(body)
+        ) {
+            return body;
+        }
+
+        let jsonObj = null;
+        if (NStr.isString(body)) {
+            if (!NJson.isValid(body)) return body;
+            const parsed = NJson.parse(body, null);
+            if (!NNetwork.#isObject(parsed)) return body;
+            jsonObj = parsed;
+        } else if (NNetwork.#isObject(body)) {
+            jsonObj = body;
+        } else {
+            return body;
+        }
+
+        const fd = new FormData();
+        for (const [key, val] of Object.entries(jsonObj)) {
+            if (val === undefined) continue;
+            if (typeof Blob !== 'undefined' && val instanceof Blob) {
+                fd.append(key, val);
+            } else if (NArray.isArray(val)) {
+                if (val.some((item) => typeof Blob !== 'undefined' && item instanceof Blob)) {
+                    for (const item of val) {
+                        if (item === undefined) continue;
+                        if (typeof Blob !== 'undefined' && item instanceof Blob) {
+                            fd.append(key, item);
+                        } else {
+                            fd.append(key, item === null ? '' : (typeof item === 'object' ? NJson.stringify(item) : String(item)));
+                        }
+                    }
+                } else {
+                    fd.append(key, NJson.stringify(val));
+                }
+            } else if (val !== null && typeof val === 'object') {
+                fd.append(key, NJson.stringify(val));
+            } else {
+                fd.append(key, val === null ? '' : String(val));
+            }
+        }
+        return fd;
     }
 
     /**
@@ -570,13 +668,13 @@ export class NNetwork {
 
         NNetwork.#authPromise = (async () => {
             try {
-                // 1. Initialiser la paire de clés client RSA via NCrypto
+                // 1. Initialiser la paire de clés client ECDH via NCrypto
                 await NNetwork.#ensureClientKeyPair();
 
                 const clientPublicKeyPem = NNetwork.#clientKeyPair?.publicKey
                     ? await NCrypto.exportPublicKeyToPem(NNetwork.#clientKeyPair.publicKey)
                     : '';
-                const targetUrl = NNetwork.#baseUrl ? `${NNetwork.#baseUrl}/` : '/';
+                const targetUrl = NNetwork.baseUrl ? `${NNetwork.baseUrl}/` : '/';
 
                 // 2. Appel réseau en POST sur baseUrl avec type: 'NNETWORK_AUTHENTIFICATION'
                 const result = await NNetwork.post({
@@ -590,7 +688,7 @@ export class NNetwork {
                 });
 
                 if (result && result.data) {
-                    const decryptedVal = await NNetwork.#decryptPayload(result.data, opts);
+                    const decryptedVal = result.data;
                     let val = decryptedVal;
                     if (typeof val === 'string' && val.trim()) {
                         val = NJson.parse(val, val);
@@ -966,11 +1064,11 @@ export class NNetwork {
     static async uploadFile(params = {}) {
         const opts = NNetwork.#isObject(params) ? params : {};
         const url = NJson.getString(opts, 'url', '');
-        const file = opts.file;
+        const { file, fileUrl: entryFileUrl, fileName: entryFileName } = NNetwork.#normalizeUploadFile(opts.file);
         if (!file || typeof file.size !== 'number') {
-            NLog.error('NNetwork.uploadFile : le paramètre params.file doit être un Blob ou un File valide.', {
+            NLog.error('NNetwork.uploadFile : le paramètre params.file doit être un Blob, un File ou un objet { url, file } valide.', {
                 code: 'INVALID_FILE',
-                file
+                file: opts.file
             });
             return {
                 status: false,
@@ -979,7 +1077,7 @@ export class NNetwork {
                 headers: {},
                 data: null,
                 code: 'INVALID_FILE',
-                error: 'Le paramètre file doit être un Blob ou un File valide.'
+                error: 'Le paramètre file doit être un Blob, un File ou un objet { url, file } valide.'
             };
         }
 
@@ -988,7 +1086,8 @@ export class NNetwork {
         const chunkSize = rawChunkSize > 0 ? rawChunkSize : NNetwork.DEFAULT_CHUNK_SIZE;
 
         const mustChunk = fileSize > chunkSize || NJson.getBoolean(opts, 'forceChunks', false);
-        const fileName = NJson.getString(opts, 'fileName', '') || file.name || 'uploaded_file.bin';
+        const fileName = NJson.getString(opts, 'fileName', '') || entryFileName || 'uploaded_file.bin';
+        const fileUrl = NJson.getString(opts, 'fileUrl', '') || entryFileUrl;
         const uploadId = NJson.getString(opts, 'uploadId', '') || NStr.uid('upl_');
         const chunkMode = NJson.getString(opts, 'chunkMode', 'formData') === 'binary' ? 'binary' : 'formData';
         const onProgress = NJson.getFunction(opts, 'onProgress', null);
@@ -998,6 +1097,7 @@ export class NNetwork {
             return NNetwork.#uploadByChunks(url, file, {
                 ...opts,
                 fileName,
+                fileUrl,
                 uploadId,
                 chunkSize,
                 chunkMode,
@@ -1009,6 +1109,7 @@ export class NNetwork {
         return NNetwork.#uploadMonobloc(url, file, {
             ...opts,
             fileName,
+            fileUrl,
             uploadId,
             chunkMode,
             onProgress
@@ -1068,6 +1169,7 @@ export class NNetwork {
             while (nextIndex < files.length) {
                 const index = nextIndex++;
                 const currentFile = files[index];
+                const { fileName: resolvedName } = NNetwork.#normalizeUploadFile(currentFile);
 
                 try {
                     const uploadRes = await NNetwork.uploadFile({
@@ -1089,7 +1191,8 @@ export class NNetwork {
                     results[index] = {
                         status: uploadRes.status,
                         httpStatus: uploadRes.httpStatus,
-                        fileName: currentFile.name || `file_${index}`,
+                        fileName: resolvedName || `file_${index}`,
+                        fileUrl: uploadRes.fileUrl || null,
                         uploadId: uploadRes.uploadId,
                         data: uploadRes.data,
                         code: uploadRes.code,
@@ -1099,7 +1202,8 @@ export class NNetwork {
                     results[index] = {
                         status: false,
                         httpStatus: 0,
-                        fileName: currentFile?.name || `file_${index}`,
+                        fileName: resolvedName || `file_${index}`,
+                        fileUrl: null,
                         uploadId: null,
                         data: null,
                         code: 'UPLOAD_FAILED',
@@ -1122,6 +1226,131 @@ export class NNetwork {
         await Promise.all(workers);
 
         return results;
+    }
+
+    /**
+     * Envoie les données puis téléverse les fichiers en deux étapes après validation serveur.
+     *
+     * @async
+     * @static
+     * @method postWithFiles
+     * @param {Object} [params={}] - Paramètres de la requête en deux étapes (`url`, `uploadUrl`, `body`, `files`, `extraData`, `filesMetaKey`, `includeFilesMeta`, `buildUploadData`, etc.).
+     * @returns {Promise<{ status: boolean, step: 'data'|'upload'|'complete', dataResponse: Object, uploadResults: Array, error: string|null }>}
+     *
+     * @example <caption>Exemple 1 : Valider les données puis envoyer les fichiers</caption>
+     * const res = await NNetwork.postWithFiles({
+     *     url: '/api/dossiers/validate',
+     *     uploadUrl: '/api/dossiers/upload',
+     *     body: { titre: 'Mon dossier', montant: 150000 },
+     *     files: Array.from(fileInput.files)
+     * });
+     *
+     * @example <caption>Exemple 2 : Personnaliser les données de liaison vers l'upload</caption>
+     * const res = await NNetwork.postWithFiles({
+     *     url: '/api/users',
+     *     uploadUrl: '/api/users/files',
+     *     body: { nom: 'Alice' },
+     *     files: [avatarFile],
+     *     buildUploadData: (dataRes) => ({ userId: dataRes.data?.id })
+     * });
+     */
+    static async postWithFiles(params = {}) {
+        const opts = NNetwork.#isObject(params) ? params : {};
+        const url = NJson.getString(opts, 'url', '');
+        const uploadUrl = NJson.getString(opts, 'uploadUrl', '') || url;
+        const filesList = NArray.isArray(opts.files)
+            ? opts.files.filter(Boolean)
+            : (opts.files ? [opts.files] : []);
+
+        const step1Body = NNetwork.#isObject(opts.body) ? NJson.omit(opts.body, []) : {};
+        const includeFilesMeta = NJson.getBoolean(opts, 'includeFilesMeta', true);
+        const filesMetaKey = NJson.getString(opts, 'filesMetaKey', 'filesMeta') || 'filesMeta';
+
+        if (includeFilesMeta && filesList.length > 0 && !NJson.has(step1Body, filesMetaKey)) {
+            NJson.set(
+                step1Body,
+                filesMetaKey,
+                filesList.map((entry, index) => {
+                    const { file, fileUrl, fileName } = NNetwork.#normalizeUploadFile(entry);
+                    return {
+                        name: fileName || `file_${index}`,
+                        size: typeof file?.size === 'number' ? file.size : 0,
+                        type: typeof file?.type === 'string' ? file.type : '',
+                        ...(fileUrl ? { url: fileUrl } : {})
+                    };
+                })
+            );
+        }
+
+        const step1Opts = NJson.omit(opts, [
+            'uploadUrl',
+            'files',
+            'extraData',
+            'filesMetaKey',
+            'includeFilesMeta',
+            'buildUploadData',
+            'onFileProgress',
+            'onTotalProgress',
+            'chunkSize',
+            'forceChunks',
+            'chunkMode',
+            'fieldName',
+            'concurrency'
+        ]);
+        const dataResponse = await NNetwork.post({ ...step1Opts, url, body: step1Body });
+        if (!dataResponse || !dataResponse.status) {
+            return {
+                status: false,
+                step: 'data',
+                dataResponse,
+                uploadResults: [],
+                error: dataResponse?.error || null
+            };
+        }
+
+        if (filesList.length === 0) {
+            return {
+                status: true,
+                step: 'complete',
+                dataResponse,
+                uploadResults: [],
+                error: null
+            };
+        }
+
+        const extraData = NJson.omit(NJson.getObject(opts, 'extraData', {}), []);
+        if (NNetwork.#isObject(dataResponse.data)) {
+            if (NJson.has(dataResponse.data, 'uploadToken') && !NJson.has(extraData, 'uploadToken')) {
+                NJson.set(extraData, 'uploadToken', NJson.get(dataResponse.data, 'uploadToken', null));
+            }
+            if (NJson.has(dataResponse.data, 'id') && !NJson.has(extraData, 'id')) {
+                NJson.set(extraData, 'id', NJson.get(dataResponse.data, 'id', null));
+            }
+        }
+        const buildUploadData = NJson.getFunction(opts, 'buildUploadData', null);
+        if (buildUploadData) {
+            const customData = buildUploadData(dataResponse);
+            if (NNetwork.#isObject(customData)) {
+                Object.assign(extraData, customData);
+            }
+        }
+
+        const uploadOpts = NJson.omit(opts, ['url', 'uploadUrl', 'body', 'filesMetaKey', 'includeFilesMeta', 'buildUploadData']);
+        const uploadResults = await NNetwork.uploadFiles({
+            ...uploadOpts,
+            url: uploadUrl,
+            files: filesList,
+            extraData
+        });
+
+        const failedUpload = uploadResults.find((item) => !item || !item.status);
+        return {
+            status: !failedUpload && uploadResults.length === filesList.length,
+            step: !failedUpload && uploadResults.length === filesList.length ? 'complete' : 'upload',
+            dataResponse,
+            uploadResults,
+            error: failedUpload?.error || null
+        };
     }
 
     // =========================================================================
@@ -1883,7 +2112,7 @@ export class NNetwork {
      * const res = await NNetwork.#uploadByChunks('/upload', file, { fileName: 'doc.pdf', uploadId: 'u2', chunkSize: 1048576, chunkMode: 'binary' });
      */
     static async #uploadByChunks(url, file, options) {
-        const { fileName, uploadId, chunkSize, chunkMode, onProgress, signal, fieldName = 'file', extraData = {} } = options;
+        const { fileName, fileUrl = '', uploadId, chunkSize, chunkMode, onProgress, signal, fieldName = 'file', extraData = {} } = options;
         const totalSize = file.size;
         const totalChunks = Math.ceil(totalSize / chunkSize);
 
@@ -1898,6 +2127,7 @@ export class NNetwork {
                     httpStatus: 0,
                     data: null,
                     uploadId,
+                    fileUrl: fileUrl || null,
                     isChunked: true,
                     totalChunks,
                     error: 'Téléversement par chunks interrompu.',
@@ -1923,6 +2153,9 @@ export class NNetwork {
                 formData.append('fileSize', String(totalSize));
                 formData.append('startByte', String(start));
                 formData.append('endByte', String(end - 1));
+                if (fileUrl) {
+                    formData.append('fileUrl', fileUrl);
+                }
 
                 for (const [k, v] of Object.entries(extraData)) {
                     formData.append(k, typeof v === 'object' ? NJson.stringify(v) : String(v));
@@ -1938,6 +2171,9 @@ export class NNetwork {
                 chunkHeaders['X-Total-Chunks'] = String(totalChunks);
                 chunkHeaders['X-File-Name'] = encodeURIComponent(fileName);
                 chunkHeaders['X-File-Size'] = String(totalSize);
+                if (fileUrl) {
+                    chunkHeaders['X-File-Url'] = encodeURIComponent(fileUrl);
+                }
 
                 for (const [k, v] of Object.entries(extraData)) {
                     chunkHeaders[`X-Meta-${k}`] = encodeURIComponent(typeof v === 'object' ? NJson.stringify(v) : String(v));
@@ -2013,6 +2249,7 @@ export class NNetwork {
             httpStatus: lastServerResponse?.httpStatus ?? 200,
             data: lastServerResponse?.data ?? null,
             uploadId,
+            fileUrl: fileUrl || null,
             isChunked: true,
             totalChunks,
             code: lastServerResponse?.code ?? 'OK',
@@ -2039,7 +2276,7 @@ export class NNetwork {
      * const res = await NNetwork.#uploadMonobloc('/upload', file, { fileName: 'img.png', uploadId: 'u2', chunkMode: 'binary', extraData: { folder: 'avatars' } });
      */
     static async #uploadMonobloc(url, file, options) {
-        const { fileName, uploadId, onProgress, signal, fieldName = 'file', extraData = {}, chunkMode = 'formData' } = options;
+        const { fileName, fileUrl = '', uploadId, onProgress, signal, fieldName = 'file', extraData = {}, chunkMode = 'formData' } = options;
         const totalSize = file.size;
 
         let requestBody = null;
@@ -2051,6 +2288,9 @@ export class NNetwork {
             formData.append('uploadId', uploadId);
             formData.append('fileName', fileName);
             formData.append('fileSize', String(totalSize));
+            if (fileUrl) {
+                formData.append('fileUrl', fileUrl);
+            }
 
             for (const [k, v] of Object.entries(extraData)) {
                 formData.append(k, typeof v === 'object' ? NJson.stringify(v) : String(v));
@@ -2061,6 +2301,9 @@ export class NNetwork {
             headers['X-Upload-Id'] = uploadId;
             headers['X-File-Name'] = encodeURIComponent(fileName);
             headers['X-File-Size'] = String(totalSize);
+            if (fileUrl) {
+                headers['X-File-Url'] = encodeURIComponent(fileUrl);
+            }
 
             for (const [k, v] of Object.entries(extraData)) {
                 headers[`X-Meta-${k}`] = encodeURIComponent(typeof v === 'object' ? NJson.stringify(v) : String(v));
@@ -2096,6 +2339,7 @@ export class NNetwork {
             httpStatus: res.httpStatus,
             data: res.data,
             uploadId,
+            fileUrl: fileUrl || null,
             isChunked: false,
             totalChunks: 1,
             code: res.code,
@@ -2106,6 +2350,42 @@ export class NNetwork {
     // =========================================================================
     // Méthodes Utilitaires Privées
     // =========================================================================
+
+    /**
+     * Normalise une entrée fichier brute (`File`/`Blob` ou `{ url, file, name }`).
+     *
+     * @static
+     * @private
+     * @method #normalizeUploadFile
+     * @param {Blob|File|{ url?: string, file?: Blob|File, name?: string }} rawFile - Entrée fichier à normaliser.
+     * @returns {{ file: Blob|File|null, fileUrl: string, fileName: string }} Descripteur normalisé.
+     *
+     * @example <caption>Exemple 1 : Normaliser un objet File natif</caption>
+     * const info = NNetwork.#normalizeUploadFile(file);
+     *
+     * @example <caption>Exemple 2 : Normaliser un descripteur { url, file }</caption>
+     * const info = NNetwork.#normalizeUploadFile({ url: 'blob:http://localhost/1', file });
+     */
+    static #normalizeUploadFile(rawFile) {
+        if (!rawFile || typeof rawFile !== 'object') {
+            return { file: null, fileUrl: '', fileName: '' };
+        }
+        if (typeof rawFile.size === 'number' && typeof rawFile.slice === 'function') {
+            return {
+                file: rawFile,
+                fileUrl: '',
+                fileName: typeof rawFile.name === 'string' ? rawFile.name : ''
+            };
+        }
+        if (NNetwork.#isObject(rawFile) && rawFile.file && typeof rawFile.file.size === 'number' && typeof rawFile.file.slice === 'function') {
+            return {
+                file: rawFile.file,
+                fileUrl: NJson.getString(rawFile, 'url', ''),
+                fileName: NJson.getString(rawFile, 'name', '') || (typeof rawFile.file.name === 'string' ? rawFile.file.name : '')
+            };
+        }
+        return { file: null, fileUrl: '', fileName: '' };
+    }
 
     /**
      * Construit l'URL complète avec concaténation de `baseUrl` et paramètres de requête (`params`).
@@ -2125,8 +2405,8 @@ export class NNetwork {
      */
     static #buildUrl(endpoint, params) {
         let finalUrl = endpoint || '';
-        if (NNetwork.#baseUrl && !finalUrl.startsWith('http://') && !finalUrl.startsWith('https://') && !finalUrl.startsWith('//')) {
-            finalUrl = `${NNetwork.#baseUrl}/${finalUrl.replace(/^\/+/, '')}`;
+        if (NNetwork.baseUrl && !finalUrl.startsWith('http://') && !finalUrl.startsWith('https://') && !finalUrl.startsWith('//')) {
+            finalUrl = `${NNetwork.baseUrl}/${finalUrl.replace(/^\/+/, '')}`;
         }
 
         if (params && typeof params === 'object') {
@@ -2428,13 +2708,13 @@ export class NNetwork {
     }
 
     /**
-     * Charge ou génère la paire de clés client RSA.
+     * Charge ou génère la paire de clés client ECDH P-256.
      *
      * @async
      * @static
      * @private
      * @method #ensureClientKeyPair
-     * @returns {Promise<{ publicKey: CryptoKey, privateKey: CryptoKey }|null>} Paire de clés RSA du client.
+     * @returns {Promise<{ publicKey: CryptoKey, privateKey: CryptoKey }|null>} Paire de clés ECDH du client.
      *
      * @example <caption>Exemple 1 : Charger ou générer la paire client par défaut</caption>
      * const kp = await NNetwork.#ensureClientKeyPair();
@@ -2458,7 +2738,7 @@ export class NNetwork {
             return NNetwork.#clientKeyPair;
         }
 
-        // 2. Générer une nouvelle paire de clés RSA via NCrypto.generateKeyPair
+        // 2. Générer une nouvelle paire de clés ECDH via NCrypto.generateKeyPair
         const newKp = await NCrypto.generateKeyPair();
         if (!newKp || !newKp.publicKey || !newKp.privateKey) {
             return null;
@@ -2481,10 +2761,10 @@ export class NNetwork {
      * @private
      * @method #isEncryptedEnvelope
      * @param {any} data - Donnée ou chaîne JSON à inspecter.
-     * @returns {boolean} `true` si la structure correspond à une enveloppe chiffrée.
+     * @returns {boolean} `true` si la donnée correspond à une enveloppe chiffrée.
      *
-     * @example <caption>Exemple 1 : Vérifier un objet enveloppe</caption>
-     * console.log(NNetwork.#isEncryptedEnvelope({ type: 'hybrid', data: '...' })); // true
+     * @example <caption>Exemple 1 : Vérifier une enveloppe NC2</caption>
+     * // Retourne true pour une enveloppe NC2 produite par NCrypto.encrypt().
      *
      * @example <caption>Exemple 2 : Vérifier une chaîne JSON</caption>
      * console.log(NNetwork.#isEncryptedEnvelope('{"type":"hybrid","data":"abc"}')); // true
@@ -2494,10 +2774,19 @@ export class NNetwork {
         let obj = data;
         if (typeof data === 'string') {
             const trimmed = data.trim();
-            if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) {
+            if (
+                trimmed.startsWith('AgE') &&
+                trimmed.length >= 127 &&
+                trimmed.length % 4 !== 1 &&
+                /^[A-Za-z0-9_-]+$/.test(trimmed)
+            ) {
+                return true;
+            }
+            if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+                obj = NJson.parse(trimmed, null);
+            } else {
                 return false;
             }
-            obj = NJson.parse(trimmed, null);
         }
         return Boolean(
             obj &&
@@ -2710,7 +2999,7 @@ export class NNetwork {
      * @method #encryptPayload
      * @param {any} data - Données à chiffrer pour le serveur.
      * @param {Object} [options={}] - Options cryptographiques.
-     * @returns {Promise<string>} Chaîne JSON chiffrée.
+     * @returns {Promise<string|null>} Enveloppe chiffrée.
      *
      * @example <caption>Exemple 1 : Chiffrer un objet</caption>
      * const envelope = await NNetwork.#encryptPayload({ action: 'SAVE' });
@@ -2741,7 +3030,7 @@ export class NNetwork {
      * @method #decryptPayload
      * @param {Object|string} encryptedPayload - Enveloppe chiffrée reçue du serveur.
      * @param {Object} [options={}] - Options cryptographiques.
-     * @returns {Promise<string>} Chaîne déchiffrée.
+     * @returns {Promise<string|null>} Texte déchiffré ou `null`.
      *
      * @example <caption>Exemple 1 : Déchiffrer une réponse serveur</caption>
      * const clearText = await NNetwork.#decryptPayload(response.data);
@@ -2753,9 +3042,17 @@ export class NNetwork {
         if (!encryptedPayload) return '';
 
         const opts = NNetwork.#isObject(options) ? options : {};
-        const payloadStr = typeof encryptedPayload === 'string'
-            ? encryptedPayload
-            : NJson.stringify(encryptedPayload);
+        const parsedEnvelope = typeof encryptedPayload === 'string'
+            ? NJson.parse(encryptedPayload, null)
+            : encryptedPayload;
+        const payload = (
+            NNetwork.#isObject(parsedEnvelope) &&
+            parsedEnvelope.type === 'hybrid' &&
+            NStr.isString(parsedEnvelope.data)
+        )
+            ? parsedEnvelope.data
+            : encryptedPayload;
+        const payloadStr = typeof payload === 'string' ? payload : NJson.stringify(payload);
         if (!payloadStr) {
             return '';
         }
@@ -2788,7 +3085,7 @@ export class NNetwork {
     static async #decryptResponseData(data, options = {}) {
         try {
             const decryptedString = await NNetwork.#decryptPayload(data, options);
-            if (decryptedString) {
+            if (decryptedString !== null) {
                 if (NNetwork.#isEncryptedEnvelope(decryptedString)) {
                     NLog.warn('NNetwork : impossible de déchiffrer la réponse reçue.');
                     return data;

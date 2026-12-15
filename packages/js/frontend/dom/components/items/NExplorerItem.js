@@ -1,7 +1,7 @@
 /**
  * @file NExplorerItem.js
  * @module @nlib/js-frontend/dom/components/items/NExplorerItem
- * @description �0lément individuel de l'explorateur héritant de `NItem`.
+ * @description Élément individuel de l'explorateur héritant de `NItem`.
  * @see NItem
  * @see NCheckBox
  * @see NImage
@@ -18,22 +18,27 @@ import { NItem } from './NItem.js';
 /**
  * @class NExplorerItem
  * @extends NItem
- * @classdesc Représente un élément affichable dans le `NPanel` de `NExplorerFrame` (case de sélection, vignette `NImage`, titre, résumé et identifiant), avec initialisation optionnelle via `init()`.
+ * @classdesc Représente un élément affichable dans le `NPanel` de `NExplorerFrame`.
  *
  * @see NItem
  * @see NExplorerFrame
  *
  * @example <caption>Exemple 1 : Créer un item d'explorateur avec données</caption>
- * const item = new NExplorerItem({
+ * const item = NExplorerItem.create({
  *     data: { ID: 1, TITRE: 'Rapport.pdf', RESUME: '240 Ko' }
  * });
  *
- * @example <caption>Exemple 2 : Sous-classe avec structure personnalisée sans éléments par défaut</caption>
+ * @example <caption>Exemple 2 : Sous-classe avec rendu personnalisé</caption>
  * class CustomExplorerItem extends NExplorerItem {
  *     init() {
  *         this.setText(this.getData()?.name || '');
  *     }
  * }
+ *
+ * @example <caption>Exemple 3 : Configurer un moteur de rendu personnalisé</caption>
+ * const item = NExplorerItem.create({
+ *     renderer: (data, target) => target.setText(data?.title || '')
+ * });
  */
 export class NExplorerItem extends NItem {
 
@@ -41,10 +46,7 @@ export class NExplorerItem extends NItem {
     // Propriétés privées
     // =========================================================================
 
-    #autoInit = true;
-    #initialized = false;
     #checkable = true;
-    #initialChecked = false;
     #renderer = null;
 
     #checkTag = null;
@@ -65,48 +67,20 @@ export class NExplorerItem extends NItem {
      *
      * @constructor
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
-     * @param {boolean} [options.autoInit=true] - Initialise les éléments DOM par défaut dans `init()`. Passer `false` pour créer ses propres éléments.
-     * @param {boolean} [options.checkable=true] - Affiche la case de sélection `NCheckBox`.
-     * @param {boolean} [options.checked=false] - �0tat coché initial.
-     * @param {Function|null} [options.renderer=null] - Fonction de rendu personnalisée `(data, item) => void`.
      *
-     * @example <caption>Exemple 1 : Instanciation par défaut</caption>
-     * const item = new NExplorerItem({ data: { id: 1, title: 'Dossier' } });
+     * @example <caption>Exemple 1 : Création par défaut</caption>
+     * const item = NExplorerItem.create().setData({ id: 1, title: 'Dossier' });
      *
-     * @example <caption>Exemple 2 : Instanciation sans éléments par défaut</caption>
-     * const customItem = new NExplorerItem({ autoInit: false });
+     * @example <caption>Exemple 2 : Sous-classe avec rendu personnalisé</caption>
+     * class CustomExplorerItem extends NExplorerItem {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.setText(this.getData()?.title || '');
+     *     }
+     * }
      */
-    constructor(options = {}) {
-        const opts = typeof options === 'string'
-            ? { tagName: options }
-            : (options && typeof options === 'object' ? options : {});
-
-        const {
-            autoInit = true,
-            checkable = true,
-            checked = false,
-            renderer = null,
-            tagName = 'div',
-            ...itemOpts
-        } = opts;
-
-        super({
-            tagName,
-            autoUpdate: true,
-            ...itemOpts
-        });
-
-        this.addClass('n-exploreritem', 'n-exploreritempanel');
-        this.#autoInit = Boolean(autoInit);
-        this.#checkable = Boolean(checkable);
-        this.#initialChecked = Boolean(checked);
-
-        if (typeof renderer === 'function') {
-            this.setRenderer(renderer);
-        }
-        if (this.#initialChecked) {
-            this.setSelected(true);
-        }
+    constructor() {
+        super();
     }
 
     // =========================================================================
@@ -114,31 +88,38 @@ export class NExplorerItem extends NItem {
     // =========================================================================
 
     /**
-     * Initialise les éléments DOM par défaut (`check`, `image`, `content`, `title`, `summary`, `id`) lorsque `autoInit` est activé.
-     * Peut être surchargée dans une sous-classe sans appeler `super.init()` pour créer une structure personnalisée.
+     * Initialise les éléments visuels de l'élément.
      *
+     * @method init
      * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
      * @returns {void}
      *
-     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
-     * item.init();
+     * @example <caption>Exemple 1 : Création via create()</caption>
+     * const item = NExplorerItem.create();
      *
-     * @example <caption>Exemple 2 : Surcharge sans éléments par défaut</caption>
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
      * class MinimalItem extends NExplorerItem {
-     *     init() {
+     *     init(options = {}) {
+     *         super.init(options);
      *         this.addClass('minimal-item');
      *     }
      * }
      */
-    init() {
-        if (this.isDestroyed || this.#initialized || !this.#autoInit) {
+    init(options = {}) {
+        if (this.#contentTag) {
             return;
         }
-        this.#initialized = true;
+        const opts = typeof options === 'string'
+            ? { tagName: options }
+            : (options && typeof options === 'object' ? options : {});
 
-        this.#checkTag = new NCheckBox({
+        super.init(opts);
+        this.addClass('n-exploreritem');
+
+        this.#checkTag = NCheckBox.create({
             classes: ['n-exploreritem__check'],
-            checked: this.#initialChecked || this.isSelected()
+            checked: this.isSelected()
         });
         if (!this.#checkable) {
             this.#checkTag.hide();
@@ -158,29 +139,29 @@ export class NExplorerItem extends NItem {
             () => this.#checkTag?.off('change', onCheckChange)
         );
 
-        this.#imageTag = new NImage({
+        this.#imageTag = NImage.create({
             classes: ['n-exploreritem__thumb']
         });
         this.#imageTag.hide();
 
-        this.#contentTag = new NTag({
+        this.#contentTag = NTag.create({
             tagName: 'div',
             classes: ['n-exploreritem__content']
         });
 
-        this.#titleTag = new NTag({
+        this.#titleTag = NTag.create({
             tagName: 'div',
             classes: ['n-exploreritem__title']
         });
         this.#titleTag.hide();
 
-        this.#summaryTag = new NTag({
+        this.#summaryTag = NTag.create({
             tagName: 'div',
             classes: ['n-exploreritem__summary']
         });
         this.#summaryTag.hide();
 
-        this.#idTag = new NTag({
+        this.#idTag = NTag.create({
             tagName: 'div',
             classes: ['n-exploreritem__id']
         });
@@ -195,14 +176,8 @@ export class NExplorerItem extends NItem {
         }
     }
 
-    #ensureInitialized() {
-        if (!this.#initialized && this.#autoInit && this.init === NExplorerItem.prototype.init) {
-            this.init();
-        }
-    }
-
     // =========================================================================
-    // Méthodes publiques � Accesseurs
+    // Méthodes publiques — Accesseurs
     // =========================================================================
 
     /**
@@ -244,7 +219,7 @@ export class NExplorerItem extends NItem {
      * const content = item.getContentTag();
      *
      * @example <caption>Exemple 2 : Ajouter un badge personnalisé</caption>
-     * item.getContentTag()?.append(new NTag({ tagName: 'span', text: 'Nouveau' }));
+     * item.getContentTag()?.append(NTag.create({ tagName: 'span', text: 'Nouveau' }));
      */
     getContentTag() {
         return this.#contentTag;
@@ -313,7 +288,7 @@ export class NExplorerItem extends NItem {
     }
 
     // =========================================================================
-    // Méthodes publiques � Sélection & Affichage
+    // Méthodes publiques — Sélection & Affichage
     // =========================================================================
 
     /**
@@ -427,14 +402,16 @@ export class NExplorerItem extends NItem {
      * item.displayData(null);
      */
     displayData(data = this.getData()) {
-        this.#ensureInitialized();
+        if (!(#contentTag in this)) {
+            return super.displayData(data);
+        }
 
-        if (this.#renderer && !this.isDestroyed) {
+        if (this.#renderer) {
             this.#renderer(data, this);
             return super.displayData(data);
         }
 
-        if (this.#initialized && NJson.isPlainObject(data)) {
+        if (this.#contentTag && NJson.isPlainObject(data)) {
             const idVal = this.getItemId();
             if (idVal !== null && idVal !== undefined) {
                 this.#idTag?.setText(String(idVal));
@@ -449,7 +426,7 @@ export class NExplorerItem extends NItem {
                 this.#titleTag?.setText('').hide();
             }
 
-            const summary = data.RESUME ?? data.subtitle ?? data.description ?? '';
+            const summary = data.RESUME ?? data.resume ?? data.subtitle ?? data.description ?? '';
             if (!NStr.isEmpty(summary)) {
                 this.#summaryTag?.setText(String(summary)).show();
             } else {
@@ -477,7 +454,6 @@ export class NExplorerItem extends NItem {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * item.destroy();
-     * console.log(item.isDestroyed); // true
      */
     destroy() {
         for (const fn of this.#cleanupFns) {
@@ -498,6 +474,24 @@ export class NExplorerItem extends NItem {
         this.#contentTag = null;
         this.#renderer = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NExplorerItem`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NExplorerItem} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const item = NExplorerItem.create().setData({ id: 1, title: 'Contrat.pdf' });
+     *
+     * @example <caption>Exemple 2 : Création par nom de balise</caption>
+     * const item = NExplorerItem.create('li');
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

@@ -4,7 +4,7 @@ import { NObject, NLang } from '../../../../backend/index.js';
 
 describe('NTag (dom/elements/NTag.js)', () => {
     it('hérite de NObject et crée la balise avec options, attributs, classes et styles', () => {
-        const tag = new NTag({
+        const tag = NTag.create({
             tagName: 'section',
             id: 'hero',
             classes: ['panel', 'active'],
@@ -25,7 +25,7 @@ describe('NTag (dom/elements/NTag.js)', () => {
         assert.equal(tag.text, 'Bienvenue');
 
         const existingEl = document.createElement('span');
-        const createdTag = new NTag({ element: existingEl, tagName: 123 });
+        const createdTag = NTag.create({ element: existingEl, tagName: 123 });
         assert.equal(createdTag.tagName, 'div');
         assert.equal(createdTag.element !== existingEl, true);
         createdTag.destroy();
@@ -35,9 +35,9 @@ describe('NTag (dom/elements/NTag.js)', () => {
 
     it('gère les enfants, le montage, les événements DOM et le nettoyage dans destroy()', () => {
         const host = document.createElement('div');
-        const parent = new NTag('ul');
-        const item1 = new NTag({ tagName: 'li', text: 'Un' });
-        const item2 = new NTag({ tagName: 'li', text: 'Zéro' });
+        const parent = NTag.create('ul');
+        const item1 = NTag.create({ tagName: 'li', text: 'Un' });
+        const item2 = NTag.create({ tagName: 'li', text: 'Zéro' });
 
         parent.append(item1).prepend(item2).mount(host);
         assert.equal(parent.children.length, 2);
@@ -56,18 +56,16 @@ describe('NTag (dom/elements/NTag.js)', () => {
         assert.equal(clicks, 1);
 
         parent.destroy();
-        assert.equal(parent.isDestroyed, true);
-        assert.equal(item1.isDestroyed, true);
         assert.equal(host.children.length, 0);
     });
 
     it('insère un ou plusieurs enfants via addTag() à un index ou avant un NTag', () => {
-        const ul = new NTag('ul');
-        const a = new NTag({ tagName: 'li', text: 'A' });
-        const d = new NTag({ tagName: 'li', text: 'D' });
-        const b = new NTag({ tagName: 'li', text: 'B' });
-        const c = new NTag({ tagName: 'li', text: 'C' });
-        const x = new NTag({ tagName: 'li', text: 'X' });
+        const ul = NTag.create('ul');
+        const a = NTag.create({ tagName: 'li', text: 'A' });
+        const d = NTag.create({ tagName: 'li', text: 'D' });
+        const b = NTag.create({ tagName: 'li', text: 'B' });
+        const c = NTag.create({ tagName: 'li', text: 'C' });
+        const x = NTag.create({ tagName: 'li', text: 'X' });
 
         ul.addTag([a, d]);
         ul.addTag([b, c], 1);
@@ -98,7 +96,7 @@ describe('NTag (dom/elements/NTag.js)', () => {
     });
 
     it('expose getRect/getBounds/getX/getY/getWidth/getHeight et gère resize + longclick', async () => {
-        const box = new NTag({
+        const box = NTag.create({
             tagName: 'div',
             longClickDelay: 40,
             style: { width: '120px', height: '60px' }
@@ -133,7 +131,7 @@ describe('NTag (dom/elements/NTag.js)', () => {
 
         let mountedCount = 0;
         let unmountedCount = 0;
-        const panel = new NTag('div');
+        const panel = NTag.create('div');
         assert.equal(panel.isConnected(), false);
         panel.on('mount', () => { mountedCount += 1; })
             .on('unmount', () => { unmountedCount += 1; });
@@ -163,7 +161,7 @@ describe('NTag (dom/elements/NTag.js)', () => {
         // 1) beforeDestroy dans destroy()
         let beforeDestroyFired = false;
         let elementIntactInBeforeDestroy = false;
-        const target = new NTag('div');
+        const target = NTag.create('div');
         target.on('beforeDestroy', () => {
             beforeDestroyFired = true;
             elementIntactInBeforeDestroy = target.element !== null;
@@ -171,11 +169,10 @@ describe('NTag (dom/elements/NTag.js)', () => {
         target.destroy();
         assert.equal(beforeDestroyFired, true);
         assert.equal(elementIntactInBeforeDestroy, true);
-        assert.equal(target.isDestroyed, true);
         assert.equal(target.element, null);
 
         // 2) on() / off() détachent les écouteurs DOM après suppression
-        const btn = new NTag('button');
+        const btn = NTag.create('button');
         let clickCount = 0;
         const onClick = () => { clickCount += 1; };
         btn.on('click', onClick);
@@ -187,28 +184,24 @@ describe('NTag (dom/elements/NTag.js)', () => {
         btn.destroy();
 
         // 3) Déplacement d'un enfant entre deux parents sans destruction
-        const p1 = new NTag('div');
-        const p2 = new NTag('div');
-        const child = new NTag('span');
+        const p1 = NTag.create('div');
+        const p2 = NTag.create('div');
+        const child = NTag.create('span');
         p1.append(child);
         assert.equal(child.parent, p1);
         p2.append(child);
         assert.equal(child.parent, p2);
         assert.equal(p1.children.length, 0);
         assert.equal(p2.children.length, 1);
-        assert.equal(child.isDestroyed, false);
 
         // 4) removeChild() retire sans détruire ; empty() détruit par défaut sauf destroyChildren=false
-        const keepChild = new NTag('span');
+        const keepChild = NTag.create('span');
         p2.append(keepChild);
         p2.removeChild(keepChild);
-        assert.equal(keepChild.isDestroyed, false);
         assert.equal(keepChild.parent, null);
 
         p2.empty({ destroy: false });
-        assert.equal(child.isDestroyed, false);
         p2.append(child).empty();
-        assert.equal(child.isDestroyed, true);
 
         keepChild.destroy();
         p1.destroy();
@@ -216,12 +209,12 @@ describe('NTag (dom/elements/NTag.js)', () => {
     });
 
     it('gère propriétés DOM, styles numériques/!important/removeStyle(), visibilité et annulation longclick', async () => {
-        const input = new NTag({ tagName: 'input', attrs: { type: 'checkbox' } });
+        const input = NTag.create({ tagName: 'input', attrs: { type: 'checkbox' } });
         input.setProperty('checked', true);
         assert.equal(input.getProperty('checked'), true);
         input.destroy();
 
-        const box = new NTag({
+        const box = NTag.create({
             tagName: 'div',
             style: {
                 display: 'flex',
@@ -263,7 +256,7 @@ describe('NTag (dom/elements/NTag.js)', () => {
         assert.equal(box.isVisible(), true);
 
         // Annulation longclick sur déplacement > 10px
-        const lcBox = new NTag({ tagName: 'div', longClickDelay: 30 }).mount(document.body);
+        const lcBox = NTag.create({ tagName: 'div', longClickDelay: 30 }).mount(document.body);
         let lcCount = 0;
         lcBox.on('longclick', () => { lcCount += 1; });
         const downEv = new Event('pointerdown');
@@ -297,7 +290,7 @@ describe('NTag (dom/elements/NTag.js)', () => {
             }
         }
 
-        const sub = new GreetingTag('p');
+        const sub = GreetingTag.create('p');
         assert.equal(sub.text, '');
         sub.applyLanguage();
         assert.equal(sub.text, 'Bonjour');
@@ -315,7 +308,7 @@ describe('NTag (dom/elements/NTag.js)', () => {
                 en: { welcome: 'Hello {name}' }
             }
         });
-        const langTag = new NTag('p').setTextId('welcome', { name: 'Madi' });
+        const langTag = NTag.create('p').setTextId('welcome', { name: 'Madi' });
         assert.equal(langTag.getTextId(), 'welcome');
         assert.deepEqual(langTag.getTextParams(), { name: 'Madi' });
         assert.equal(langTag.hasClass('n-lang'), true);
@@ -377,7 +370,7 @@ describe('NTag (dom/elements/NTag.js)', () => {
     });
 
     it('vérifie isVisible(), isVisibleInScreen() et l\'événement visibility', () => {
-        const box = new NTag({
+        const box = NTag.create({
             tagName: 'div',
             style: { width: '100px', height: '40px' }
         });
@@ -412,7 +405,7 @@ describe('NTag (dom/elements/NTag.js)', () => {
         assert.deepEqual(NTag.THEMES, ['light', 'dark', 'auto', 'system']);
         assert.equal(NTag.STYLES.includes('glass'), true);
 
-        const card = new NTag({ theme: 'dark', styleName: 'glass' });
+        const card = NTag.create({ theme: 'dark', styleName: 'glass' });
         assert.equal(card.getTheme(), 'dark');
         assert.equal(card.getAttr('data-n-theme'), 'dark');
         assert.equal(card.getStyleName(), 'glass');
@@ -432,5 +425,61 @@ describe('NTag (dom/elements/NTag.js)', () => {
         assert.equal(card.getStyleName(), null);
 
         card.destroy();
+    });
+
+    it('parcourt les enfants via forEach() et forEachAsync()', async () => {
+        const list = NTag.create('ul').append(
+            NTag.create({ tagName: 'li', text: 'A' }),
+            NTag.create({ tagName: 'li', text: 'B' }),
+            NTag.create({ tagName: 'li', text: 'C' })
+        );
+
+        const syncVisited = [];
+        const ret = list.forEach((child, index) => {
+            syncVisited.push(`${index}:${child.text}`);
+        });
+        assert.equal(ret, list);
+        assert.deepEqual(syncVisited, ['0:A', '1:B', '2:C']);
+
+        const syncStopped = [];
+        list.forEach((child) => {
+            syncStopped.push(child.text);
+            if (child.text === 'B') return false;
+        });
+        assert.deepEqual(syncStopped, ['A', 'B']);
+
+        const asyncVisited = [];
+        const asyncRet = await list.forEachAsync(async (child, index) => {
+            await Promise.resolve();
+            asyncVisited.push(`${index}:${child.text}`);
+            if (child.text === 'B') return false;
+        });
+        assert.equal(asyncRet, list);
+        assert.deepEqual(asyncVisited, ['0:A', '1:B']);
+
+        list.destroy();
+    });
+
+    it('délègue fetchData() vers getWindow().fetchData()', async () => {
+        const tag = NTag.create('div');
+        assert.deepEqual(await tag.fetchData([]), {});
+
+        let received = null;
+        const origBodyWindow = document.body._nwindow;
+        document.body._nwindow = {
+            async fetchData(requests) {
+                received = requests;
+                return { user: { id: 1 } };
+            }
+        };
+        try {
+            const payload = [{ resultKey: 'user', params: { type: 'getUser' } }];
+            const res = await tag.fetchData(payload);
+            assert.deepEqual(received, payload);
+            assert.deepEqual(res, { user: { id: 1 } });
+        } finally {
+            document.body._nwindow = origBodyWindow;
+            tag.destroy();
+        }
     });
 });

@@ -3,7 +3,7 @@ import { NButton, NInputPassword, NInputText } from '../../../../index.js';
 
 describe('NInputPassword (dom/components/inputs/NInputPassword.js)', () => {
     it('hérite de NInputText, bascule la visibilité et calcule la robustesse', () => {
-        const pwd = new NInputPassword({
+        const pwd = NInputPassword.create({
             label: 'Mot de passe',
             securityIndicator: true,
             strengthDelay: 0
@@ -34,6 +34,5 @@ describe('NInputPassword (dom/components/inputs/NInputPassword.js)', () => {
         assert.equal(pwd.getValue(), null);
 
         pwd.destroy();
-        assert.equal(pwd.isDestroyed, true);
     });
 });

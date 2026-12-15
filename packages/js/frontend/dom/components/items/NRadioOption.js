@@ -19,7 +19,7 @@ import { NOption } from './NOption.js';
  * @see NRadioBox
  *
  * @example <caption>Exemple 1 : Création d'une option radio</caption>
- * const option = new NRadioOption({
+ * const option = NRadioOption.create({
  *     data: { ID: 1, ITEM_TITLE: 'Livraison express', ITEM_TEXT: '24h ouvrées' },
  *     radioName: 'shipping',
  *     radioValue: 'express',
@@ -27,7 +27,7 @@ import { NOption } from './NOption.js';
  * });
  *
  * @example <caption>Exemple 2 : Écoute de l'événement itemradio</caption>
- * const option = new NRadioOption({ data: { ITEM_TITLE: 'Option A' }, radioName: 'group' });
+ * const option = NRadioOption.create({ data: { ITEM_TITLE: 'Option A' }, radioName: 'group' });
  * option.on('itemradio', (ev) => {
  *     console.log(ev.detail.isChecked);
  * });
@@ -74,52 +74,55 @@ export class NRadioOption extends NOption {
      * Crée une nouvelle instance `NRadioOption`.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
-     * @param {boolean} [options.checked=false] - État sélectionné initial du bouton radio.
-     * @param {string} [options.radioName] - Attribut `name` transmis à `NRadioBox`.
-     * @param {string} [options.radioValue] - Attribut `value` transmis à `NRadioBox`.
      *
-     * @example <caption>Exemple 1 : Instanciation sélectionnée par défaut</caption>
-     * const option = new NRadioOption({
-     *     data: { ITEM_TITLE: 'Paiement par carte' },
-     *     radioName: 'payment',
-     *     radioValue: 'card',
-     *     checked: true
-     * });
+     * @example <caption>Exemple 1 : Création et sélection</caption>
+     * const option = NRadioOption.create().setData({ ITEM_TITLE: 'Paiement par carte' }).setChecked(true);
      *
-     * @example <caption>Exemple 2 : Instanciation dans un groupe radio</caption>
-     * const option = new NRadioOption({
-     *     data: { ITEM_TITLE: 'Virement bancaire' },
-     *     radioName: 'payment',
-     *     radioValue: 'wire'
-     * });
+     * @example <caption>Exemple 2 : Création par nom de balise</caption>
+     * const option = NRadioOption.create('li');
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le bouton radio `NRadioBox` et les écouteurs de sélection.
+     *
+     * @method init
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CustomRadioOption extends NRadioOption {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('custom-radiooption');
+     *     }
+     * }
+     *
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const option = NRadioOption.create('li');
+     */
+    init(options = {}) {
+        if (this.#controlTag) {
+            return;
+        }
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
 
-        const {
-            checked = false,
-            radioName,
-            radioValue,
-            ...optionOpts
-        } = opts;
-
-        super(optionOpts);
-
+        super.init(opts);
         this.addClass('n-radiooption');
 
-        this.#controlTag = new NTag({
+        this.#controlTag = NTag.create({
             tagName: 'div',
             classes: ['n-radiooption__control']
         });
 
-        this.#radioTag = new NRadioBox({
+        this.#radioTag = NRadioBox.create({
             classes: ['n-radiooption__radio'],
-            name: radioName,
-            value: radioValue,
-            checked: Boolean(checked),
+            checked: this.isSelected(),
             disabled: this.isDisabled()
         });
 
@@ -127,7 +130,7 @@ export class NRadioOption extends NOption {
         this.append(this.#controlTag);
 
         this.#onRadioChangeHandler = () => {
-            if (!this.isDestroyed && !this.isDisabled()) {
+            if (!this.isDisabled()) {
                 this.onItemRadio(this.isChecked());
             }
         };
@@ -190,7 +193,9 @@ export class NRadioOption extends NOption {
      * option.setChecked(false);
      */
     setChecked(isChecked = true) {
-        this.#radioTag?.setChecked(Boolean(isChecked));
+        const flag = Boolean(isChecked);
+        this.setSelected(flag);
+        this.#radioTag?.setChecked(flag);
         return this;
     }
 
@@ -223,7 +228,7 @@ export class NRadioOption extends NOption {
      * option.clickItemHandler({ target: option.getRadioTag().element, preventDefault() {}, stopPropagation() {} });
      */
     clickItemHandler(event) {
-        if (this.isDestroyed || this.isDisabled() || !this.#radioTag) {
+        if (this.isDisabled() || !this.#radioTag) {
             return;
         }
         const radioEl = this.#radioTag.element;
@@ -292,7 +297,6 @@ export class NRadioOption extends NOption {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * option.destroy();
-     * console.log(option.isDestroyed); // true
      */
     destroy() {
         if (this.#onClickHandler) {
@@ -306,6 +310,24 @@ export class NRadioOption extends NOption {
         this.#controlTag = null;
         this.#radioTag = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NRadioOption`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NRadioOption} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const option = NRadioOption.create().setData({ ITEM_TITLE: 'Livraison express' });
+     *
+     * @example <caption>Exemple 2 : Création par nom de balise</caption>
+     * const option = NRadioOption.create('li');
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

@@ -20,14 +20,14 @@ import { NInputSelect } from './NInputSelect.js';
  * @see NInputSelect
  *
  * @example <caption>Exemple 1 : Sélecteur date et heure complet</caption>
- * const meeting = new NInputSelectDateTime({
+ * const meeting = NInputSelectDateTime.create({
  *     label: 'Date du rendez-vous',
  *     inputType: 'datetime',
  *     value: '2026-09-15 14:30:00'
  * });
  *
  * @example <caption>Exemple 2 : Sélecteur date seule</caption>
- * const birthDate = new NInputSelectDateTime({
+ * const birthDate = NInputSelectDateTime.create({
  *     label: 'Date de naissance',
  *     inputType: 'date',
  *     value: '1995-05-20'
@@ -80,22 +80,42 @@ export class NInputSelectDateTime extends NInput {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NInputSelectDateTime`.
+     * Crée une instance brute de `NInputSelectDateTime` sans initialisation.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Instanciation en mode date</caption>
+     * const dt = NInputSelectDateTime.create({ label: 'Échéance', inputType: 'date' });
+     *
+     * @example <caption>Exemple 2 : Instanciation avec plage d'années personnalisée</caption>
+     * const dt = NInputSelectDateTime.create({ label: 'Année fiscale', minYear: 2020, maxYear: 2035 });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise les sélecteurs date/heure et leurs plages d'options.
+     *
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
      * @param {'datetime'|'datetime-local'|'date'|'time'|string} [options.inputType='datetime'] - Mode d'affichage des sélecteurs.
      * @param {number} [options.minYear=1900] - Année minimale proposée dans la liste des années.
      * @param {number} [options.maxYear=2099] - Année maximale proposée dans la liste des années.
      * @param {Object} [options.labels] - Libellés personnalisés (`year`, `month`, `day`, `hour`, `minute`, `second`, `months`).
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instanciation en mode date</caption>
-     * const dt = new NInputSelectDateTime({ label: 'Échéance', inputType: 'date' });
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const dt = NInputSelectDateTime.create({ label: 'Échéance' });
      *
-     * @example <caption>Exemple 2 : Instanciation avec plage d'années personnalisée</caption>
-     * const dt = new NInputSelectDateTime({ label: 'Année fiscale', minYear: 2020, maxYear: 2035 });
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomSelectDateTime extends NInputSelectDateTime {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -109,7 +129,7 @@ export class NInputSelectDateTime extends NInput {
             ...inputOpts
         } = opts;
 
-        super({
+        super.init({
             input: false,
             ...inputOpts
         });
@@ -117,7 +137,7 @@ export class NInputSelectDateTime extends NInput {
         this.addClass('n-inputselectdatetime');
         this.getStyleContainerTag()?.addClass('n-inputselectdatetime__box');
 
-        this.#fieldsContainer = new NTag({
+        this.#fieldsContainer = NTag.create({
             tagName: 'div',
             classes: ['n-inputselectdatetime__fields']
         });
@@ -159,7 +179,7 @@ export class NInputSelectDateTime extends NInput {
     // =========================================================================
 
     #createSelect(className, editable) {
-        const select = new NInputSelect({
+        const select = NInputSelect.create({
             editable,
             classes: ['n-inputselectdatetime__field', className]
         });
@@ -677,7 +697,6 @@ export class NInputSelectDateTime extends NInput {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * dtSelect.destroy();
-     * console.log(dtSelect.isDestroyed); // true
      */
     destroy() {
         for (const fn of this.#cleanupFns) {
@@ -695,6 +714,22 @@ export class NInputSelectDateTime extends NInput {
         this.#secondSelect = null;
         this.#fieldsContainer = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputSelectDateTime`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputSelectDateTime} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const dt = NInputSelectDateTime.create({ label: 'Échéance', inputType: 'date' });
+     *
+     * @example <caption>Exemple 2 : Création avec plage d'années</caption>
+     * const dt = NInputSelectDateTime.create({ minYear: 2020, maxYear: 2030 });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

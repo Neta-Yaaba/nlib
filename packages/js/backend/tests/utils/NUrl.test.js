@@ -12,13 +12,19 @@ describe('NUrl (utils/NUrl.js)', () => {
         assert.equal(NUrl.isValid('http://[2001:db8::1]'), true);
         assert.equal(NUrl.isValid('https://nlib.dev', { allowedProtocols: [] }), false);
         assert.equal(NUrl.isValid('users/42', { allowRelative: true }), true);
+        assert.equal(NUrl.isValid('users', { allowRelative: true }), true);
+        assert.equal(NUrl.isValid('//nlib.dev/users', { allowRelative: true }), false);
 
         assert.equal(NUrl.isHttps('https://nlib.dev'), true);
         assert.equal(NUrl.isHttps('wss://nlib.dev'), true);
         assert.equal(NUrl.isHttps('http://nlib.dev'), false);
         assert.equal(NUrl.isAbsolute('https://nlib.dev/a'), true);
+        assert.equal(NUrl.isAbsolute('mailto:user@example.com'), true);
         assert.equal(NUrl.isRelative('/api/users'), true);
+        assert.equal(NUrl.isRelative('users'), true);
+        assert.equal(NUrl.isRelative('mailto:user@example.com'), false);
         assert.equal(NUrl.isSameOrigin('https://nlib.dev/a', 'https://nlib.dev/b'), true);
+        assert.equal(NUrl.isSameOrigin('data:text/plain,a', 'data:text/plain,b'), false);
     });
 
     it('analyse les URLs et gère les paramètres de requête', () => {
@@ -54,6 +60,7 @@ describe('NUrl (utils/NUrl.js)', () => {
         });
         assert.equal(built, 'https://api.nlib.dev/v1/items?page=2&active=true#top');
         assert.equal(NUrl.build('{"protocol":"http","hostname":"localhost","port":8080,"path":"/health"}'), 'http://localhost:8080/health');
+        assert.equal(NUrl.build({ hostname: 'nlib.dev', protocol: 42 }), '');
 
         assert.equal(NUrl.join('https://nlib.dev/', '/v1/', '/items'), 'https://nlib.dev/v1/items');
         assert.equal(NUrl.join('file:///C:/dir/', '/sub'), 'file:///C:/dir/sub');
@@ -64,6 +71,7 @@ describe('NUrl (utils/NUrl.js)', () => {
 
     it('encode, décode (RFC 3986, Base64URL) et obfusque les identifiants', () => {
         assert.equal(NUrl.encode("l'été (2026)"), 'l%27%C3%A9t%C3%A9%20%282026%29');
+        assert.equal(NUrl.encode('\uD800'), '');
         assert.equal(NUrl.decode('Bonjour+le+monde'), 'Bonjour le monde');
 
         const b64u = NUrl.encodeBase64Url('NLib+Test/1');

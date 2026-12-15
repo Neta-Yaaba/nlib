@@ -18,21 +18,21 @@ import { NImage } from './NImage.js';
  * @see NImage
  *
  * @example <caption>Exemple 1 : Bouton principal avec texte et icône</caption>
- * const saveBtn = new NButton({
+ * const saveBtn = NButton.create({
  *     text: 'Enregistrer',
  *     icon: '/icons/check.svg',
  *     type: 'submit'
  * }).mount('#actions');
  *
  * @example <caption>Exemple 2 : Bouton avec état de chargement et traduction</caption>
- * const submitBtn = new NButton({
+ * const submitBtn = NButton.create({
  *     type: 'submit',
  *     textId: 'actions.submit'
  * });
  * submitBtn.applyLanguage().setLoading(true);
  *
  * @example <caption>Exemple 3 : Bouton icône seule avec texte alternatif traduit</caption>
- * const iconBtn = new NButton({
+ * const iconBtn = NButton.create({
  *     icon: '/icons/delete.svg'
  * }).setAltTextId('actions.delete');
  */
@@ -117,6 +117,25 @@ export class NButton extends NTag {
      * Crée une nouvelle instance `NButton`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Création rapide par texte</caption>
+     * const btn = NButton.create('Valider');
+     *
+     * @example <caption>Exemple 2 : Bouton avec icône emoji ou image</caption>
+     * const closeBtn = NButton.create({
+     *     icon: { type: 'emoji', value: '🚀' },
+     *     text: 'Lancer'
+     * });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le bouton `<button>` et applique les options de configuration.
+     *
+     * @method init
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou texte du bouton.
      * @param {string} [options.text] - Texte du bouton.
      * @param {string|{ type?: 'image'|'emoji', value: string, alt?: string, attrs?: Object }|null} [options.icon] - URL d'image (`string` équivalent à `{ type: 'image', value: url }`) ou objet `{ type: 'image'|'emoji', value }`.
@@ -126,17 +145,20 @@ export class NButton extends NTag {
      * @param {'button'|'submit'|'reset'} [options.type='button'] - Type HTML du bouton.
      * @param {string|string[]|null} [options.textId] - Clé de traduction `NLang` pour le texte du bouton.
      * @param {Object<string, any>} [options.textParams] - Paramètres dynamiques transmis à `NLang.get()`.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instanciation rapide par texte</caption>
-     * const btn = new NButton('Valider');
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class PrimaryButton extends NButton {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('primary');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Bouton avec icône emoji ou image</caption>
-     * const closeBtn = new NButton({
-     *     icon: { type: 'emoji', value: '🚀' },
-     *     text: 'Lancer'
-     * });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const btn = NButton.create({ text: 'Valider', type: 'submit' });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { text: options }
             : (options && typeof options === 'object' ? options : {});
@@ -153,7 +175,7 @@ export class NButton extends NTag {
             ...tagOpts
         } = opts;
 
-        super({ ...tagOpts, tagName: 'button', html: undefined });
+        super.init({ ...tagOpts, tagName: 'button', html: undefined });
 
         this.addClass('n-button');
         this.setIconPosition(iconPosition);
@@ -173,11 +195,108 @@ export class NButton extends NTag {
     }
 
     // =========================================================================
+    // Getters & Setters
+    // =========================================================================
+
+    /**
+     * Retourne le texte courant du bouton.
+     *
+     * @returns {string}
+     *
+     * @example <caption>Exemple 1 : Lire le texte</caption>
+     * const btn = NButton.create('Valider');
+     * console.log(btn.text); // 'Valider'
+     *
+     * @example <caption>Exemple 2 : Bouton sans texte</caption>
+     * console.log(NButton.create().text); // ''
+     */
+    get text() {
+        return this.getText();
+    }
+
+    /**
+     * Définit le texte du bouton.
+     *
+     * @param {string|number|null} value - Texte à afficher.
+     *
+     * @example <caption>Exemple 1 : Modifier le texte via setter</caption>
+     * btn.text = 'Enregistrer';
+     *
+     * @example <caption>Exemple 2 : Vider le texte</caption>
+     * btn.text = '';
+     */
+    set text(value) {
+        this.setText(value);
+    }
+
+    /**
+     * Indique si le bouton est désactivé.
+     *
+     * @returns {boolean}
+     *
+     * @example <caption>Exemple 1 : Lire l'état désactivé</caption>
+     * console.log(btn.disabled); // false
+     *
+     * @example <caption>Exemple 2 : Vérifier après désactivation</caption>
+     * btn.disabled = true;
+     * console.log(btn.disabled); // true
+     */
+    get disabled() {
+        return this.isDisabled();
+    }
+
+    /**
+     * Active ou désactive le bouton.
+     *
+     * @param {boolean} value - État de désactivation.
+     *
+     * @example <caption>Exemple 1 : Désactiver via setter</caption>
+     * btn.disabled = true;
+     *
+     * @example <caption>Exemple 2 : Réactiver via setter</caption>
+     * btn.disabled = false;
+     */
+    set disabled(value) {
+        this.setDisabled(value);
+    }
+
+    /**
+     * Indique si le bouton est en état de chargement.
+     *
+     * @returns {boolean}
+     *
+     * @example <caption>Exemple 1 : Lire l'état de chargement</caption>
+     * console.log(btn.loading); // false
+     *
+     * @example <caption>Exemple 2 : Vérifier pendant un chargement</caption>
+     * btn.loading = true;
+     * console.log(btn.loading); // true
+     */
+    get loading() {
+        return this.isLoading();
+    }
+
+    /**
+     * Active ou désactive l'état de chargement du bouton.
+     *
+     * @param {boolean} value - État de chargement.
+     *
+     * @example <caption>Exemple 1 : Activer le chargement via setter</caption>
+     * btn.loading = true;
+     *
+     * @example <caption>Exemple 2 : Désactiver le chargement via setter</caption>
+     * btn.loading = false;
+     */
+    set loading(value) {
+        this.setLoading(value);
+    }
+
+    // =========================================================================
     // Méthodes publiques — Texte, attribut alt et traduction
     // =========================================================================
 
     /**
-     * Définit ou met à jour le texte du bouton dans son élément interne `span.n-button__text`.
+     * Définit ou met à jour le texte affiché par le bouton.
      *
      * @param {string|number|null} text - Texte à afficher (`null` ou `''` supprime l'élément texte).
      * @returns {this} L'instance courante pour chaînage.
@@ -189,7 +308,7 @@ export class NButton extends NTag {
      * btn.setText('');
      */
     setText(text) {
-        if (this.isDestroyed || (text && typeof text === 'object')) {
+        if ((text && typeof text === 'object')) {
             return this;
         }
         const value = (text === null || text === undefined) ? '' : String(text);
@@ -216,19 +335,18 @@ export class NButton extends NTag {
      * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le texte</caption>
-     * const btn = new NButton('Envoyer');
+     * const btn = NButton.create('Envoyer');
      * console.log(btn.getText()); // 'Envoyer'
      *
      * @example <caption>Exemple 2 : Bouton sans texte</caption>
-     * console.log(new NButton({ icon: '/icons/plus.svg' }).getText()); // ''
+     * console.log(NButton.create({ icon: '/icons/plus.svg' }).getText()); // ''
      */
     getText() {
         return this.#textTag ? this.#textTag.text : '';
     }
 
     /**
-     * Associe une clé de traduction `NLang` et ses paramètres au texte interne du bouton (`#textTag`).
-     * Passer `null` ou `''` dissocie la clé de traduction de `#textTag`.
+     * Associe une clé de traduction et ses paramètres au texte du bouton.
      *
      * @param {string|string[]|null} textId - Clé de traduction (`'save'`, `'actions.submit'`, `['actions', 'submit']`) ou `null`.
      * @param {Object<string, any>|null} [params=null] - Paramètres dynamiques transmis à `NLang.get()`.
@@ -241,14 +359,11 @@ export class NButton extends NTag {
      * btn.setTextId(null);
      */
     setTextId(textId, params = null) {
-        if (this.isDestroyed) {
-            return this;
-        }
         const isValid = Array.isArray(textId)
             ? textId.length > 0
             : (typeof textId === 'string' && textId.trim().length > 0);
         if (!isValid) {
-            if (this.#textTag && !this.#textTag.isDestroyed) {
+            if (this.#textTag) {
                 this.#textTag.setTextId(null);
             }
             return this;
@@ -260,7 +375,7 @@ export class NButton extends NTag {
     }
 
     /**
-     * Retourne la clé de traduction associée au texte interne `#textTag`, ou `null`.
+     * Retourne la clé de traduction associée au texte du bouton, ou `null`.
      *
      * @returns {string|string[]|null}
      *
@@ -269,14 +384,14 @@ export class NButton extends NTag {
      * console.log(btn.getTextId()); // 'actions.save'
      *
      * @example <caption>Exemple 2 : Bouton sans clé de traduction</caption>
-     * console.log(new NButton('OK').getTextId()); // null
+     * console.log(NButton.create('OK').getTextId()); // null
      */
     getTextId() {
-        return (this.#textTag && !this.#textTag.isDestroyed) ? this.#textTag.getTextId() : null;
+        return (this.#textTag) ? this.#textTag.getTextId() : null;
     }
 
     /**
-     * Retourne une copie des paramètres de traduction associés à `#textTag`, ou `null`.
+     * Retourne une copie des paramètres de traduction associés au texte du bouton, ou `null`.
      *
      * @returns {Object<string, any>|null}
      *
@@ -285,14 +400,14 @@ export class NButton extends NTag {
      * console.log(btn.getTextParams()); // { name: 'Madi' }
      *
      * @example <caption>Exemple 2 : Bouton sans paramètres</caption>
-     * console.log(new NButton('OK').getTextParams()); // null
+     * console.log(NButton.create('OK').getTextParams()); // null
      */
     getTextParams() {
-        return (this.#textTag && !this.#textTag.isDestroyed) ? this.#textTag.getTextParams() : null;
+        return (this.#textTag) ? this.#textTag.getTextParams() : null;
     }
 
     /**
-     * Définit l'attribut `alt` sur l'icône `NImage` du bouton (`#iconTag`) si celle-ci est une image.
+     * Définit le texte alternatif de l'icône image du bouton.
      *
      * @param {string|null} alt - Texte alternatif de l'icône image.
      * @returns {this} L'instance courante pour chaînage.
@@ -304,10 +419,7 @@ export class NButton extends NTag {
      * btn.setAlt(null);
      */
     setAlt(alt) {
-        if (this.isDestroyed) {
-            return this;
-        }
-        if (this.#iconTag instanceof NImage && !this.#iconTag.isDestroyed) {
+        if (this.#iconTag instanceof NImage) {
             this.#iconTag.setAlt(alt);
             this.#syncStructure();
         }
@@ -315,7 +427,7 @@ export class NButton extends NTag {
     }
 
     /**
-     * Retourne l'attribut `alt` de l'icône `NImage` du bouton (`#iconTag`), ou `null`.
+     * Retourne le texte alternatif de l'icône image du bouton, ou `null`.
      *
      * @returns {string|null}
      *
@@ -324,17 +436,17 @@ export class NButton extends NTag {
      * console.log(btn.getAlt()); // 'Enregistrer'
      *
      * @example <caption>Exemple 2 : Bouton sans icône image</caption>
-     * console.log(new NButton('OK').getAlt()); // null
+     * console.log(NButton.create('OK').getAlt()); // null
      */
     getAlt() {
-        if (this.#iconTag instanceof NImage && !this.#iconTag.isDestroyed) {
+        if (this.#iconTag instanceof NImage) {
             return this.#iconTag.getAlt();
         }
         return null;
     }
 
     /**
-     * Associe une clé de traduction `NLang` à l'attribut `alt` de l'icône `NImage` (`#iconTag`).
+     * Associe une clé de traduction au texte alternatif de l'icône image du bouton.
      *
      * @param {string|string[]|null} textId - Clé de traduction ou `null` pour dissocier.
      * @param {Object<string, any>|null} [params=null] - Paramètres dynamiques transmis à `NLang.get()`.
@@ -347,10 +459,7 @@ export class NButton extends NTag {
      * btn.setAltTextId(null);
      */
     setAltTextId(textId, params = null) {
-        if (this.isDestroyed) {
-            return this;
-        }
-        if (this.#iconTag instanceof NImage && !this.#iconTag.isDestroyed) {
+        if (this.#iconTag instanceof NImage) {
             this.#iconTag.setAltTextId(textId, params);
             this.#syncStructure();
         }
@@ -358,7 +467,7 @@ export class NButton extends NTag {
     }
 
     /**
-     * Retourne la clé de traduction associée à l'attribut `alt` de l'icône `NImage`, ou `null`.
+     * Retourne la clé de traduction associée au texte alternatif de l'icône image, ou `null`.
      *
      * @returns {string|string[]|null}
      *
@@ -367,17 +476,17 @@ export class NButton extends NTag {
      * console.log(btn.getAltTextId()); // 'actions.save'
      *
      * @example <caption>Exemple 2 : Bouton sans clé alt</caption>
-     * console.log(new NButton('OK').getAltTextId()); // null
+     * console.log(NButton.create('OK').getAltTextId()); // null
      */
     getAltTextId() {
-        if (this.#iconTag instanceof NImage && !this.#iconTag.isDestroyed) {
+        if (this.#iconTag instanceof NImage) {
             return this.#iconTag.getAltTextId();
         }
         return null;
     }
 
     /**
-     * Applique la langue courante sur les attributs du bouton ainsi que sur `#textTag` et `#iconTag`.
+     * Applique la langue courante sur le bouton et ses éléments internes.
      *
      * @returns {this} L'instance courante pour chaînage.
      *
@@ -389,16 +498,13 @@ export class NButton extends NTag {
      * btn.applyLanguage().setDisabled(false);
      */
     applyLanguage() {
-        if (this.isDestroyed) {
-            return this;
-        }
         super.applyLanguage();
         let needsSync = false;
-        if (this.#textTag && !this.#textTag.isDestroyed) {
+        if (this.#textTag) {
             this.#textTag.applyLanguage();
             needsSync = true;
         }
-        if (this.#iconTag && !this.#iconTag.isDestroyed) {
+        if (this.#iconTag) {
             this.#iconTag.applyLanguage();
             needsSync = true;
         }
@@ -414,10 +520,8 @@ export class NButton extends NTag {
 
     /**
      * Définit, remplace ou supprime l'icône du bouton.
-     * Accepte une chaîne URL (traitée comme `{ type: 'image', value: url }`),
-     * un objet `{ type: 'image' | 'emoji', value: string }`, ou `null`/`''` pour supprimer.
      *
-     * @param {string|{ type?: 'image'|'emoji', value: string, alt?: string, attrs?: Object }|null} icon - Configuration ou URL de l'icône.
+     * @param {string|{ type?: 'image'|'emoji'}|null} icon - Configuration ou URL de l'icône.
      * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Ajouter une icône image ou emoji</caption>
@@ -428,7 +532,7 @@ export class NButton extends NTag {
      * btn.setIcon(null);
      */
     setIcon(icon) {
-        if (this.isDestroyed || icon instanceof NTag) {
+        if (icon instanceof NTag) {
             return this;
         }
         if (icon === null || icon === undefined || icon === '') {
@@ -460,13 +564,13 @@ export class NButton extends NTag {
 
         if (iconType === 'emoji') {
             const emojiText = String(iconValue);
-            if (this.#iconTag && !(this.#iconTag instanceof NImage) && !this.#iconTag.isDestroyed) {
+            if (this.#iconTag && !(this.#iconTag instanceof NImage)) {
                 this.#iconTag.setText(emojiText);
                 this.#syncStructure();
                 return this;
             }
             this.#clearIcon();
-            const emojiTag = new NTag({
+            const emojiTag = NTag.create({
                 tagName: 'span',
                 classes: ['n-button__icon'],
                 text: emojiText,
@@ -484,7 +588,7 @@ export class NButton extends NTag {
         const { type: _t, value: _v, ...imageOpts } = raw;
         const hasExtraImageOpts = Object.keys(imageOpts).length > 0;
 
-        if (!hasExtraImageOpts && this.#iconTag instanceof NImage && !this.#iconTag.isDestroyed) {
+        if (!hasExtraImageOpts && this.#iconTag instanceof NImage) {
             this.#iconTag.setSrc(String(iconValue));
             this.#syncStructure();
             return this;
@@ -492,7 +596,7 @@ export class NButton extends NTag {
 
         this.#clearIcon();
 
-        const iconTag = new NImage({
+        const iconTag = NImage.create({
             alt: '',
             ...imageOpts,
             src: String(iconValue),
@@ -509,7 +613,36 @@ export class NButton extends NTag {
     }
 
     /**
-     * Modifie la position de l'icône par rapport au texte (`left`, `right`, `top`, `bottom`).
+     * Retourne la configuration de l'icône courante du bouton, ou `null`.
+     *
+     * @returns {{ type: 'image'|'emoji', value: string, alt?: string }|null}
+     *
+     * @example <caption>Exemple 1 : Lire l'icône image</caption>
+     * btn.setIcon('/icons/save.svg');
+     * console.log(btn.getIcon()); // { type: 'image', value: '/icons/save.svg', alt: '' }
+     *
+     * @example <caption>Exemple 2 : Bouton sans icône</caption>
+     * console.log(NButton.create('OK').getIcon()); // null
+     */
+    getIcon() {
+        if (!this.#iconTag) {
+            return null;
+        }
+        if (this.#iconTag instanceof NImage) {
+            return {
+                type: 'image',
+                value: this.#iconTag.src,
+                alt: this.#iconTag.alt
+            };
+        }
+        return {
+            type: 'emoji',
+            value: this.#iconTag.text
+        };
+    }
+
+    /**
+     * Modifie la position de l'icône par rapport au texte.
      *
      * @param {'left'|'right'|'top'|'bottom'} position - Position de l'icône.
      * @returns {this} L'instance courante pour chaînage.
@@ -521,7 +654,7 @@ export class NButton extends NTag {
      * btn.setIconPosition('right');
      */
     setIconPosition(position) {
-        if (this.isDestroyed || typeof position !== 'string') {
+        if (typeof position !== 'string') {
             return this;
         }
         const next = position.trim().toLowerCase();
@@ -537,12 +670,28 @@ export class NButton extends NTag {
         return this;
     }
 
+    /**
+     * Retourne la position actuelle de l'icône par rapport au texte.
+     *
+     * @returns {'left'|'right'|'top'|'bottom'}
+     *
+     * @example <caption>Exemple 1 : Lire la position par défaut</caption>
+     * console.log(NButton.create('OK').getIconPosition()); // 'left'
+     *
+     * @example <caption>Exemple 2 : Lire après modification</caption>
+     * btn.setIconPosition('right');
+     * console.log(btn.getIconPosition()); // 'right'
+     */
+    getIconPosition() {
+        return this.#iconPosition;
+    }
+
     // =========================================================================
     // Méthodes publiques — État d'interaction (disabled / loading / type)
     // =========================================================================
 
     /**
-     * Active ou désactive l'état `disabled` du bouton.
+     * Active ou désactive le bouton.
      *
      * @param {boolean} [disabled=true] - `true` pour désactiver, `false` pour réactiver.
      * @returns {this} L'instance courante pour chaînage.
@@ -554,9 +703,6 @@ export class NButton extends NTag {
      * btn.setDisabled(false);
      */
     setDisabled(disabled = true) {
-        if (this.isDestroyed) {
-            return this;
-        }
         this.#disabled = Boolean(disabled);
         this.toggleClass('n-button--disabled', this.#disabled);
         this.#syncInteractionState();
@@ -564,7 +710,7 @@ export class NButton extends NTag {
     }
 
     /**
-     * Indique si le bouton est explicitement désactivé (`disabled`).
+     * Indique si le bouton est désactivé.
      *
      * @returns {boolean}
      *
@@ -573,14 +719,14 @@ export class NButton extends NTag {
      * console.log(btn.isDisabled()); // true
      *
      * @example <caption>Exemple 2 : Bouton actif</caption>
-     * console.log(new NButton('OK').isDisabled()); // false
+     * console.log(NButton.create('OK').isDisabled()); // false
      */
     isDisabled() {
         return this.#disabled;
     }
 
     /**
-     * Active ou désactive l'état de chargement (`loading`) tout en préservant l'état `disabled` initial.
+     * Active ou désactive l'état de chargement du bouton.
      *
      * @param {boolean} [loading=true] - `true` pour afficher l'indicateur de chargement.
      * @returns {this} L'instance courante pour chaînage.
@@ -594,9 +740,6 @@ export class NButton extends NTag {
      * btn.setLoading(true).setText('Envoi...');
      */
     setLoading(loading = true) {
-        if (this.isDestroyed) {
-            return this;
-        }
         const next = Boolean(loading);
 
         if (next === this.#loading) {
@@ -610,7 +753,7 @@ export class NButton extends NTag {
         if (next) {
             this.setAttr('aria-busy', 'true');
             if (!this.#spinnerTag) {
-                this.#spinnerTag = new NTag({
+                this.#spinnerTag = NTag.create({
                     tagName: 'span',
                     classes: ['n-button__spinner'],
                     attrs: { 'aria-hidden': 'true' }
@@ -631,7 +774,7 @@ export class NButton extends NTag {
     }
 
     /**
-     * Indique si le bouton est actuellement en état de chargement (`loading`).
+     * Indique si le bouton est en état de chargement.
      *
      * @returns {boolean}
      *
@@ -640,14 +783,14 @@ export class NButton extends NTag {
      * console.log(btn.isLoading()); // true
      *
      * @example <caption>Exemple 2 : État par défaut</caption>
-     * console.log(new NButton('OK').isLoading()); // false
+     * console.log(NButton.create('OK').isLoading()); // false
      */
     isLoading() {
         return this.#loading;
     }
 
     /**
-     * Définit l'attribut `type` du bouton (`button`, `submit`, `reset`).
+     * Définit le type HTML du bouton.
      *
      * @param {'button'|'submit'|'reset'} type - Type HTML du bouton.
      * @returns {this} L'instance courante pour chaînage.
@@ -659,7 +802,7 @@ export class NButton extends NTag {
      * btn.setType('reset');
      */
     setType(type) {
-        if (this.isDestroyed || typeof type !== 'string') {
+        if (typeof type !== 'string') {
             return this;
         }
         const next = type.trim().toLowerCase();
@@ -669,12 +812,28 @@ export class NButton extends NTag {
         return this.setAttr('type', next);
     }
 
+    /**
+     * Retourne le type HTML du bouton.
+     *
+     * @returns {'button'|'submit'|'reset'}
+     *
+     * @example <caption>Exemple 1 : Lire le type par défaut</caption>
+     * console.log(NButton.create('OK').getType()); // 'button'
+     *
+     * @example <caption>Exemple 2 : Lire après modification</caption>
+     * btn.setType('submit');
+     * console.log(btn.getType()); // 'submit'
+     */
+    getType() {
+        return this.getAttr('type') || 'button';
+    }
+
     // =========================================================================
     // Méthodes publiques — Cycle de vie
     // =========================================================================
 
     /**
-     * Nettoie les références internes et détruit le bouton ainsi que ses enfants `NTag` / `NImage`.
+     * Nettoie les références internes et détruit le bouton.
      *
      * @returns {void}
      *
@@ -683,13 +842,24 @@ export class NButton extends NTag {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * btn.destroy();
-     * console.log(btn.isDestroyed); // true
      */
     destroy() {
+        const textTag = this.#textTag;
+        const iconTag = this.#iconTag;
+        const spinnerTag = this.#spinnerTag;
         this.#textTag = null;
         this.#iconTag = null;
         this.#spinnerTag = null;
         this.#autoAriaLabel = '';
+        if (textTag) {
+            textTag.destroy();
+        }
+        if (iconTag) {
+            iconTag.destroy();
+        }
+        if (spinnerTag) {
+            spinnerTag.destroy();
+        }
         super.destroy();
     }
 
@@ -698,7 +868,7 @@ export class NButton extends NTag {
     // =========================================================================
 
     /**
-     * Retourne l'élément texte interne `#textTag` (`span.n-button__text`), en le créant si besoin.
+     * Retourne l'élément texte interne du bouton en le créant si nécessaire.
      * @returns {NTag}
      * @private
      *
@@ -710,8 +880,8 @@ export class NButton extends NTag {
      * this.#ensureTextTag().setTextId('actions.save');
      */
     #ensureTextTag() {
-        if (!this.#textTag || this.#textTag.isDestroyed) {
-            this.#textTag = new NTag({
+        if (!this.#textTag) {
+            this.#textTag = NTag.create({
                 tagName: 'span',
                 classes: ['n-button__text']
             });
@@ -728,7 +898,7 @@ export class NButton extends NTag {
      *
      * @example <caption>Exemple 2 : Réinitialiser avant d'assigner une nouvelle icône</caption>
      * this.#clearIcon();
-     * this.#iconTag = new NImage({ src: '/icons/ok.svg' });
+     * this.#iconTag = NImage.create({ src: '/icons/ok.svg' });
      */
     #clearIcon() {
         if (!this.#iconTag) {
@@ -737,13 +907,11 @@ export class NButton extends NTag {
         const tag = this.#iconTag;
         this.#iconTag = null;
         this.removeChild(tag);
-        if (!tag.isDestroyed) {
-            tag.destroy();
-        }
+        tag.destroy();
     }
 
     /**
-     * Synchronise l'état natif `disabled` du `<button>` à partir de `#disabled` et `#loading`.
+     * Synchronise l'état désactivé du bouton.
      * @private
      *
      * @example <caption>Exemple 1 : Mettre à jour après changement de disabled</caption>
@@ -761,8 +929,7 @@ export class NButton extends NTag {
     }
 
     /**
-     * Réordonne dynamiquement les enfants internes (`spinner`, `icon`, `text`)
-     * et met à jour les classes utilitaires (`n-button--icon-only`) et l'accessibilité.
+     * Réordonne les enfants internes et met à jour les attributs d'accessibilité du bouton.
      * @private
      *
      * @example <caption>Exemple 1 : Réorganiser après modification du texte</caption>
@@ -774,9 +941,6 @@ export class NButton extends NTag {
      * this.#syncStructure();
      */
     #syncStructure() {
-        if (this.isDestroyed) {
-            return;
-        }
 
         const ordered = [];
         if (this.#spinnerTag) {
@@ -817,6 +981,24 @@ export class NButton extends NTag {
             this.removeAttr('aria-label');
             this.#autoAriaLabel = '';
         }
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NButton`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou texte du bouton.
+     * @returns {NButton} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création par texte</caption>
+     * const btn = NButton.create('Valider');
+     *
+     * @example <caption>Exemple 2 : Création avec options</caption>
+     * const btn = NButton.create({ text: 'Envoyer', type: 'submit' });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

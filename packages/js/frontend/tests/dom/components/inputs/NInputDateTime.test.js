@@ -2,8 +2,8 @@ import { describe, it, assert } from '../../../index.js';
 import { NButton, NDateTimePicker, NInputDateTime, NInputText } from '../../../../index.js';
 
 describe('NInputDateTime (dom/components/inputs/NInputDateTime.js)', () => {
-    it('hérite de NInputText, gère le bouton calendrier et NDateTimePicker', () => {
-        const dt = new NInputDateTime({
+    it('hérite de NInputText, gère le bouton calendrier et NDateTimePicker', async () => {
+        const dt = NInputDateTime.create({
             label: 'Rendez-vous',
             value: '2026-09-15T14:30'
         });
@@ -17,6 +17,7 @@ describe('NInputDateTime (dom/components/inputs/NInputDateTime.js)', () => {
 
         // Ouverture autonome du NDateTimePicker au clic et validation
         const picker = dt.onCalendarButtonClick();
+        await Promise.resolve();
         assert.equal(picker instanceof NDateTimePicker, true);
         picker.onActivate({ postData: { type: 'datetime-local', value: '2026-10-20T09:15:00' } });
         picker.onDefineClick();
@@ -25,6 +26,5 @@ describe('NInputDateTime (dom/components/inputs/NInputDateTime.js)', () => {
 
         picker.destroy();
         dt.destroy();
-        assert.equal(dt.isDestroyed, true);
     });
 });

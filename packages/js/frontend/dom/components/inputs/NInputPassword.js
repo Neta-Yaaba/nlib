@@ -19,14 +19,14 @@ import { NInputText } from './NInputText.js';
  * @see NButton
  *
  * @example <caption>Exemple 1 : Champ mot de passe avec indicateur de robustesse</caption>
- * const pwd = new NInputPassword({
+ * const pwd = NInputPassword.create({
  *     label: 'Mot de passe',
  *     required: true,
  *     securityIndicator: true
  * });
  *
  * @example <caption>Exemple 2 : Basculer la visibilité du mot de passe</caption>
- * const pwd = new NInputPassword({ label: 'Code secret' });
+ * const pwd = NInputPassword.create({ label: 'Code secret' });
  * pwd.onEyeButtonClick();
  * console.log(pwd.getInputType()); // 'text'
  */
@@ -52,21 +52,45 @@ export class NInputPassword extends NInputText {
      * Crée une nouvelle instance `NInputPassword`.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
-     * @param {boolean} [options.securityIndicator=false] - Active l'indicateur de robustesse sous le champ.
-     * @param {number} [options.strengthDelay=300] - Délai de temporisation (ms) avant rafraîchissement de l'indicateur.
+    /**
+     * Crée une instance brute de `NInputPassword` sans initialisation.
+     *
+     * @constructor
      *
      * @example <caption>Exemple 1 : Instanciation simple</caption>
-     * const pwd = new NInputPassword({ label: 'Mot de passe' });
+     * const pwd = NInputPassword.create({ label: 'Mot de passe' });
      *
      * @example <caption>Exemple 2 : Instanciation avec indicateur activé</caption>
-     * const pwd = new NInputPassword({
+     * const pwd = NInputPassword.create({
      *     label: 'Nouveau mot de passe',
      *     securityIndicator: true,
      *     minLength: 8
      * });
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le champ mot de passe, le bouton d'affichage et l'indicateur de robustesse.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @param {boolean} [options.securityIndicator=false] - Active l'indicateur de robustesse sous le champ.
+     * @param {number} [options.strengthDelay=300] - Délai de temporisation (ms) avant rafraîchissement de l'indicateur.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const pwd = NInputPassword.create({ label: 'Mot de passe' });
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputPassword extends NInputPassword {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -77,7 +101,7 @@ export class NInputPassword extends NInputText {
             ...textOpts
         } = opts;
 
-        super({
+        super.init({
             inputType: 'password',
             ...textOpts
         });
@@ -218,15 +242,15 @@ export class NInputPassword extends NInputText {
                 const container = this.getContainerTag();
                 const footer = this.getFooterContentTag();
 
-                this.#strengthZone = new NTag({
+                this.#strengthZone = NTag.create({
                     tagName: 'div',
                     classes: ['n-inputpassword__strength']
                 });
-                this.#strengthBar = new NTag({
+                this.#strengthBar = NTag.create({
                     tagName: 'div',
                     classes: ['n-inputpassword__strength-bar']
                 });
-                this.#strengthText = new NTag({
+                this.#strengthText = NTag.create({
                     tagName: 'span',
                     classes: ['n-inputpassword__strength-text']
                 });
@@ -280,7 +304,7 @@ export class NInputPassword extends NInputText {
         const snapshot = this.getValue();
         this.#strengthTimer = setTimeout(() => {
             this.#strengthTimer = null;
-            if (!this.isDestroyed && (NStr.equals(String(snapshot ?? ''), this.getStringValue()) || !this.getValue())) {
+            if ((NStr.equals(String(snapshot ?? ''), this.getStringValue()) || !this.getValue())) {
                 this.#applySecurityIndicator();
             }
         }, this.#strengthDelay);
@@ -376,7 +400,6 @@ export class NInputPassword extends NInputText {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * pwd.destroy();
-     * console.log(pwd.isDestroyed); // true
      */
     destroy() {
         if (this.#strengthTimer !== null) {
@@ -392,6 +415,22 @@ export class NInputPassword extends NInputText {
         this.#strengthBar = null;
         this.#strengthText = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputPassword`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputPassword} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const pwd = NInputPassword.create({ label: 'Mot de passe' });
+     *
+     * @example <caption>Exemple 2 : Création avec indicateur</caption>
+     * const pwd = NInputPassword.create({ label: 'Mot de passe', securityIndicator: true });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

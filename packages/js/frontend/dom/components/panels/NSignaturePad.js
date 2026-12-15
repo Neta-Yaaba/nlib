@@ -25,13 +25,13 @@ import { NImage } from '../../elements/NImage.js';
  * @see NImage
  *
  * @example <caption>Exemple 1 : Création d'un panneau de signature</caption>
- * const pad = new NSignaturePad();
+ * const pad = NSignaturePad.create();
  * pad.on('confirm', (ev) => {
  *     console.log(ev.detail.mode, ev.detail.value);
  * });
  *
  * @example <caption>Exemple 2 : Initialisation en mode saisie avec couleur bleue</caption>
- * const pad = new NSignaturePad({
+ * const pad = NSignaturePad.create({
  *     mode: NSignaturePad.MODES.TYPE,
  *     color: '#1d4ed8',
  *     font: 'Great Vibes'
@@ -139,6 +139,22 @@ export class NSignaturePad extends NTag {
      * Crée une nouvelle instance `NSignaturePad`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Création standard</caption>
+     * const pad = NSignaturePad.create();
+     *
+     * @example <caption>Exemple 2 : Création avec valeur initiale</caption>
+     * const pad = NSignaturePad.create({ value: 'data:image/png;base64,...' });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le panneau de signature, construit ses vues et applique les options.
+     *
+     * @method init
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
      * @param {'draw'|'type'|'upload'} [options.mode='draw'] - Mode initial actif.
      * @param {string} [options.color] - Couleur initiale du tracé ou du texte.
@@ -147,14 +163,20 @@ export class NSignaturePad extends NTag {
      * @param {Array<{ id?: string, label: string, font: string }>} [options.fonts] - Liste de polices personnalisée.
      * @param {string|null} [options.value] - Image de signature initiale (URL ou Data URL).
      * @param {Object<string, string>} [options.labels] - Libellés personnalisés pour l'interface.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instanciation standard</caption>
-     * const pad = new NSignaturePad();
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CustomSignaturePad extends NSignaturePad {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('custom-signaturepad');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Instanciation avec valeur initiale</caption>
-     * const pad = new NSignaturePad({ value: 'data:image/png;base64,...' });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const pad = NSignaturePad.create({ mode: 'type', color: '#1d4ed8' });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -170,7 +192,7 @@ export class NSignaturePad extends NTag {
             ...tagOpts
         } = opts;
 
-        super({ tagName: 'div', ...tagOpts });
+        super.init({ tagName: 'div', ...tagOpts });
 
         if (Array.isArray(colors) && colors.length > 0) {
             this.#colors = colors;
@@ -209,7 +231,7 @@ export class NSignaturePad extends NTag {
      */
     #buildDom() {
         // 1. Onglets
-        const tabs = new NTag({ tagName: 'div', classes: ['n-signaturepad__tabs'] });
+        const tabs = NTag.create({ tagName: 'div', classes: ['n-signaturepad__tabs'] });
         this.append(tabs);
 
         this.#tabDraw = this.#createTabButton(tabs, NSignaturePad.MODES.DRAW, this.#labels.draw);
@@ -217,7 +239,7 @@ export class NSignaturePad extends NTag {
         this.#tabUpload = this.#createTabButton(tabs, NSignaturePad.MODES.UPLOAD, this.#labels.upload);
 
         // 2. Corps et vues
-        const body = new NTag({ tagName: 'div', classes: ['n-signaturepad__body'] });
+        const body = NTag.create({ tagName: 'div', classes: ['n-signaturepad__body'] });
         this.append(body);
 
         this.#initDrawView(body);
@@ -225,15 +247,15 @@ export class NSignaturePad extends NTag {
         this.#initUploadView(body);
 
         // 3. Pied de page
-        const footer = new NTag({ tagName: 'div', classes: ['n-signaturepad__footer'] });
+        const footer = NTag.create({ tagName: 'div', classes: ['n-signaturepad__footer'] });
         this.append(footer);
 
-        const footerLeft = new NTag({ tagName: 'div', classes: ['n-signaturepad__footer-left'] });
+        const footerLeft = NTag.create({ tagName: 'div', classes: ['n-signaturepad__footer-left'] });
         footer.append(footerLeft);
 
         this.#initColorPalette(footerLeft);
 
-        this.#btnClear = new NButton({
+        this.#btnClear = NButton.create({
             classes: ['n-signaturepad__btn-clear'],
             text: this.#labels.clear
         });
@@ -247,7 +269,7 @@ export class NSignaturePad extends NTag {
 
         this.#initFontSelector(footerLeft);
 
-        this.#btnConfirm = new NButton({
+        this.#btnConfirm = NButton.create({
             classes: ['n-signaturepad__btn-confirm'],
             text: this.#labels.confirm
         });
@@ -271,7 +293,7 @@ export class NSignaturePad extends NTag {
      * @private
      */
     #createTabButton(parent, mode, text) {
-        const tab = new NButton({
+        const tab = NButton.create({
             classes: ['n-signaturepad__tab'],
             text
         });
@@ -288,13 +310,13 @@ export class NSignaturePad extends NTag {
      * @private
      */
     #initDrawView(parent) {
-        this.#viewDraw = new NTag({
+        this.#viewDraw = NTag.create({
             tagName: 'div',
             classes: ['n-signaturepad__view', 'n-signaturepad__view--draw']
         });
         parent.append(this.#viewDraw);
 
-        this.#canvasTag = new NTag({
+        this.#canvasTag = NTag.create({
             tagName: 'canvas',
             classes: ['n-signaturepad__canvas']
         });
@@ -326,7 +348,6 @@ export class NSignaturePad extends NTag {
         };
 
         const startDraw = (e) => {
-            if (this.isDestroyed) return;
             if (typeof e.preventDefault === 'function') e.preventDefault();
             this.#isDrawing = true;
             const pos = getPos(e);
@@ -336,7 +357,7 @@ export class NSignaturePad extends NTag {
         };
 
         const moveDraw = (e) => {
-            if (!this.#isDrawing || !this.#currentPath || this.isDestroyed) return;
+            if (!this.#isDrawing || !this.#currentPath) return;
             if (typeof e.preventDefault === 'function') e.preventDefault();
             this.#currentPath.points.push(getPos(e));
             this.renderCanvas();
@@ -386,13 +407,13 @@ export class NSignaturePad extends NTag {
      * @private
      */
     #initTypeView(parent) {
-        this.#viewType = new NTag({
+        this.#viewType = NTag.create({
             tagName: 'div',
             classes: ['n-signaturepad__view', 'n-signaturepad__view--type']
         });
         parent.append(this.#viewType);
 
-        this.#typeInput = new NEditText({
+        this.#typeInput = NEditText.create({
             type: 'text',
             classes: ['n-signaturepad__type-input'],
             placeholder: this.#labels.placeholder
@@ -414,33 +435,33 @@ export class NSignaturePad extends NTag {
      * @private
      */
     #initUploadView(parent) {
-        this.#viewUpload = new NTag({
+        this.#viewUpload = NTag.create({
             tagName: 'div',
             classes: ['n-signaturepad__view', 'n-signaturepad__view--upload']
         });
         parent.append(this.#viewUpload);
 
-        const icon = new NTag({
+        const icon = NTag.create({
             tagName: 'div',
             classes: ['n-signaturepad__upload-icon'],
             html: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20c4-4 8-4 12 0s8 4 12 0"></path><path d="M14 26c6-4 10-4 14 0s6 4 10 0"></path><path d="M10 32c10-4 18-4 28 0"></path><line x1="34" y1="12" x2="16" y2="38"></line></svg>'
         });
         this.#viewUpload.append(icon);
 
-        this.#uploadText = new NTag({
+        this.#uploadText = NTag.create({
             tagName: 'p',
             classes: ['n-signaturepad__upload-text'],
             text: this.#labels.uploadDesc
         });
         this.#viewUpload.append(this.#uploadText);
 
-        this.#btnUpload = new NButton({
+        this.#btnUpload = NButton.create({
             classes: ['n-signaturepad__btn-upload'],
             text: this.#labels.uploadBtn
         });
         this.#viewUpload.append(this.#btnUpload);
 
-        this.#fileInput = new NTag({
+        this.#fileInput = NTag.create({
             tagName: 'input',
             classes: ['n-signaturepad__file-input'],
             attrs: { type: 'file', accept: 'image/*' }
@@ -459,20 +480,20 @@ export class NSignaturePad extends NTag {
         this.#fileInput.on('change', onFileChange);
         this.#cleanupFns.push(() => this.#fileInput?.off('change', onFileChange));
 
-        this.#previewContainer = new NTag({
+        this.#previewContainer = NTag.create({
             tagName: 'div',
             classes: ['n-signaturepad__upload-preview']
         });
         this.#previewContainer.hide();
         this.#viewUpload.append(this.#previewContainer);
 
-        this.#previewImg = new NImage({
+        this.#previewImg = NImage.create({
             classes: ['n-signaturepad__preview-image'],
             alt: 'Signature'
         });
         this.#previewContainer.append(this.#previewImg);
 
-        this.#btnRemovePreview = new NButton({
+        this.#btnRemovePreview = NButton.create({
             classes: ['n-signaturepad__upload-remove'],
             text: '×',
             attrs: { title: this.#labels.removeImage }
@@ -524,7 +545,7 @@ export class NSignaturePad extends NTag {
      * @private
      */
     #initColorPalette(parent) {
-        this.#colorsTag = new NTag({
+        this.#colorsTag = NTag.create({
             tagName: 'div',
             classes: ['n-signaturepad__colors']
         });
@@ -532,7 +553,7 @@ export class NSignaturePad extends NTag {
         this.#colorButtons = [];
 
         this.#colors.forEach((c) => {
-            const btn = new NButton({
+            const btn = NButton.create({
                 classes: ['n-signaturepad__color'],
                 attrs: { title: c.label, 'aria-label': c.label }
             });
@@ -554,26 +575,26 @@ export class NSignaturePad extends NTag {
      * @private
      */
     #initFontSelector(parent) {
-        this.#fontContainer = new NTag({
+        this.#fontContainer = NTag.create({
             tagName: 'div',
             classes: ['n-signaturepad__font-container']
         });
         parent.append(this.#fontContainer);
 
-        this.#btnFont = new NButton({
+        this.#btnFont = NButton.create({
             classes: ['n-signaturepad__btn-font'],
             text: this.#labels.font
         });
         this.#fontContainer.append(this.#btnFont);
 
-        this.#fontDropdown = new NTag({
+        this.#fontDropdown = NTag.create({
             tagName: 'div',
             classes: ['n-signaturepad__font-dropdown']
         });
         this.#fontContainer.append(this.#fontDropdown);
 
         this.#fonts.forEach((f) => {
-            const item = new NButton({
+            const item = NButton.create({
                 classes: ['n-signaturepad__font-item'],
                 text: f.label
             });
@@ -1222,7 +1243,6 @@ export class NSignaturePad extends NTag {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * pad.destroy();
-     * console.log(pad.isDestroyed); // true
      */
     destroy() {
         for (const cleanup of this.#cleanupFns) {
@@ -1261,6 +1281,24 @@ export class NSignaturePad extends NTag {
         this.#btnConfirm = null;
 
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NSignaturePad`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NSignaturePad} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const pad = NSignaturePad.create();
+     *
+     * @example <caption>Exemple 2 : Création avec options</caption>
+     * const pad = NSignaturePad.create({ mode: 'draw', color: '#1d4ed8' });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

@@ -4,7 +4,7 @@ import { NLang } from '../../../../backend/index.js';
 
 describe('NTextarea (dom/elements/NTextarea.js)', () => {
     it('hérite de NTag, crée une balise textarea et gère rows, cols, wrap, readonly et validation', () => {
-        const ta = new NTextarea({
+        const ta = NTextarea.create({
             name: 'bio',
             placeholder: 'Bio...',
             rows: 5,
@@ -49,7 +49,7 @@ describe('NTextarea (dom/elements/NTextarea.js)', () => {
             }
         });
 
-        const ta = new NTextarea().setPlaceholderTextId('bioHint');
+        const ta = NTextarea.create().setPlaceholderTextId('bioHint');
         assert.equal(ta.getPlaceholderTextId(), 'bioHint');
         assert.equal(ta.getPlaceholder(), 'Votre biographie...');
         assert.equal(ta.hasClass('n-lang'), true);

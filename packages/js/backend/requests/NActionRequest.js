@@ -12,29 +12,26 @@
  */
 
 import { NObject } from '../core/NObject.js';
-import { NLog } from '../log/NLog.js';
-import { NNetwork } from './NNetwork.js';
 import { NJson } from '../utils/NJson.js';
 import { NStr } from '../utils/NStr.js';
-import { NArray } from '../utils/NArray.js';
 
 /**
  * @class NActionRequest
  * @extends NObject
  * @classdesc Gestionnaire d'exécution de requêtes par action.
  *
- * @example <caption>Exemple 1 : Instancier avec une action par défaut</caption>
- * const actionReq = new NActionRequest({ action: 'ping' });
+ * @example <caption>Exemple 1 : Créer avec une action par défaut</caption>
+ * const actionReq = NActionRequest.create({ action: 'ping' });
  * const res = await actionReq.execute();
  * console.log(res);
  *
  * @example <caption>Exemple 2 : Exécuter une action explicite</caption>
- * const authReq = new NActionRequest();
+ * const authReq = NActionRequest.create();
  * const res = await authReq.execute({ action: 'logout' });
  * console.log(res);
  *
  * @example <caption>Exemple 3 : Exécuter une action avec type objet</caption>
- * const req = new NActionRequest();
+ * const req = NActionRequest.create();
  * const res = await req.execute({ type: { action: 'sync' }, force: true });
  * console.log(res);
  */
@@ -59,19 +56,39 @@ export class NActionRequest extends NObject {
      * Crée une nouvelle instance de `NActionRequest`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const ar = NActionRequest.create({ action: 'status' });
+     *
+     * @example <caption>Exemple 2 : Création sans action par défaut</caption>
+     * const ar = NActionRequest.create();
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise la configuration de l'action.
+     *
+     * @method init
+     * @protected
      * @param {Object} [options={}] - Options de configuration du gestionnaire.
      * @param {string} [options.action=''] - Action par défaut.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instanciation simple</caption>
-     * const ar = new NActionRequest({ action: 'status' });
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CustomAction extends NActionRequest {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Instanciation sans action par défaut</caption>
-     * const ar = new NActionRequest();
+     * @example <caption>Exemple 2 : Création via create() avec action</caption>
+     * const ar = NActionRequest.create({ action: 'sync' });
      */
-    constructor(options = {}) {
-        super(options);
-        const opts = NActionRequest.#toOptions(options);
-        this.#action = NStr.trim(NJson.getString(opts, 'action', ''));
+    init(options = {}) {
+        super.init(options);
+        this.#action = NStr.trim(NJson.getString(options, 'action', ''));
     }
 
     // =========================================================================
@@ -86,7 +103,7 @@ export class NActionRequest extends NObject {
      * console.log(ar.action);
      *
      * @example <caption>Exemple 2 : Vérifier l'action configurée</caption>
-     * const ar = new NActionRequest({ action: 'sync' });
+     * const ar = NActionRequest.create({ action: 'sync' });
      * console.log(ar.action); // 'sync'
      */
     get action() {
@@ -128,7 +145,29 @@ export class NActionRequest extends NObject {
     }
 
     /**
-     * Exécute une requête d'action et retourne le résultat produit.
+     * Retourne la base SQL du gestionnaire de requêtes associé.
+     *
+     * @returns {NSql|null} Base SQL associée ou `null`.
+     *
+     * @example <caption>Exemple 1 : Appel direct</caption>
+     * const manager = NActionRequest.create();
+     * const db = manager.sqlDb();
+     * if (db) await db.execute('SELECT * FROM users');
+     *
+     * @example <caption>Exemple 2 : Appel après initialisation</caption>
+     * const manager = NActionRequest.create();
+     * const db = manager.sqlDb();
+     * if (db) await db.execute('SELECT * FROM products');
+     */
+    sqlDb() {
+        if (this.request() && this.request().sqlDb) {
+            return this.request().sqlDb();
+        }
+        return null;
+    }
+
+    /**
+     * Fournit le point d'extension d'exécution d'une action.
      *
      * @async
      * @method execute
@@ -137,11 +176,17 @@ export class NActionRequest extends NObject {
      * @param {string} [req.action] - Nom de l'action à exécuter.
      * @returns {Promise<any>} Résultat retourné par la requête ou `null`.
      *
-     * @example <caption>Exemple 1 : Exécuter via req.type</caption>
-     * const res = await ar.execute({ type: 'ping' });
+     * @example <caption>Exemple 1 : Définir l'exécution d'une action</caption>
+     * class PingRequest extends NActionRequest {
+     *     async execute(req = {}) {
+     *         return { action: this.action, value: req.value ?? null };
+     *     }
+     * }
+     * const res = await PingRequest.create({ action: 'ping' }).execute({ value: 1 });
      *
-     * @example <caption>Exemple 2 : Exécuter via req.action</caption>
-     * const res = await ar.execute({ action: 'login', user: 'alice' });
+     * @example <caption>Exemple 2 : Appeler l'implémentation de base</caption>
+     * const res = await NActionRequest.create({ action: 'ping' }).execute();
+     * console.log(res); // null
      */
     async execute(req = {}) {
         return null;
@@ -165,63 +210,22 @@ export class NActionRequest extends NObject {
         super.destroy();
     }
 
-    // =========================================================================
-    // Méthodes privées
-    // =========================================================================
-
     /**
-     * Résout le nom d'action depuis `req.action`, `req.type` ou `#action`.
-     *
-     * @private
-     * @method #resolveActionName
-     * @param {Object} req - Objet requête normalisé.
-     * @returns {string} Nom de l'action résolu.
-     *
-     * @example <caption>Exemple 1 : Résoudre depuis req.action</caption>
-     * // this.#resolveActionName({ action: 'ping' }) -> 'ping'
-     *
-     * @example <caption>Exemple 2 : Résoudre depuis req.type</caption>
-     * // this.#resolveActionName({ type: { action: 'save' } }) -> 'save'
-     */
-    #resolveActionName(req) {
-        const directAction = NStr.trim(NJson.getString(req, 'action', ''));
-        if (!NStr.isEmpty(directAction)) {
-            return directAction;
-        }
-
-        const rawType = NJson.get(req, 'type', null);
-        if (NStr.isString(rawType)) {
-            const trimmedType = NStr.trim(rawType);
-            if (!NStr.isEmpty(trimmedType)) {
-                return trimmedType;
-            }
-        } else if (NJson.isNJson(rawType) && !NArray.isArray(rawType)) {
-            const nestedAction = NStr.trim(NJson.getString(rawType, 'action', '') || NJson.getString(rawType, 'type', ''));
-            if (!NStr.isEmpty(nestedAction)) {
-                return nestedAction;
-            }
-        }
-
-        return this.#action;
-    }
-
-    /**
-     * Normalise une valeur candidate en objet clé-valeur.
+     * Crée et initialise une nouvelle instance de `NActionRequest`.
      *
      * @static
-     * @private
-     * @method #toOptions
-     * @param {any} value - Valeur candidate.
-     * @returns {Object} Objet normalisé.
+     * @method create
+     * @param {Object} [options={}] - Options de configuration du gestionnaire.
+     * @returns {NActionRequest} Nouvelle instance créée et initialisée.
      *
-     * @example <caption>Exemple 1 : Normaliser un objet valide</caption>
-     * // NActionRequest.#toOptions({ action: 'ping' });
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const ar = NActionRequest.create({ action: 'ping' });
      *
-     * @example <caption>Exemple 2 : Normaliser une valeur nulle</caption>
-     * // NActionRequest.#toOptions(null); // {}
+     * @example <caption>Exemple 2 : Création sans options</caption>
+     * const ar = NActionRequest.create();
      */
-    static #toOptions(value) {
-        return NJson.isNJson(value) && !NArray.isArray(value) ? value : {};
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

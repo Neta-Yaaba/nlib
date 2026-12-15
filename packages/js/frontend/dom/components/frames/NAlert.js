@@ -20,7 +20,7 @@ import { NDialog } from './NDialog.js';
  * @see NButton
  *
  * @example <caption>Exemple 1 : Alerte directe avec boutons de confirmation</caption>
- * const alert = new NAlert({
+ * const alert = NAlert.create({
  *     alertType: NAlert.TYPES.WARNING,
  *     message: 'Supprimer cet élément ?',
  *     yes: 'Supprimer',
@@ -78,89 +78,64 @@ export class NAlert extends NDialog {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NAlert`.
+     * Crée une instance brute de `NAlert` sans initialisation.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
-     * @param {'info'|'warning'|'error'|'success'} [options.alertType='info'] - Variante visuelle de l'alerte.
-     * @param {string} [options.title] - Titre affiché dans l'en-tête et le document.
-     * @param {string} [options.message=''] - Message principal de l'alerte.
-     * @param {string} [options.yes] - Libellé du bouton de confirmation.
-     * @param {Function} [options.yesHandler] - Callback exécuté au clic sur le bouton de confirmation.
-     * @param {string} [options.no] - Libellé du bouton d'annulation.
-     * @param {Function} [options.noHandler] - Callback exécuté au clic sur le bouton d'annulation.
-     * @param {boolean} [options.isBack] - Affiche ou masque le bouton retour d'en-tête.
-     * @param {Function} [options.backHandler] - Callback exécuté sur le bouton retour d'en-tête.
-     * @param {boolean} [options.isModal] - Active le mode modal.
-     * @param {Object} [options.alertOptions] - Objet d'options imbriqué transmis lors d'une navigation.
      *
-     * @example <caption>Exemple 1 : Instanciation d'une alerte d'information</caption>
-     * const alert = new NAlert({
-     *     alertType: 'info',
-     *     message: 'Mise à jour disponible.'
-     * });
+     * @example <caption>Exemple 1 : Instanciation simple</caption>
+     * const alert = NAlert.create();
      *
-     * @example <caption>Exemple 2 : Instanciation d'une alerte de confirmation</caption>
-     * const alert = new NAlert({
-     *     alertType: 'success',
-     *     title: 'Succès',
-     *     message: 'Opération terminée.',
-     *     yes: 'Fermer',
-     *     yesHandler: () => alert.destroy()
-     * });
+     * @example <caption>Exemple 2 : Instanciation avec titre</caption>
+     * const alert = NAlert.create({ title: 'Succès' });
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise l'alerte, sa structure DOM et ses options.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const alert = NAlert.create();
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomAlert extends NAlert {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
 
-        const {
-            alertOptions,
-            alertType,
-            title,
-            message,
-            yes,
-            yesHandler,
-            no,
-            noHandler,
-            isBack,
-            backHandler,
-            isModal,
-            ...dialogOpts
-        } = opts;
-
-        super({
+        super.init({
             url: NAlert.DEFAULT_ROUTE,
-            headerBackButton: true,
-            headerTitle: true,
-            ...dialogOpts
+            ...opts
         });
 
         this.addClass('n-alert');
-        this.#buildDom();
 
-        const initialAlertOpts = alertOptions && typeof alertOptions === 'object'
-            ? alertOptions
-            : {
-                alertType,
-                title,
-                message,
-                yes,
-                yesHandler,
-                no,
-                noHandler,
-                isBack,
-                backHandler,
-                isModal: isModal ?? opts.modal
-            };
-
-        const hasInitialConfig = Object.values(initialAlertOpts).some((v) => v !== undefined);
-        if (hasInitialConfig) {
-            this.configureAlert(initialAlertOpts);
-        } else {
+        if (!this.#messageTag) {
+            this.enableHeader(true);
+            this.enableHeaderBackButton(true);
+            this.enableHeaderTitle(true);
+            this.#buildDom();
             this.setAlertType(NAlert.TYPES.INFO);
             this.#yesButtonTag?.hide();
             this.#noButtonTag?.hide();
+        }
+
+        const alertOpts = opts.alertOptions && typeof opts.alertOptions === 'object'
+            ? opts.alertOptions
+            : opts;
+        if (alertOpts.alertType || alertOpts.message || alertOpts.title || alertOpts.yes || alertOpts.no) {
+            this.configureAlert(alertOpts);
         }
     }
 
@@ -176,22 +151,22 @@ export class NAlert extends NDialog {
         const body = this.getBodyTag();
         if (!body) return;
 
-        this.#messageTag = new NTag({
+        this.#messageTag = NTag.create({
             tagName: 'div',
             classes: ['n-alert__message']
         });
         body.append(this.#messageTag);
 
-        const buttons = new NTag({
+        const buttons = NTag.create({
             tagName: 'div',
             classes: ['n-alert__actions']
         });
         body.append(buttons);
 
-        this.#yesButtonTag = new NButton({
+        this.#yesButtonTag = NButton.create({
             classes: ['n-alert__btn', 'n-alert__btn--yes']
         });
-        this.#noButtonTag = new NButton({
+        this.#noButtonTag = NButton.create({
             classes: ['n-alert__btn', 'n-alert__btn--no']
         });
 
@@ -445,7 +420,6 @@ export class NAlert extends NDialog {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * alert.destroy();
-     * console.log(alert.isDestroyed); // true
      */
     destroy() {
         this.#clearActionHandlers();
@@ -478,8 +452,8 @@ export class NAlert extends NDialog {
     /**
      * Fabrique statique créant une instance `NAlert`.
      *
-     * @param {Object} [params={}] - Paramètres transmis au constructeur.
-     * @returns {NAlert}
+     * @param {Object|string} [params={}] - Paramètres transmis à `init()`.
+     * @returns {NAlert|null}
      *
      * @example <caption>Exemple 1 : Création via fabrique</caption>
      * const alert = NAlert.create({ alertType: 'info', message: 'Bonjour' });
@@ -488,9 +462,7 @@ export class NAlert extends NDialog {
      * const alert = NAlert.create({ alertOptions: { alertType: 'error', message: 'Échec' } });
      */
     static create(params = {}) {
-        const opts = params && typeof params === 'object' ? { ...params } : {};
-        opts.isNew = true;
-        return new this(opts);
+        return super.create(params);
     }
 
     /**
@@ -518,7 +490,8 @@ export class NAlert extends NDialog {
             });
         }
 
-        const instance = new NAlert({ alertOptions: opts });
+        const instance = NAlert.create();
+        instance.configureAlert(opts);
         if (typeof document !== 'undefined' && document.body && instance.element) {
             document.body.appendChild(instance.element);
         }

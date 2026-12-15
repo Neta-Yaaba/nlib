@@ -1,0 +1,236 @@
+=== NTag (dom/elements/NTag.js) ===
+  [OK] hérite de NObject et crée la balise avec options, attributs, classes et styles (6ms)
+  [OK] gère les enfants, le montage, les événements DOM et le nettoyage dans destroy() (3ms)
+  [OK] insère un ou plusieurs enfants via addTag() à un index ou avant un NTag (3ms)
+  [OK] expose getRect/getBounds/getX/getY/getWidth/getHeight et gère resize + longclick (86ms)
+  [OK] préserve beforeDestroy dans destroy(), détache les ponts après off() et gère le déplacement (2ms)
+  [OK] gère propriétés DOM, styles numériques/!important/removeStyle(), visibilité et annulation longclick (67ms)
+  [OK] appelle applyLanguage() à la création (sous-classe et option) et lors de la réapplication (6ms)
+  [OK] vérifie isVisible(), isVisibleInScreen() et l'événement visibility (3ms)
+  [OK] gère theme (data-n-theme) et styleName (data-n-style) localement et globalement (1ms)
+  [OK] parcourt les enfants via forEach() et forEachAsync() (1ms)
+  [OK] délègue fetchData() vers getWindow().fetchData() (0ms)
+
+=== NImage (dom/elements/NImage.js) ===
+  [OK] hérite de NTag, crée une balise img et gère src, alt, loading, decoding et crossOrigin (1ms)
+  [OK] applique fallbackSrc une seule fois en cas d'erreur et se nettoie à la destruction (1ms)
+  [OK] redirige setTextId/getTextId/getTextParams vers alt et nettoie n-lang sur setText() (1ms)
+
+=== NMedia (dom/elements/NMedia.js) ===
+  [OK] hérite de NTag et configure les options média de base (3ms)
+  [OK] gère seek, stop, load, addSource et le repli vers audio pour un tagName invalide (1ms)
+
+=== NVideo (dom/elements/NVideo.js) ===
+  [OK] hérite de NTag, crée une balise video et configure attributs, sources, volume et vitesse (4ms)
+  [OK] gère setSrc(null), setPoster(null), stop() et destroy() (0ms)
+
+=== NAudio (dom/elements/NAudio.js) ===
+  [OK] hérite de NTag, crée une balise audio et configure attributs, sources, volume et vitesse (3ms)
+  [OK] gère setSrc(null), stop() et destroy() (1ms)
+
+=== NButton (dom/elements/NButton.js) ===
+  [OK] hérite de NTag, crée un button avec type et icône NImage (3ms)
+  [OK] gère positionnement de l'icône NImage, remplacement sans fuite et bouton icône seule (4ms)
+  [OK] gère loading sans écraser disabled initial, bloque les clics et supporte applyLanguage() (1ms)
+  [OK] redirige setTextId/getTextId/getTextParams vers #textTag et setAlt/setAltTextId vers #iconTag (4ms)
+
+=== NCheckButton (dom/elements/NCheckButton.js) ===
+  [OK] hérite de NButton, intègre une NCheckBox et gère checked/indeterminate/disabled (4ms)
+  [OK] positionne la NCheckBox (left, right, top, bottom) même après mise à jour du bouton (2ms)
+
+=== NRadioButton (dom/elements/NRadioButton.js) ===
+  [OK] hérite de NButton, intègre une NRadioBox et gère la sélection de groupe (5ms)
+  [OK] positionne la NRadioBox (left, right, top, bottom) même après mise à jour du bouton (1ms)
+
+=== NCheckBox (dom/elements/NCheckBox.js) ===
+  [OK] hérite de NTag, crée un input checkbox et gère checked, indeterminate et clear (1ms)
+
+=== NRadioBox (dom/elements/NRadioBox.js) ===
+  [OK] hérite de NTag, crée un input radio et gère checked, disabled et validation (1ms)
+
+=== NTextarea (dom/elements/NTextarea.js) ===
+  [OK] hérite de NTag, crée une balise textarea et gère rows, cols, wrap, readonly et validation (4ms)
+  [OK] gère la traduction du placeholder via setPlaceholderTextId() (1ms)
+
+=== NEditText (dom/elements/NEditText.js) ===
+  [OK] hérite de NTag, gère les types textuels, pattern, longueur et validation (3ms)
+  [OK] gère la traduction du placeholder via setPlaceholderTextId() (0ms)
+
+=== NEditNumber (dom/elements/NEditNumber.js) ===
+  [OK] hérite de NTag, gère number/range, min/max/step et getValueAsNumber (3ms)
+  [OK] gère la traduction du placeholder via setPlaceholderTextId() (1ms)
+
+=== NEditTag (dom/elements/NEditTag.js) ===
+  [OK] hérite de NTag, configure contenteditable, data-placeholder et value (1ms)
+  [OK] gère la traduction de data-placeholder via setPlaceholderTextId() (1ms)
+
+=== NFilePicker (dom/elements/NFilePicker.js) ===
+  [OK] hérite de NTag, crée un input file et gère accept, multiple et getFiles (2ms)
+
+=== NSelect (dom/elements/NSelect.js) ===
+  [OK] hérite de NTag, crée un select et gère options, sélection simple/multiple et clear (4ms)
+
+=== NWindow (dom/NWindow.js) ===
+  [OK] hérite de NObject, s'attache en singleton à document.body et lit config.baseUrl (208ms)
+  [OK] analyse les liens, enregistre les frames et gère navigation + retour arrière (14ms)
+  [OK] gère les frames flottantes avec z-index croissant sans masquer la frame de fond (5ms)
+  [OK] relaye et émet resume, pause, focus, blur et gère les ponts globaux scroll/resize (3ms)
+  [OK] gère les décisions canActivate (allow, deny, redirect) (5ms)
+  [OK] peut être instanciée avec NConfig, NLang et une option theme (1ms)
+  [OK] gère le thème et le style globaux via setGlobalTheme / setGlobalStyle (1ms)
+  [OK] propage applyLanguage() aux éléments .n-lang du DOM (1ms)
+  [OK] charge une langue via NWorker (loadFile sur baseUrl/lang/code.json) dans setLanguage() et applique les traductions (61ms)
+  [OK] résout language.language = auto selon la langue système disponible et bloque les langues non disponibles (4ms)
+  [OK] charge un dictionnaire JSON via loadFile si url est fourni et le synchronise via addLanguage (5ms)
+  [OK] synchronise journalId via onRequest("recordJournal") et émet newJournal (11ms)
+  [OK] ne re-navigue pas dans back() si defaultLink correspond à la frame courante (3ms)
+  [OK] parcourt les frames via forEach() et forEachAsync() (6ms)
+Erreur lors de la requête pour failed: {}
+  [OK] exécute fetchData() séquentiellement avec validation et NWorker.requestWorker() (4ms)
+
+=== NFrame (dom/components/frames/NFrame.js) ===
+  [OK] hérite de NTag, configure titre, lien, mode flottant et appelle init() + applyLanguage() (1ms)
+  [OK] gère les zones d'alerte, les événements de cycle de vie et la fabrique statique (2ms)
+  [OK] redirige setTitleTextId() vers #title et nettoie n-lang sur setTitle() (1ms)
+
+=== NDialog (dom/components/frames/NDialog.js) ===
+  [OK] hérite de NFrame en mode overlay et gère header, footer, modal et sizeMax (4ms)
+
+=== NAlert (dom/components/frames/NAlert.js) ===
+  [OK] hérite de NDialog, gère les variantes, titres par défaut et boutons Oui/Non (4ms)
+
+=== NSignatureDialog (dom/components/frames/NSignatureDialog.js) ===
+  [OK] hérite de NDialog, embarque NSignaturePad et restitue la confirmation (23ms)
+
+=== NDateTimePicker (dom/components/frames/NDateTimePicker.js) ===
+  [OK] hérite de NDialog, embarque NDateTimePanel et restitue la valeur sur Définir (44ms)
+
+=== NImageEditorDialog (dom/components/frames/NImageEditorDialog.js) ===
+  [OK] hérite de NDialog, embarque NImageEditor et restitue la confirmation (11ms)
+
+=== NExplorerFrame (dom/components/frames/NExplorerFrame.js) ===
+  [OK] hérite de NFrame, crée un NPanel avec NExplorerItem et gère vues, sélection, tri, filtres et historique (61ms)
+
+=== NExplorerItemFrame (dom/components/frames/NExplorerItemFrame.js) ===
+  [OK] hérite de NFrame, contient NExplorerItemDetail et gère précédent/suivant (12ms)
+
+=== NInput (dom/components/inputs/NInput.js) ===
+  [OK] hérite de NTag, gère label/requis/icône/validation/erreur et datalist (17ms)
+
+=== NInputText (dom/components/inputs/NInputText.js) ===
+  [OK] hérite de NInput, synchronise saisie/valeur et valide min/max (5ms)
+
+=== NInputNumber (dom/components/inputs/NInputNumber.js) ===
+  [OK] hérite de NInputText, gère step/min/max et les boutons +/- (6ms)
+
+=== NInputSelect (dom/components/inputs/NInputSelect.js) ===
+  [OK] hérite de NInput, gère options, flèche, sélection et validation (23ms)
+
+=== NInputUnit (dom/components/inputs/NInputUnit.js) ===
+  [OK] hérite de NInputText, gère le bouton unité et la liste d'unités (8ms)
+
+=== NInputSearch (dom/components/inputs/NInputSearch.js) ===
+  [OK] hérite de NInputText, émet search sur clic, Entrée et effacement (10ms)
+
+=== NInputPassword (dom/components/inputs/NInputPassword.js) ===
+  [OK] hérite de NInputText, bascule la visibilité et calcule la robustesse (5ms)
+
+=== NInputChecks (dom/components/inputs/NInputChecks.js) ===
+  [OK] hérite de NInput, gère les NCheckOption, checkAll et min/maxLength (11ms)
+
+=== NInputFiles (dom/components/inputs/NInputFiles.js) ===
+  [OK] hérite de NInput, charge des fichiers, gère NFileOption et valide min/maxFile (27ms)
+
+=== NInputAmount (dom/components/inputs/NInputAmount.js) ===
+  [OK] hérite de NInputUnit, formate les montants et nettoie getValue() (3ms)
+
+=== NInputDateTime (dom/components/inputs/NInputDateTime.js) ===
+  [OK] hérite de NInputText, gère le bouton calendrier et NDateTimePicker (34ms)
+
+=== NInputRadio (dom/components/inputs/NInputRadio.js) ===
+  [OK] hérite de NInput, gère les NRadioOption et la sélection unique (5ms)
+
+=== NInputSelectDateTime (dom/components/inputs/NInputSelectDateTime.js) ===
+  [OK] hérite de NInput, gère les 6 NInputSelect et les modes date/time/datetime (131ms)
+
+=== NInputImage (dom/components/inputs/NInputImage.js) ===
+  [OK] hérite de NInputFiles, gère l aperçu, le hint et le menu popup (33ms)
+
+=== NInputTextArea (dom/components/inputs/NInputTextArea.js) ===
+  [OK] hérite de NInput, utilise NTextarea et synchronise les valeurs (2ms)
+
+=== NInputVideo (dom/components/inputs/NInputVideo.js) ===
+  [OK] hérite de NInputFiles, gère le lecteur NVideo, le hint et le menu popup (31ms)
+
+=== NInputSignature (dom/components/inputs/NInputSignature.js) ===
+  [OK] hérite de NInputImage, masque Choisir et ouvre NSignatureDialog (14ms)
+
+=== NInputPhone (dom/components/inputs/NInputPhone.js) ===
+  [OK] hérite de NInputText, expose les 254 pays et gère le format du bouton (102ms)
+
+=== NInputTextFormatted (dom/components/inputs/NInputTextFormatted.js) ===
+  [OK] hérite de NInput, utilise NEditTag et gère la barre d outils de formatage (5ms)
+
+=== NInputColor (dom/components/inputs/NInputColor.js) ===
+  [OK] hérite de NInputText, embarque NColorPanel dans un NPopup et synchronise la couleur (24ms)
+
+=== NItem (dom/components/items/NItem.js) ===
+  [OK] hérite de NTag, gère itemId, primaryKey, data, updateData et matchesData (2ms)
+  [OK] gère les états visuels, requestData() et onNewJournal() (1ms)
+  [OK] gère les accesseurs itemId/primaryKey, init(), applyLanguage() et onNewJournal() différé (1ms)
+  [OK] écoute newJournal sur getWindow() et déclenche onNewJournal() (3ms)
+
+=== NOption (dom/components/items/NOption.js) ===
+  [OK] hérite de NItem, affiche image/titre/texte et gère enter (2ms)
+
+=== NCheckOption (dom/components/items/NCheckOption.js) ===
+  [OK] hérite de NOption, gère la case à cocher et émet itemcheck (2ms)
+
+=== NRadioOption (dom/components/items/NRadioOption.js) ===
+  [OK] hérite de NOption, gère le bouton radio et émet itemradio (3ms)
+
+=== NFileOption (dom/components/items/NFileOption.js) ===
+  [OK] hérite de NOption, gère le popup d'actions, le réordonnancement et la suppression (21ms)
+
+=== NExplorerItem (dom/components/items/NExplorerItem.js) ===
+  [OK] hérite de NItem, gère init(), checkable et displayData() (2ms)
+
+=== NExplorerItemDetail (dom/components/items/NExplorerItemDetail.js) ===
+  [OK] hérite de NItem, gère les sections, lignes typées et le rendu générique (2ms)
+
+=== NToast (dom/components/panels/NToast.js) ===
+  [OK] hérite de NTag, crée une instance statique avec show() et masque avec hide() (2ms)
+
+=== NPopup (dom/components/panels/NPopup.js) ===
+  [OK] hérite de NTag, configure ancre, position, taille, marges et défilement (5ms)
+
+=== NPanel (dom/components/panels/NPanel.js) ===
+  [OK] hérite de NTag, gère setDataList, addDataList, recherche locale et suppression d'items (4ms)
+  [OK] charge des données paginées via NWorker dans requestDataList() (3ms)
+  [OK] gère journalFilters et écoute newJournal sur getWindow() pour déclencher onNewJournal() (4ms)
+
+=== NDetail (dom/components/panels/NDetail.js) ===
+  [OK] hérite de NTag, gère titre, valeur et les modes de présentation (0ms)
+  [OK] supporte la traduction du titre et de la valeur via setTitleTextId / setValueTextId (0ms)
+
+=== NProgress (dom/components/panels/NProgress.js) ===
+  [OK] peut être monté dans un conteneur et utilisé en mode global statique (2ms)
+
+=== NColorPanel (dom/components/panels/NColorPanel.js) ===
+  [OK] gère les conversions HSV/RGB/HEX, les préréglages, la saisie HEX et valuechange (6ms)
+
+=== NSignaturePad (dom/components/panels/NSignaturePad.js) ===
+  [OK] gère les modes draw/type/upload, couleur, police, valeur et confirm (6ms)
+
+=== NDateTimePanel (dom/components/panels/NDateTimePanel.js) ===
+  [OK] gère les types date, time et datetime ainsi que la sélection de valeurs (28ms)
+
+=== NImageEditor (dom/components/panels/NImageEditor.js) ===
+  [OK] gère les transformations, paramètres d'exportation et confirm (4ms)
+
+=== NDataList (dom/components/panels/NDataList.js) ===
+  [OK] hérite de NPopup, encapsule NPanel et émet itemselect (3ms)
+
+----------------------------------------
+Total : 108 tests | Réussis : 108 | �0choués : 0
+----------------------------------------

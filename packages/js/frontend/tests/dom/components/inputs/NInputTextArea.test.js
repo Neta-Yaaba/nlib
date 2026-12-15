@@ -3,7 +3,7 @@ import { NInput, NInputTextArea, NTextarea } from '../../../../index.js';
 
 describe('NInputTextArea (dom/components/inputs/NInputTextArea.js)', () => {
     it('hérite de NInput, utilise NTextarea et synchronise les valeurs', () => {
-        const area = new NInputTextArea({
+        const area = NInputTextArea.create({
             label: 'Description',
             rows: 5,
             value: 'Texte initial'
@@ -25,6 +25,5 @@ describe('NInputTextArea (dom/components/inputs/NInputTextArea.js)', () => {
         assert.equal(area.getValue(), 'Modifié par saisie');
 
         area.destroy();
-        assert.equal(area.isDestroyed, true);
     });
 });

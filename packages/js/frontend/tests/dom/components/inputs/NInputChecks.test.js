@@ -2,8 +2,8 @@ import { describe, it, assert } from '../../../index.js';
 import { NCheckButton, NCheckOption, NInput, NInputChecks, NPanel } from '../../../../index.js';
 
 describe('NInputChecks (dom/components/inputs/NInputChecks.js)', () => {
-    it('hérite de NInput, gère les NCheckOption, checkAll et min/maxLength', () => {
-        const checks = new NInputChecks({
+    it('hérite de NInput, gère les NCheckOption, checkAll et min/maxLength', async () => {
+        const checks = NInputChecks.create({
             label: 'Rôles',
             checkAll: true,
             minLength: 1,
@@ -14,6 +14,7 @@ describe('NInputChecks (dom/components/inputs/NInputChecks.js)', () => {
                 { id: 3, ITEM_TITLE: 'Admin', ITEM_VALUE: 'admin' }
             ]
         });
+        await Promise.resolve();
 
         assert.equal(checks instanceof NInput, true);
         assert.equal(checks.hasClass('n-inputchecks'), true);
@@ -43,6 +44,5 @@ describe('NInputChecks (dom/components/inputs/NInputChecks.js)', () => {
         assert.equal(checks.getValue(), null);
 
         checks.destroy();
-        assert.equal(checks.isDestroyed, true);
     });
 });

@@ -52,8 +52,26 @@ export class NToast extends NTag {
     // =========================================================================
 
     /**
-     * Crée un composant `NToast` masqué par défaut et le monte dans `document.body`.
+     * Crée un composant `NToast`.
      *
+     * @constructor
+     *
+     * @example <caption>Exemple 1 : Créer un toast personnalisé</caption>
+     * const toast = NToast.create({ theme: 'dark' });
+     * toast.showMessage('Bienvenue');
+     *
+     * @example <caption>Exemple 2 : Créer un toast avec classes personnalisées</caption>
+     * const toast = NToast.create({ classes: ['custom-toast'] });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le toast, le masque par défaut et le monte dans `document.body`.
+     *
+     * @method init
+     * @protected
      * @param {object} [options={}] - Options de configuration.
      * @param {string} [options.id] - Identifiant DOM optionnel.
      * @param {string|string[]} [options.classes] - Classes CSS additionnelles.
@@ -62,18 +80,23 @@ export class NToast extends NTag {
      * @param {string} [options.theme] - Thème appliqué au composant.
      * @param {string} [options.styleName] - Style visuel appliqué au composant.
      * @param {object} [options.state] - État initial transmis à `NTag` / `NObject`.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instancier un toast personnalisé</caption>
-     * const toast = new NToast({ theme: 'dark' });
-     * toast.showMessage('Bienvenue');
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class AppToast extends NToast {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('app-toast');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Instancier un toast avec classes personnalisées</caption>
-     * const toast = new NToast({ classes: ['custom-toast'] });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const toast = NToast.create({ theme: 'dark' });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = options && typeof options === 'object' ? options : {};
 
-        super({
+        super.init({
             tagName: 'div',
             id: opts.id,
             className: 'n-toast',
@@ -101,6 +124,24 @@ export class NToast extends NTag {
     // =========================================================================
 
     /**
+     * Crée et initialise une nouvelle instance de `NToast`.
+     *
+     * @static
+     * @method create
+     * @param {object} [options={}] - Options de configuration.
+     * @returns {NToast} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const toast = NToast.create();
+     *
+     * @example <caption>Exemple 2 : Création avec thème</caption>
+     * const toast = NToast.create({ theme: 'dark' });
+     */
+    static create(options = {}) {
+        return super.create(options);
+    }
+
+    /**
      * Affiche un message toast via l'instance statique partagée (la crée si nécessaire).
      *
      * @param {string} message - Texte du message à afficher.
@@ -117,8 +158,8 @@ export class NToast extends NTag {
      * NToast.show('Erreur réseau', { type: 'error', position: 'top', duration: 5000 });
      */
     static show(message, options = {}) {
-        if (!NToast.#instance || NToast.#instance.isDestroyed) {
-            NToast.#instance = new NToast(options);
+        if (!NToast.#instance) {
+            NToast.#instance = NToast.create(options);
         }
         return NToast.#instance.showMessage(message, options);
     }
@@ -159,9 +200,6 @@ export class NToast extends NTag {
      * toast.showMessage('Session expirée', { type: 'error', duration: 0 });
      */
     showMessage(message, options = {}) {
-        if (this.isDestroyed) {
-            return this;
-        }
         const opts = options && typeof options === 'object' ? options : {};
         const type = NToast.#VALID_TYPES.has(opts.type) ? opts.type : 'info';
         const duration = opts.duration !== undefined ? Number(opts.duration) : 3000;
@@ -188,9 +226,7 @@ export class NToast extends NTag {
 
         if (Number.isFinite(duration) && duration > 0) {
             this.#timer = setTimeout(() => {
-                if (!this.isDestroyed) {
-                    this.hideMessage();
-                }
+                this.hideMessage();
             }, duration);
         }
 
@@ -209,9 +245,6 @@ export class NToast extends NTag {
      * toast.hideMessage().removeClass('custom-highlight');
      */
     hideMessage() {
-        if (this.isDestroyed) {
-            return this;
-        }
         if (this.#timer !== null) {
             clearTimeout(this.#timer);
             this.#timer = null;
@@ -229,9 +262,7 @@ export class NToast extends NTag {
      * toast.destroy();
      *
      * @example <caption>Exemple 2 : Nettoyer lors du démontage d'un module</caption>
-     * if (!toast.isDestroyed) {
-     *     toast.destroy();
-     * }
+     * toast.destroy();
      */
     destroy() {
         if (this.#timer !== null) {

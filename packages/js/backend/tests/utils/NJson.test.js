@@ -11,6 +11,11 @@ describe('NJson (utils/NJson.js)', () => {
         assert.equal(NJson.isNJson([]), true);
         assert.equal(NJson.isNJson(new Date()), false);
         assert.equal(NJson.isNJson(null), false);
+        assert.equal(NJson.isPlainObject({ a: 1 }), true);
+        assert.equal(NJson.isPlainObject(Object.create(null)), true);
+        assert.equal(NJson.isPlainObject([]), false);
+        assert.equal(NJson.isPlainObject(new Date()), false);
+        assert.equal(NJson.isPlainObject(null), false);
         assert.equal(NJson.isEmpty({}), true);
         assert.equal(NJson.isEmpty([]), true);
         assert.equal(NJson.isEmpty('{}'), false);
@@ -59,6 +64,8 @@ describe('NJson (utils/NJson.js)', () => {
         assert.equal(NJson.getNumber(doc, ['meta', 'price']), 150.5);
         assert.equal(NJson.getInt(doc, ['meta', 'age']), 28);
         assert.equal(NJson.getFloat(doc, ['meta', 'weight']), 12.75);
+        assert.equal(NJson.getFloat({ value: '1 250,75' }, 'value'), 1250.75);
+        assert.equal(NJson.getFloat({ value: '1,250.5' }, 'value'), 1250.5);
         assert.equal(NJson.getString(doc, ['meta', 'code']), '226');
         assert.equal(NJson.getBoolean(doc, ['meta', 'ok']), true);
         assert.equal(NJson.getBoolean(doc, ['meta', 'enabled']), true);
@@ -70,6 +77,8 @@ describe('NJson (utils/NJson.js)', () => {
         assert.deepEqual(NJson.getObject(doc, ['users', 0]), { id: 1, name: 'Bob' });
         assert.equal(NJson.has(doc, ['meta', 'ok']), true);
         assert.equal(NJson.has(doc, ['meta', 'inexistant']), false);
+        assert.equal(NJson.has({ present: undefined }, 'present'), true);
+        assert.equal(NJson.has({ present: undefined }, ['present', 'nested']), false);
         assert.equal(NJson.has({}, 'toString'), false);
         assert.equal(NJson.get({}, 'toString'), undefined);
     });
@@ -85,6 +94,19 @@ describe('NJson (utils/NJson.js)', () => {
         NJson.set(arrEdit, -1, 'Z');
         assert.deepEqual(arrEdit, ['a', 'Z']);
 
+        const negativePath = { items: [{ name: 'first' }] };
+        NJson.set(negativePath, ['items', -1, 'name'], 'last');
+        assert.equal(NJson.get(negativePath, ['items', -1, 'name']), 'last');
+        assert.equal(NJson.remove(negativePath, ['items', -1, 'name']), true);
+        assert.deepEqual(negativePath.items, [{}]);
+
+        const emptyArray = { items: [] };
+        NJson.set(emptyArray, ['items', -1], 'invalid');
+        assert.deepEqual(emptyArray, { items: [] });
+        const missingArray = {};
+        NJson.set(missingArray, ['items', -1], 'invalid');
+        assert.deepEqual(missingArray, {});
+
         assert.equal(NJson.remove(data, 'cle.cle.cle'), true);
         assert.equal(NJson.has(data, 'cle.cle.cle'), false);
         assert.equal(NJson.remove({}, 'toString'), false);
@@ -96,6 +118,9 @@ describe('NJson (utils/NJson.js)', () => {
         const flat = NJson.flatten({ db: { host: 'localhost', port: 3306 } });
         assert.deepEqual(flat, { 'db.host': 'localhost', 'db.port': 3306 });
         assert.deepEqual(NJson.unflatten(flat), { db: { host: 'localhost', port: 3306 } });
+
+        const ambiguousFlat = NJson.flatten({ 'a.b': 1 });
+        assert.deepEqual(NJson.unflatten(ambiguousFlat), { a: { b: 1 } });
 
         const arrOut = [];
         assert.equal(NJson.forEach(['a', 'b', 'c'], (val, idx) => arrOut.push(`${idx}:${val}`)), true);
@@ -109,5 +134,67 @@ describe('NJson (utils/NJson.js)', () => {
         assert.deepEqual(objOut, ['x=1', 'y=2']);
         assert.equal(NJson.forEach('{"x":1}', () => {}), false);
         assert.equal(NJson.forEach(null, () => {}), false);
+    });
+
+    it('préserve les clés spéciales comme propriétés propres', () => {
+        const input = JSON.parse('{"__proto__":{"safe":true},"constructor":1,"prototype":2}');
+
+        const sortedJson = NJson.stringify(input, { sortKeys: true });
+        assert.deepEqual(JSON.parse(sortedJson), input);
+
+        const picked = NJson.pick(input, ['__proto__', 'constructor', 'prototype']);
+        assert.equal(Object.hasOwn(picked, '__proto__'), true);
+        assert.equal(Object.getPrototypeOf(picked), Object.prototype);
+        assert.equal(NJson.get(picked, '__proto__').safe, true);
+
+        const omitted = NJson.omit(input, []);
+        assert.equal(Object.hasOwn(omitted, '__proto__'), true);
+        assert.equal(Object.getPrototypeOf(omitted), Object.prototype);
+
+        const merged = NJson.merge(input);
+        assert.deepEqual(merged, input);
+        assert.equal(Object.getPrototypeOf(merged), Object.prototype);
+
+        const flat = NJson.flatten(JSON.parse('{"__proto__":1}'));
+        assert.equal(Object.hasOwn(flat, '__proto__'), true);
+        const unflat = NJson.unflatten(flat);
+        assert.deepEqual(unflat, JSON.parse('{"__proto__":1}'));
+        assert.equal(Object.getPrototypeOf(unflat), Object.prototype);
+
+        const pathData = {};
+        NJson.set(pathData, ['__proto__', 'safe'], true);
+        assert.equal(Object.getPrototypeOf(pathData), Object.prototype);
+        assert.equal(NJson.get(pathData, ['__proto__', 'safe']), true);
+        assert.equal(NJson.remove(pathData, ['__proto__', 'safe']), true);
+
+        const constructorPath = {};
+        NJson.set(constructorPath, ['constructor', 'prototype', 'polluted'], true);
+        assert.equal(NJson.get(constructorPath, ['constructor', 'prototype', 'polluted']), true);
+        assert.equal(({}).polluted, undefined);
+    });
+
+    it('renvoie le fallback pour une date invalide et un nombre décimal mal formé', () => {
+        assert.equal(NJson.stringify(new Date(NaN), { sortKeys: true, fallback: 'invalid' }), 'invalid');
+        assert.equal(NJson.stringify(undefined, { fallback: 42 }), '');
+        assert.equal(NJson.getFloat({ value: '12abc' }, 'value', -1), -1);
+        assert.equal(NJson.getFloat({ value: '0xFF' }, 'value', -1), -1);
+    });
+
+    it('parcourt de façon asynchrone avec forEachAsync()', async () => {
+        const arrOut = [];
+        assert.equal(await NJson.forEachAsync(['a', 'b', 'c'], async (val, idx) => {
+            await Promise.resolve();
+            arrOut.push(`${idx}:${val}`);
+        }), true);
+        assert.deepEqual(arrOut, ['0:a', '1:b', '2:c']);
+
+        const objOut = [];
+        assert.equal(await NJson.forEachAsync({ x: 1, y: 2, z: 3 }, async (val, key) => {
+            objOut.push(`${key}=${val}`);
+            if (key === 'y') return false;
+        }), true);
+        assert.deepEqual(objOut, ['x=1', 'y=2']);
+        assert.equal(await NJson.forEachAsync('{"x":1}', async () => {}), false);
+        assert.equal(await NJson.forEachAsync(null, async () => {}), false);
     });
 });

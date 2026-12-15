@@ -24,13 +24,13 @@ import { NEnv } from '../environment/NEnv.js';
  * @classdesc Gère les opérations sur une base de données relationnelle SQLite.
  *
  * @example <caption>Exemple 1 : Initialiser une base et insérer un enregistrement</caption>
- * const db = new NSql();
- * await db.init({
+ * const db = NSql.create({
  *     wasmPath: '/assets/sql-wasm.wasm',
  *     dbStructure: {
  *         users: 'CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT);'
  *     }
  * });
+ * await db.open();
  * const insertRes = await db.insert('users', { name: 'Alice', email: 'alice@test.com' });
  * console.log('Nouvel ID inséré :', insertRes);
  *
@@ -117,16 +117,208 @@ export class NSql extends NObject {
      *
      * @constructor
      *
-     * @example <caption>Exemple 1 : Instancier NSql</caption>
-     * const db = new NSql();
+     * @example <caption>Exemple 1 : Créer une instance NSql</caption>
+     * const db = NSql.create();
      * console.log(db.name); // 'sqldb'
      *
-     * @example <caption>Exemple 2 : Instancier puis initialiser avec des options</caption>
-     * const db = new NSql();
-     * await db.init({ name: 'pos_db', wasmPath: '/assets/sql-wasm.wasm' });
+     * @example <caption>Exemple 2 : Créer puis ouvrir avec des options</caption>
+     * const db = NSql.create({ name: 'pos_db', wasmPath: '/assets/sql-wasm.wasm' });
+     * await db.open();
      */
     constructor() {
         super();
+    }
+
+    /**
+     * Initialise la configuration et prépare l'ouverture de la base SQLite selon les options fournies.
+     *
+     * @method init
+     * @protected
+     * @param {Object} [options={}] - Options d'initialisation.
+     * @param {string} [options.name='sqldb'] - Nom logique de la base.
+     * @param {string|Function} [options.wasmPath] - Chemin du binaire WebAssembly ou fonction de résolution.
+     * @param {Uint8Array} [options.dbBinaryData] - Données binaires initiales de la base.
+     * @param {string} [options.dbBase64Data] - Données initiales encodées en Base64.
+     * @param {string} [options.dbBaseData] - Script SQL d'initialisation.
+     * @param {string} [options.dbBaseDataUrl] - URL d'un script SQL d'initialisation.
+     * @param {Object<string, string>} [options.dbStructure] - Dictionnaire des tables à créer.
+     * @param {string} [options.dbStructureUrl] - URL d'un fichier JSON de structure de tables.
+     * @param {boolean} [options.persist=true] - Conserve la base dans le stockage local du navigateur entre deux sessions.
+     * @param {boolean} [options.ignorePersisted=false] - Ignore la base persistée lors du chargement.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class AppSql extends NSql {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     *
+     * @example <caption>Exemple 2 : Création via create() avec options</caption>
+     * const db = NSql.create({ name: 'app_db', wasmPath: '/assets/sql-wasm.wasm' });
+     */
+    init(options = {}) {
+        super.init(options);
+        const rawName = NStr.trim(NJson.getString(options, 'name', ''));
+        this.#name = NStr.isEmpty(rawName) ? 'sqldb' : rawName;
+        this.#persist = NJson.getBoolean(options, 'persist', true);
+        const ignorePersisted = NJson.getBoolean(options, 'ignorePersisted', false);
+
+        this.#initPromise = (async () => {
+            let hasExistingData = false;
+
+            // 1. Détection environnement Application / WebView native
+            if (this.isNative) {
+                try {
+                    const res = await this.#requestNative('init', options);
+                    this.#isInitialized = NJson.getBoolean(res, 'status', false);
+                    if (!this.#isInitialized) {
+                        return false;
+                    }
+                    hasExistingData = NJson.getBoolean(res, ['data', 'exists'], false)
+                        || NJson.getBoolean(res, ['data', 'hasData'], false)
+                        || NJson.getBoolean(res, ['data', 'hasDatabase'], false);
+
+                    if (!hasExistingData) {
+                        const dbBaseData = NJson.getString(options, 'dbBaseData', '');
+                        const dbBaseDataUrl = NJson.getString(options, 'dbBaseDataUrl', '');
+                        if (!NStr.isEmpty(dbBaseData)) {
+                            const seedRes = await this.#requestNative('query', { query: dbBaseData, params: [] });
+                            if (!NJson.getBoolean(seedRes, 'data', false)) {
+                                this.close();
+                                return false;
+                            }
+                            hasExistingData = true;
+                        } else if (!NStr.isEmpty(dbBaseDataUrl)) {
+                            const remoteBaseData = await this.#loadRemoteOption(dbBaseDataUrl, 'text', 'ERR_SQL_BASEDATA_URL');
+                            if (!NStr.isString(remoteBaseData) || NStr.isEmpty(remoteBaseData)) {
+                                this.close();
+                                return false;
+                            }
+                            const seedRes = await this.#requestNative('query', { query: remoteBaseData, params: [] });
+                            if (!NJson.getBoolean(seedRes, 'data', false)) {
+                                this.close();
+                                return false;
+                            }
+                            hasExistingData = true;
+                        }
+                    }
+                } catch (err) {
+                    NLog.error('NSql.open : Échec de l\'initialisation SQLite native.', {
+                        code: 'ERR_SQL_NATIVE_INIT',
+                        error: err,
+                        stack: err ? err.stack : null,
+                        database: this.#name
+                    });
+                    this.#isInitialized = false;
+                    return false;
+                }
+            } else {
+                const hasWasmOption = NJson.has(options, 'wasmPath') && NJson.get(options, 'wasmPath', null) !== null;
+                const wasmPath = NJson.get(options, 'wasmPath', null);
+                const hasValidWasmPath =
+                    typeof wasmPath === 'function' ||
+                    (NStr.isString(wasmPath) && !NStr.isEmpty(wasmPath));
+                const canReuseCachedModule = !hasWasmOption && Boolean(NSql.#sqlJsModule);
+                if (!hasValidWasmPath && !canReuseCachedModule) {
+                    return false;
+                }
+
+                // 2. Initialisation WebAssembly sql.js
+                try {
+                    const SQL = await NSql.#ensureSqlJsModule(wasmPath);
+                    if (!SQL) {
+                        NLog.error('NSql.open : Module sql.js non disponible pour l\'initialisation.', {
+                            code: 'ERR_SQL_JS_UNAVAILABLE',
+                            database: this.#name
+                        });
+                        this.#isInitialized = false;
+                        return false;
+                    }
+
+                    if (this.#db) {
+                        this.close();
+                    }
+
+                    const storedBinary = ignorePersisted ? null : await this.#loadPersisted();
+                    const rawBinary = NJson.get(options, 'dbBinaryData', null);
+                    let initialBinaryData = storedBinary || (rawBinary instanceof Uint8Array ? rawBinary : null);
+                    const dbBase64Data = NJson.getString(options, 'dbBase64Data', '');
+                    if (!initialBinaryData && !NStr.isEmpty(dbBase64Data)) {
+                        initialBinaryData = NCrypto.base64ToBytes(dbBase64Data);
+                    }
+
+                    if (initialBinaryData && initialBinaryData.length > 0) {
+                        this.#db = new SQL.Database(initialBinaryData);
+                    } else {
+                        this.#db = new SQL.Database();
+                    }
+
+                    const dbBaseData = NJson.getString(options, 'dbBaseData', '');
+                    const dbBaseDataUrl = NJson.getString(options, 'dbBaseDataUrl', '');
+                    const hasBinaryData = Boolean(initialBinaryData && initialBinaryData.length > 0);
+                    if (!hasBinaryData && !NStr.isEmpty(dbBaseData)) {
+                        this.#db.run(dbBaseData);
+                        hasExistingData = true;
+                    } else if (!hasBinaryData && !NStr.isEmpty(dbBaseDataUrl)) {
+                        const remoteBaseData = await this.#loadRemoteOption(dbBaseDataUrl, 'text', 'ERR_SQL_BASEDATA_URL');
+                        if (!NStr.isString(remoteBaseData) || NStr.isEmpty(remoteBaseData)) {
+                            this.close();
+                            return false;
+                        }
+                        this.#db.run(remoteBaseData);
+                        hasExistingData = true;
+                    } else {
+                        hasExistingData = hasBinaryData;
+                    }
+
+                    this.#isInitialized = true;
+                } catch (err) {
+                    NLog.error('NSql.open : Échec de l\'initialisation du moteur sql.js.', {
+                        code: 'ERR_SQL_INIT_FAILED',
+                        error: err,
+                        stack: err ? err.stack : null,
+                        database: this.#name
+                    });
+                    this.close();
+                    return false;
+                }
+            }
+
+            // 3. Création des tables (natif ou WebAssembly) si aucune base existante n'a été chargée
+            if (!hasExistingData) {
+                try {
+                    const dbStructure = NJson.getObject(options, 'dbStructure', null);
+                    const dbStructureUrl = NJson.getString(options, 'dbStructureUrl', '');
+                    let structureOk = true;
+                    if (dbStructure && !NJson.isEmpty(dbStructure)) {
+                        structureOk = await this.createTables(dbStructure);
+                    } else if (!NStr.isEmpty(dbStructureUrl)) {
+                        const remoteStructure = await this.#loadRemoteOption(dbStructureUrl, 'json', 'ERR_SQL_STRUCTURE_URL');
+                        if (NJson.isNJson(remoteStructure) && !NArray.isArray(remoteStructure) && !NJson.isEmpty(remoteStructure)) {
+                            structureOk = await this.createTables(remoteStructure);
+                        } else {
+                            structureOk = false;
+                        }
+                    }
+                    if (!structureOk) {
+                        this.close();
+                        return false;
+                    }
+                } catch (err) {
+                    NLog.error('NSql.open : Échec du chargement ou de la création de la structure.', {
+                        code: 'ERR_SQL_STRUCTURE_INIT',
+                        error: err,
+                        stack: err ? err.stack : null,
+                        database: this.#name
+                    });
+                    this.close();
+                    return false;
+                }
+            }
+
+            return true;
+        })();
     }
 
     // =========================================================================
@@ -140,7 +332,7 @@ export class NSql extends NObject {
      * @type {string}
      *
      * @example <caption>Exemple 1 : Lire le nom de la base</caption>
-     * const db = new NSql();
+     * const db = NSql.create();
      * console.log(db.name); // 'sqldb'
      *
      * @example <caption>Exemple 2 : Utilisation dans un message de journalisation</caption>
@@ -157,7 +349,7 @@ export class NSql extends NObject {
      * @type {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier l'initialisation</caption>
-     * if (!db.isInitialized) { await db.init(); }
+     * if (!db.isInitialized) { await db.open(); }
      *
      * @example <caption>Exemple 2 : Condition avant fermeture</caption>
      * console.log('Prêt :', db.isInitialized);
@@ -219,209 +411,33 @@ export class NSql extends NObject {
     // =========================================================================
 
     /**
-     * Initialise la base de données SQLite selon les options fournies.
+     * Finalise l'ouverture asynchrone de la base de données SQLite et retourne son statut.
      *
      * @async
-     * @method init
-     * @param {Object} [options={}] - Options d'initialisation.
-     * @param {string} [options.name='sqldb'] - Nom logique de la base.
-     * @param {string|Function} [options.wasmPath] - Chemin du binaire WebAssembly ou fonction de résolution.
-     * @param {Uint8Array} [options.dbBinaryData] - Données binaires initiales de la base.
-     * @param {string} [options.dbBase64Data] - Données initiales encodées en Base64.
-     * @param {string} [options.dbBaseData] - Script SQL d'initialisation.
-     * @param {string} [options.dbBaseDataUrl] - URL d'un script SQL d'initialisation.
-     * @param {Object<string, string>} [options.dbStructure] - Dictionnaire des tables à créer.
-     * @param {string} [options.dbStructureUrl] - URL d'un fichier JSON de structure de tables.
-     * @param {boolean} [options.persist=true] - Conserve la base dans le stockage local du navigateur entre deux sessions.
-     * @param {boolean} [options.ignorePersisted=false] - Ignore la base persistée lors du chargement.
-     * @returns {Promise<boolean>} Statut de réussite de l'initialisation.
+     * @method open
+     * @returns {Promise<boolean>} Statut de réussite de l'ouverture.
      *
-     * @example <caption>Exemple 1 : Initialisation avec nom et chemin WASM</caption>
-     * const db = new NSql();
-     * const ok = await db.init({ name: 'app_db', wasmPath: '/assets/sql-wasm.wasm' });
+     * @example <caption>Exemple 1 : Ouverture avec nom et chemin WASM</caption>
+     * const db = NSql.create({ name: 'app_db', wasmPath: '/assets/sql-wasm.wasm' });
+     * const ok = await db.open();
      * console.log('Base prête :', ok);
      *
-     * @example <caption>Exemple 2 : Initialisation avec structure distante</caption>
-     * const db = new NSql();
-     * await db.init({
+     * @example <caption>Exemple 2 : Ouverture avec structure distante</caption>
+     * const db = NSql.create({
      *     wasmPath: '/assets/sql-wasm.wasm',
      *     dbStructureUrl: '/db/structure.json'
      * });
+     * await db.open();
      */
-    async init(options = {}) {
+    async open() {
         if (this.#initPromise) {
-            return this.#initPromise;
-        }
-        if (this.#isInitialized) {
-            return true;
-        }
-
-        const rawName = NStr.trim(NJson.getString(options, 'name', ''));
-        this.#name = NStr.isEmpty(rawName) ? 'sqldb' : rawName;
-        this.#persist = NJson.getBoolean(options, 'persist', true);
-        const ignorePersisted = NJson.getBoolean(options, 'ignorePersisted', false);
-
-        this.#initPromise = (async () => {
-            let hasExistingData = false;
-
-            // 1. Détection environnement Application / WebView native
-            if (this.isNative) {
-                try {
-                    const res = await this.#requestNative('init', options);
-                    this.#isInitialized = NJson.getBoolean(res, 'status', false);
-                    if (!this.#isInitialized) {
-                        return false;
-                    }
-                    hasExistingData = NJson.getBoolean(res, ['data', 'exists'], false)
-                        || NJson.getBoolean(res, ['data', 'hasData'], false)
-                        || NJson.getBoolean(res, ['data', 'hasDatabase'], false);
-
-                    if (!hasExistingData) {
-                        const dbBaseData = NJson.getString(options, 'dbBaseData', '');
-                        const dbBaseDataUrl = NJson.getString(options, 'dbBaseDataUrl', '');
-                        if (!NStr.isEmpty(dbBaseData)) {
-                            const seedRes = await this.#requestNative('query', { query: dbBaseData, params: [] });
-                            if (!NJson.getBoolean(seedRes, 'data', false)) {
-                                this.close();
-                                return false;
-                            }
-                            hasExistingData = true;
-                        } else if (!NStr.isEmpty(dbBaseDataUrl)) {
-                            const remoteBaseData = await this.#loadRemoteOption(dbBaseDataUrl, 'text', 'ERR_SQL_BASEDATA_URL');
-                            if (!NStr.isString(remoteBaseData) || NStr.isEmpty(remoteBaseData)) {
-                                this.close();
-                                return false;
-                            }
-                            const seedRes = await this.#requestNative('query', { query: remoteBaseData, params: [] });
-                            if (!NJson.getBoolean(seedRes, 'data', false)) {
-                                this.close();
-                                return false;
-                            }
-                            hasExistingData = true;
-                        }
-                    }
-                } catch (err) {
-                    NLog.error('NSql.init : Échec de l\'initialisation SQLite native.', {
-                        code: 'ERR_SQL_NATIVE_INIT',
-                        error: err,
-                        stack: err ? err.stack : null,
-                        database: this.#name
-                    });
-                    this.#isInitialized = false;
-                    return false;
-                }
-            } else {
-                const hasWasmOption = NJson.has(options, 'wasmPath') && NJson.get(options, 'wasmPath', null) !== null;
-                const wasmPath = NJson.get(options, 'wasmPath', null);
-                const hasValidWasmPath =
-                    typeof wasmPath === 'function' ||
-                    (NStr.isString(wasmPath) && !NStr.isEmpty(wasmPath));
-                const canReuseCachedModule = !hasWasmOption && Boolean(NSql.#sqlJsModule);
-                if (!hasValidWasmPath && !canReuseCachedModule) {
-                    return false;
-                }
-
-                // 2. Initialisation WebAssembly sql.js
-                try {
-                    const SQL = await NSql.#ensureSqlJsModule(wasmPath);
-                    if (!SQL) {
-                        NLog.error('NSql.init : Module sql.js non disponible pour l\'initialisation.', {
-                            code: 'ERR_SQL_JS_UNAVAILABLE',
-                            database: this.#name
-                        });
-                        this.#isInitialized = false;
-                        return false;
-                    }
-
-                    if (this.#db) {
-                        this.close();
-                    }
-
-                    const storedBinary = ignorePersisted ? null : await this.#loadPersisted();
-                    const rawBinary = NJson.get(options, 'dbBinaryData', null);
-                    let initialBinaryData = storedBinary || (rawBinary instanceof Uint8Array ? rawBinary : null);
-                    const dbBase64Data = NJson.getString(options, 'dbBase64Data', '');
-                    if (!initialBinaryData && !NStr.isEmpty(dbBase64Data)) {
-                        initialBinaryData = NCrypto.base64ToBytes(dbBase64Data);
-                    }
-
-                    if (initialBinaryData && initialBinaryData.length > 0) {
-                        this.#db = new SQL.Database(initialBinaryData);
-                    } else {
-                        this.#db = new SQL.Database();
-                    }
-
-                    const dbBaseData = NJson.getString(options, 'dbBaseData', '');
-                    const dbBaseDataUrl = NJson.getString(options, 'dbBaseDataUrl', '');
-                    const hasBinaryData = Boolean(initialBinaryData && initialBinaryData.length > 0);
-                    if (!hasBinaryData && !NStr.isEmpty(dbBaseData)) {
-                        this.#db.run(dbBaseData);
-                        hasExistingData = true;
-                    } else if (!hasBinaryData && !NStr.isEmpty(dbBaseDataUrl)) {
-                        const remoteBaseData = await this.#loadRemoteOption(dbBaseDataUrl, 'text', 'ERR_SQL_BASEDATA_URL');
-                        if (!NStr.isString(remoteBaseData) || NStr.isEmpty(remoteBaseData)) {
-                            this.close();
-                            return false;
-                        }
-                        this.#db.run(remoteBaseData);
-                        hasExistingData = true;
-                    } else {
-                        hasExistingData = hasBinaryData;
-                    }
-
-                    this.#isInitialized = true;
-                } catch (err) {
-                    NLog.error('NSql.init : Échec de l\'initialisation du moteur sql.js.', {
-                        code: 'ERR_SQL_INIT_FAILED',
-                        error: err,
-                        stack: err ? err.stack : null,
-                        database: this.#name
-                    });
-                    this.close();
-                    return false;
-                }
+            try {
+                return await this.#initPromise;
+            } finally {
+                this.#initPromise = null;
             }
-
-            // 3. Création des tables (natif ou WebAssembly) si aucune base existante n'a été chargée
-            if (!hasExistingData) {
-                try {
-                    const dbStructure = NJson.getObject(options, 'dbStructure', null);
-                    const dbStructureUrl = NJson.getString(options, 'dbStructureUrl', '');
-                    let structureOk = true;
-                    if (dbStructure && !NJson.isEmpty(dbStructure)) {
-                        structureOk = await this.createTables(dbStructure);
-                    } else if (!NStr.isEmpty(dbStructureUrl)) {
-                        const remoteStructure = await this.#loadRemoteOption(dbStructureUrl, 'json', 'ERR_SQL_STRUCTURE_URL');
-                        if (NJson.isNJson(remoteStructure) && !NArray.isArray(remoteStructure) && !NJson.isEmpty(remoteStructure)) {
-                            structureOk = await this.createTables(remoteStructure);
-                        } else {
-                            structureOk = false;
-                        }
-                    }
-                    if (!structureOk) {
-                        this.close();
-                        return false;
-                    }
-                } catch (err) {
-                    NLog.error('NSql.init : Échec du chargement ou de la création de la structure.', {
-                        code: 'ERR_SQL_STRUCTURE_INIT',
-                        error: err,
-                        stack: err ? err.stack : null,
-                        database: this.#name
-                    });
-                    this.close();
-                    return false;
-                }
-            }
-
-            return true;
-        })();
-
-        try {
-            return await this.#initPromise;
-        } finally {
-            this.#initPromise = null;
         }
+        return this.#isInitialized;
     }
 
     /**
@@ -1741,7 +1757,7 @@ export class NSql extends NObject {
             const res = await NNetwork.get({ url: targetUrl, responseType });
             if (!NJson.getBoolean(res, 'status', false)) {
                 const status = NJson.getInt(res, 'httpStatus', 0);
-                NLog.error(`NSql.init : Échec HTTP ${status} lors du chargement de "${targetUrl}".`, {
+                NLog.error(`NSql.open : Échec HTTP ${status} lors du chargement de "${targetUrl}".`, {
                     code: logCode,
                     url: targetUrl,
                     status,
@@ -1751,7 +1767,7 @@ export class NSql extends NObject {
             }
             return NJson.get(res, 'data', null);
         } catch (err) {
-            NLog.error(`NSql.init : Erreur lors du chargement de "${targetUrl}".`, {
+            NLog.error(`NSql.open : Erreur lors du chargement de "${targetUrl}".`, {
                 code: logCode,
                 url: targetUrl,
                 error: err,
@@ -2028,7 +2044,7 @@ export class NSql extends NObject {
      */
     #ensureDbReady() {
         if (!this.#db) {
-            NLog.warn('NSql : La base de données n\'est pas initialisée. Appelez d\'abord await db.init().', {
+            NLog.warn('NSql : La base de données n\'est pas initialisée. Appelez d\'abord await db.open().', {
                 code: 'WARN_SQL_NOT_INITIALIZED',
                 database: this.#name
             });
@@ -2272,6 +2288,29 @@ export class NSql extends NObject {
      */
     #escapeIdentifier(name) {
         return String(name).replace(/`/g, '``');
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NSql`.
+     *
+     * @static
+     * @method create
+     * @param {Object} [options={}] - Options d'initialisation de la base SQLite.
+     * @returns {NSql} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const db = NSql.create({ name: 'app_db', wasmPath: '/assets/sql-wasm.wasm' });
+     * await db.open();
+     *
+     * @example <caption>Exemple 2 : Création avec structure de tables</caption>
+     * const db = NSql.create({
+     *     wasmPath: '/assets/sql-wasm.wasm',
+     *     dbStructure: { users: 'CREATE TABLE users (id INTEGER PRIMARY KEY)' }
+     * });
+     * await db.open();
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

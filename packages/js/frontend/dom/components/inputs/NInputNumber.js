@@ -17,7 +17,7 @@ import { NInputText } from './NInputText.js';
  * @see NButton
  *
  * @example <caption>Exemple 1 : Champ quantité avec boutons + et -</caption>
- * const qty = new NInputNumber({
+ * const qty = NInputNumber.create({
  *     label: 'Quantité',
  *     min: 1,
  *     max: 10,
@@ -28,7 +28,7 @@ import { NInputText } from './NInputText.js';
  * });
  *
  * @example <caption>Exemple 2 : Champ montant décimal</caption>
- * const price = new NInputNumber({ label: 'Prix', min: 0, step: 0.5 });
+ * const price = NInputNumber.create({ label: 'Prix', min: 0, step: 0.5 });
  */
 export class NInputNumber extends NInputText {
 
@@ -52,18 +52,44 @@ export class NInputNumber extends NInputText {
      * @constructor
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
      * @param {number} [options.step=1] - Pas d'incrémentation/décrémentation.
+    /**
+     * Crée une instance brute de `NInputNumber` sans initialisation.
+     *
+     * @constructor
+     *
+     * @example <caption>Exemple 1 : Instanciation bornée</caption>
+     * const age = NInputNumber.create({ label: 'Âge', min: 0, max: 120 });
+     *
+     * @example <caption>Exemple 2 : Instanciation avec boutons d'incrément</caption>
+     * const count = NInputNumber.create({ step: 5, moreButton: true, lessButton: true });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le champ numérique, son pas et ses boutons `+` / `-`.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @param {number} [options.step=1] - Pas d'incrémentation/décrémentation.
      * @param {number|null} [options.min=null] - Valeur minimale autorisée.
      * @param {number|null} [options.max=null] - Valeur maximale autorisée.
      * @param {boolean} [options.moreButton=false] - Affiche le bouton `+`.
      * @param {boolean} [options.lessButton=false] - Affiche le bouton `-`.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instanciation bornée</caption>
-     * const age = new NInputNumber({ label: 'Âge', min: 0, max: 120 });
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const count = NInputNumber.create({ label: 'Quantité' });
      *
-     * @example <caption>Exemple 2 : Instanciation avec boutons d'incrément</caption>
-     * const count = new NInputNumber({ step: 5, moreButton: true, lessButton: true });
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputNumber extends NInputNumber {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -77,7 +103,7 @@ export class NInputNumber extends NInputText {
             ...textOpts
         } = opts;
 
-        super({
+        super.init({
             ...textOpts,
             ...(min !== null && min !== undefined ? { minValue: min } : {}),
             ...(max !== null && max !== undefined ? { maxValue: max } : {})
@@ -374,7 +400,6 @@ export class NInputNumber extends NInputText {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * inputNum.destroy();
-     * console.log(inputNum.isDestroyed); // true
      */
     destroy() {
         if (this.#moreButtonTag && this.#onMoreClickHandler) {
@@ -388,6 +413,22 @@ export class NInputNumber extends NInputText {
         this.#moreButtonTag = null;
         this.#lessButtonTag = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputNumber`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputNumber} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const qty = NInputNumber.create({ label: 'Quantité', min: 1 });
+     *
+     * @example <caption>Exemple 2 : Création avec boutons</caption>
+     * const qty = NInputNumber.create({ moreButton: true, lessButton: true });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

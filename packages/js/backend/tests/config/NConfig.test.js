@@ -39,13 +39,37 @@ describe('NConfig (config/NConfig.js)', () => {
         assert.equal(NConfig.require(['APP_NAME', 'SECRET_KEY']), false);
 
         const nested = { port: 8080 };
+        const date = new Date(0);
         NConfig.set('nested', nested);
+        NConfig.set('date', date);
         NConfig.freeze();
         nested.port = 9999;
+        date.setTime(1);
         assert.equal(NConfig.isFrozen, true);
         assert.equal(NConfig.getInt(['nested', 'port']), 8080);
+        assert.equal(NConfig.get('date').getTime(), 0);
+        const dateCopy = NConfig.get('date');
+        dateCopy.setTime(2);
+        assert.equal(NConfig.get('date').getTime(), 0);
         NConfig.set('PORT', 4000);
         assert.equal(NConfig.getInt('PORT'), 3000);
+        assert.equal(NConfig.require(42), false);
+        NConfig.clear();
+    });
+
+    it('retourne les fallbacks sans les cloner lorsque la valeur est absente', () => {
+        const objectFallback = { enabled: false };
+        const arrayFallback = ['default'];
+
+        NConfig.clear();
+        assert.equal(NConfig.get('missing', objectFallback), objectFallback);
+        assert.equal(NConfig.getArray('missing', arrayFallback), arrayFallback);
+        assert.equal(NConfig.getObject('missing', objectFallback), objectFallback);
+
+        NConfig.set('present', true);
+        assert.equal(NConfig.get('missing', objectFallback), objectFallback);
+        assert.equal(NConfig.getArray('missing', arrayFallback), arrayFallback);
+        assert.equal(NConfig.getObject('missing', objectFallback), objectFallback);
         NConfig.clear();
     });
 

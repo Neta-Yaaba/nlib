@@ -98,6 +98,51 @@ export class NPhone {
         return options && typeof options === 'object' ? options : {};
     }
 
+    /**
+     * Vérifie la forme lexicale d'une entrée téléphonique.
+     *
+     * @static
+     * @private
+     * @param {any} phone - Valeur à vérifier.
+     * @returns {boolean} `true` si l'entrée contient uniquement des caractères téléphoniques.
+     *
+     * @example <caption>Exemple 1 : Numéro formaté</caption>
+     * // Interne : #isPhoneInput('+226 (70) 12-34-56') -> true
+     *
+     * @example <caption>Exemple 2 : Texte non téléphonique</caption>
+     * // Interne : #isPhoneInput('+226abc70123456') -> false
+     */
+    static #isPhoneInput(phone) {
+        if (typeof phone === 'number') {
+            return Number.isSafeInteger(phone) && phone >= 0;
+        }
+        if (typeof phone !== 'string') {
+            return false;
+        }
+        const value = phone.trim();
+        return value.length > 0 && /^\+?[0-9\s()./-]+$/.test(value) && /[0-9]/.test(value);
+    }
+
+    /**
+     * Vérifie si une chaîne correspond à un indicatif pays connu.
+     *
+     * @static
+     * @private
+     * @param {string} countryCode - Indicatif sans signe `+`.
+     * @returns {boolean} `true` si l'indicatif figure dans les codes pris en charge.
+     *
+     * @example <caption>Exemple 1 : Indicatif pris en charge</caption>
+     * // Interne : #isCountryCode('226') -> true
+     *
+     * @example <caption>Exemple 2 : Indicatif non répertorié</caption>
+     * // Interne : #isCountryCode('999') -> false
+     */
+    static #isCountryCode(countryCode) {
+        return NPhone.#COUNTRY_CODES_1.has(countryCode) ||
+            NPhone.#COUNTRY_CODES_2.has(countryCode) ||
+            NPhone.#COUNTRY_CODES_3.has(countryCode);
+    }
+
     // =========================================================================
     // Méthodes publiques — Nettoyage & Validation
     // =========================================================================
@@ -119,7 +164,7 @@ export class NPhone {
      */
     static clean(phone, keepPlus = true) {
         if (typeof phone === 'number' && Number.isFinite(phone)) {
-            return phone >= 0 ? String(Math.trunc(phone)) : '';
+            return Number.isSafeInteger(phone) && phone >= 0 ? String(phone) : '';
         }
         if (typeof phone !== 'string') {
             return '';
@@ -161,14 +206,10 @@ export class NPhone {
      * console.log(NPhone.isValid('+226 70 12 34 56', { countryCode: '226' }));  // true
      */
     static isValid(phone, options = {}) {
-        if (typeof phone !== 'string' && typeof phone !== 'number') {
+        if (!NPhone.#isPhoneInput(phone)) {
             return false;
         }
         const rawStr = String(phone).trim();
-        // Rejeter si la chaîne contient des lettres alphabétiques
-        if (/[a-zA-Z]/.test(rawStr)) {
-            return false;
-        }
 
         const cleaned = this.clean(rawStr, true);
         if (!cleaned) {
@@ -178,6 +219,9 @@ export class NPhone {
         const opts = NPhone.#parseOptions(options);
         const requireCountryCode = opts?.requireCountryCode === true;
         if (requireCountryCode && !cleaned.startsWith('+')) {
+            return false;
+        }
+        if (requireCountryCode && !NPhone.getCountryCode(cleaned)) {
             return false;
         }
 
@@ -196,7 +240,7 @@ export class NPhone {
             : '';
         if (rawCountryCode.length > 0) {
             const cc = rawCountryCode.replace(/\D/g, '');
-            if (cc && !digits.startsWith(cc)) {
+            if (!/^[+]?[1-9]\d{0,2}$/.test(rawCountryCode) || !NPhone.#isCountryCode(cc) || !digits.startsWith(cc)) {
                 return false;
             }
         }
@@ -218,12 +262,15 @@ export class NPhone {
      * @example <caption>Exemple 2 : Formats non conformes</caption>
      * console.log(NPhone.isE164('+226 70 12 34 56')); // false
      * console.log(NPhone.isE164('22670123456'));      // false
+     *
+     * @example <caption>Exemple 3 : Syntaxe minimale acceptée</caption>
+     * console.log(NPhone.isE164('+123456')); // true
      */
     static isE164(phone) {
         if (typeof phone !== 'string') {
             return false;
         }
-        return /^\+[1-9]\d{6,14}$/.test(phone);
+        return /^\+[1-9]\d{1,14}$/.test(phone);
     }
 
     // =========================================================================
@@ -246,31 +293,41 @@ export class NPhone {
      *
      * @example <caption>Exemple 2 : Préfixe 00</caption>
      * console.log(NPhone.toE164('00221 77 123 45 67')); // '+221771234567'
+     *
+     * @example <caption>Exemple 3 : Indicatif local requis</caption>
+     * console.log(NPhone.toE164('70 12 34 56')); // ''
      */
     static toE164(phone, defaultCountryCode = '', stripLeadingZero = true) {
+        if (!NPhone.#isPhoneInput(phone)) {
+            return '';
+        }
         const cleaned = this.clean(phone, true);
         if (!cleaned) {
             return '';
         }
 
-        const cc = String(defaultCountryCode).replace(/\D/g, '');
-
         if (cleaned.startsWith('+')) {
-            return this.isE164(cleaned) ? cleaned : '';
+            return this.getCountryCode(cleaned) ? cleaned : '';
         }
 
+        const rawCountryCode = String(defaultCountryCode).trim();
+        if (rawCountryCode.length === 0 || !/^\+?[1-9]\d{0,2}$/.test(rawCountryCode)) {
+            return '';
+        }
+        const cc = rawCountryCode.replace(/^\+/, '');
+        if (!NPhone.#isCountryCode(cc)) {
+            return '';
+        }
         let digits = cleaned;
-        if (cc) {
-            if (!digits.startsWith(cc)) {
-                if (stripLeadingZero && digits.startsWith('0')) {
-                    digits = digits.slice(1);
-                }
-                digits = `${cc}${digits}`;
+        if (!digits.startsWith(cc)) {
+            if (stripLeadingZero && digits.startsWith('0')) {
+                digits = digits.slice(1);
             }
+            digits = `${cc}${digits}`;
         }
 
         const candidate = `+${digits}`;
-        return this.isE164(candidate) ? candidate : '';
+        return this.getCountryCode(candidate) ? candidate : '';
     }
 
     /**
@@ -290,6 +347,9 @@ export class NPhone {
      * console.log(NPhone.toNational('+33612345678', '33', '0')); // '0612345678'
      */
     static toNational(phone, countryCode = '', nationalPrefix = '') {
+        if (!NPhone.#isPhoneInput(phone)) {
+            return '';
+        }
         const digits = this.clean(phone, false);
         if (!digits) {
             return '';
@@ -321,21 +381,24 @@ export class NPhone {
      * console.log(NPhone.getCountryCode('70 12 34 56')); // ''
      */
     static getCountryCode(phone) {
+        if (!NPhone.#isPhoneInput(phone)) {
+            return '';
+        }
         const cleaned = this.clean(phone, true);
         if (!this.isE164(cleaned)) {
             return '';
         }
         const digits = cleaned.slice(1);
         const c1 = digits.slice(0, 1);
-        if (NPhone.#COUNTRY_CODES_1.has(c1)) {
+        if (NPhone.#isCountryCode(c1)) {
             return c1;
         }
         const c2 = digits.slice(0, 2);
-        if (NPhone.#COUNTRY_CODES_2.has(c2)) {
+        if (NPhone.#isCountryCode(c2)) {
             return c2;
         }
         const c3 = digits.slice(0, 3);
-        if (NPhone.#COUNTRY_CODES_3.has(c3)) {
+        if (NPhone.#isCountryCode(c3)) {
             return c3;
         }
         return '';
@@ -396,6 +459,9 @@ export class NPhone {
      * console.log(NPhone.format('+22670123456', { countryCode: '226', separator: ' ' })); // '+226 70 12 34 56'
      */
     static format(phone, options = {}) {
+        if (!NPhone.#isPhoneInput(phone)) {
+            return '';
+        }
         const cleaned = this.clean(phone, true);
         if (!cleaned) {
             return '';
@@ -420,8 +486,10 @@ export class NPhone {
             prefix = '+';
         }
 
-        const regex = new RegExp(`.{1,${groupSize}}`, 'g');
-        const grouped = (digits.match(regex) || []).join(separator);
+        let grouped = '';
+        for (let i = 0; i < digits.length; i += groupSize) {
+            grouped += `${i > 0 ? separator : ''}${digits.slice(i, i + groupSize)}`;
+        }
 
         if (prefix.length > 1) {
             return `${prefix}${separator}${grouped}`;
@@ -448,6 +516,9 @@ export class NPhone {
      * console.log(NPhone.mask('70123456', { visibleStart: 2, visibleEnd: 2 })); // '70****56'
      */
     static mask(phone, options = {}) {
+        if (!NPhone.#isPhoneInput(phone)) {
+            return '';
+        }
         const cleaned = this.clean(phone, true);
         if (!cleaned) {
             return '';
@@ -488,6 +559,9 @@ export class NPhone {
      * console.log(NPhone.toTelUri('+226 70 12 34 56', 'sms')); // 'sms:+22670123456'
      */
     static toTelUri(phone, scheme = 'tel') {
+        if (!this.isValid(phone)) {
+            return '';
+        }
         const cleaned = this.clean(phone, true);
         if (!cleaned) {
             return '';
@@ -510,10 +584,17 @@ export class NPhone {
      *
      * @example <caption>Exemple 2 : Avec message</caption>
      * console.log(NPhone.toWhatsAppUrl('+226 70 12 34 56', 'Bonjour NLib !'));
+     *
+     * @example <caption>Exemple 3 : Numéro local sans indicatif</caption>
+     * console.log(NPhone.toWhatsAppUrl('70 12 34 56')); // ''
      */
     static toWhatsAppUrl(phone, message = '') {
-        const digits = this.clean(phone, false);
-        if (!digits || digits.length < 7) {
+        const normalized = this.toE164(phone);
+        if (!normalized || !this.isE164(normalized)) {
+            return '';
+        }
+        const digits = normalized.slice(1);
+        if (digits.length < 7) {
             return '';
         }
         const baseUrl = `https://wa.me/${digits}`;

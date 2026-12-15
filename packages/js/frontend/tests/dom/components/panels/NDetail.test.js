@@ -4,7 +4,7 @@ import { NLang } from '../../../../../backend/index.js';
 
 describe('NDetail (dom/components/panels/NDetail.js)', () => {
     it('hérite de NTag, gère titre, valeur et les modes de présentation', () => {
-        const detail = new NDetail({
+        const detail = NDetail.create({
             title: 'Nom',
             value: 'Jean Dupont'
         });
@@ -31,7 +31,6 @@ describe('NDetail (dom/components/panels/NDetail.js)', () => {
         assert.equal(detail.hasClass('n-detail--auto'), false);
 
         detail.destroy();
-        assert.equal(detail.isDestroyed, true);
     });
 
     it('supporte la traduction du titre et de la valeur via setTitleTextId / setValueTextId', async () => {
@@ -44,7 +43,7 @@ describe('NDetail (dom/components/panels/NDetail.js)', () => {
             }
         });
 
-        const detail = new NDetail({
+        const detail = NDetail.create({
             titleTextId: 'label',
             valueTextId: 'active'
         });

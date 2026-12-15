@@ -2,11 +2,13 @@ import { describe, it, assert } from '../../../index.js';
 import { NAlert, NButton, NDialog, NTag } from '../../../../index.js';
 
 describe('NAlert (dom/components/frames/NAlert.js)', () => {
-    it('hérite de NDialog, gère les variantes, titres par défaut et boutons Oui/Non', () => {
+    it('hérite de NDialog, gère les variantes, titres par défaut et boutons Oui/Non', async () => {
         let confirmed = false;
         let cancelled = false;
 
-        const alert = new NAlert({
+        const alert = NAlert.create();
+        await Promise.resolve();
+        alert.configureAlert({
             alertType: NAlert.TYPES.WARNING,
             message: 'Voulez-vous supprimer cet élément ?',
             yes: 'Supprimer',
@@ -51,11 +53,11 @@ describe('NAlert (dom/components/frames/NAlert.js)', () => {
         // Fabrique statique et canActivate
         assert.deepEqual(NAlert.canActivate(), { status: 'allow' });
         const created = NAlert.create({ alertType: 'success', message: 'OK' });
+        await Promise.resolve();
         assert.equal(created instanceof NAlert, true);
         assert.equal(created.getHeaderTitleTag().text, 'Confirmation');
 
         alert.destroy();
         created.destroy();
-        assert.equal(alert.isDestroyed, true);
     });
 });

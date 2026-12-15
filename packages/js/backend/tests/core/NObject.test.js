@@ -5,7 +5,7 @@ describe('NObject (core/NObject.js)', () => {
     it('instancie NObject et supporte l\'héritage et create()', () => {
         class CustomEntity extends NObject {}
 
-        const obj = new NObject();
+        const obj = NObject.create();
         const sub = CustomEntity.create();
         const base = NObject.create();
 
@@ -19,11 +19,27 @@ describe('NObject (core/NObject.js)', () => {
         sub.destroy();
     });
 
+    it('passe options à init() via create(options) et neutralise un second appel à init()', () => {
+        const calls = [];
+        class ConfigurableEntity extends NObject {
+            init(options) {
+                super.init(options);
+                calls.push(options);
+            }
+        }
+
+        const entity = ConfigurableEntity.create({ mode: 'strict' });
+        entity.init({ mode: 'ignored' });
+
+        assert.deepEqual(calls, [{ mode: 'strict' }]);
+        entity.destroy();
+    });
+
     it('identifie les instances avec NObject.isNObject()', () => {
         class SubObject extends NObject {}
 
-        const obj = new NObject();
-        const sub = new SubObject();
+        const obj = NObject.create();
+        const sub = SubObject.create();
 
         assert.equal(NObject.isNObject(obj), true);
         assert.equal(NObject.isNObject(sub), true);
@@ -38,7 +54,7 @@ describe('NObject (core/NObject.js)', () => {
     });
 
     it('retourne des valeurs par défaut sûres avant toute initialisation d\'événement', () => {
-        const obj = new NObject();
+        const obj = NObject.create();
         const fn = () => {};
 
         assert.equal(obj.hasListener('ping', fn), false);
@@ -55,7 +71,7 @@ describe('NObject (core/NObject.js)', () => {
     });
 
     it('délègue on(), emit(), off(), hasListener(), listenerCount(), eventNames() et clearEvents()', () => {
-        const obj = new NObject();
+        const obj = NObject.create();
         const receivedA = [];
         const receivedB = [];
         const onPingA = (data) => receivedA.push(data);
@@ -111,7 +127,7 @@ describe('NObject (core/NObject.js)', () => {
     });
 
     it('gère setTimeout() avec annulation via cancel() et clear()', async () => {
-        const obj = new NObject();
+        const obj = NObject.create();
         let executed = false;
 
         const timer = obj.setTimeout(() => { executed = true; }, 50);

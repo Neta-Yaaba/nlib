@@ -4,7 +4,7 @@ import { NLang } from '../../../../backend/index.js';
 
 describe('NEditNumber (dom/elements/NEditNumber.js)', () => {
     it('hérite de NTag, gère number/range, min/max/step et getValueAsNumber', () => {
-        const nb = new NEditNumber({
+        const nb = NEditNumber.create({
             name: 'qty',
             min: 1,
             max: 10,
@@ -50,7 +50,7 @@ describe('NEditNumber (dom/elements/NEditNumber.js)', () => {
             }
         });
 
-        const nb = new NEditNumber().setPlaceholderTextId('qtyHint');
+        const nb = NEditNumber.create().setPlaceholderTextId('qtyHint');
         assert.equal(nb.getPlaceholderTextId(), 'qtyHint');
         assert.equal(nb.getPlaceholder(), 'Quantité');
         assert.equal(nb.hasClass('n-lang'), true);

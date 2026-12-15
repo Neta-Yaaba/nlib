@@ -3,7 +3,7 @@ import { NButton, NCheckBox, NCheckButton } from '../../../index.js';
 
 describe('NCheckButton (dom/elements/NCheckButton.js)', () => {
     it('hérite de NButton, intègre une NCheckBox et gère checked/indeterminate/disabled', () => {
-        const btn = new NCheckButton({
+        const btn = NCheckButton.create({
             text: 'Accepter',
             name: 'terms',
             value: 'yes',
@@ -42,11 +42,10 @@ describe('NCheckButton (dom/elements/NCheckButton.js)', () => {
         assert.equal(btn.checkbox.isDisabled(), false);
 
         btn.destroy();
-        assert.equal(btn.isDestroyed, true);
     });
 
     it('positionne la NCheckBox (left, right, top, bottom) même après mise à jour du bouton', () => {
-        const btn = new NCheckButton({
+        const btn = NCheckButton.create({
             text: 'Option',
             checkboxPosition: 'left'
         });

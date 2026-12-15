@@ -14,7 +14,7 @@ import {
 } from '@nlib/js-frontend';
 
 /**
- * Frame générique CRUD de `NAdminWindow` passant par `NWorker.request('request', ...)`.
+ * Frame générique CRUD de `NAdminWindow` passant par `NWorker.requestWorker('request', ...)`.
  *
  * @example
  * const tableFrame = new NAdminTableFrame({ table: 'users' });
@@ -118,7 +118,7 @@ export class NAdminTableFrame extends NFrame {
             return;
         }
 
-        const schemaRes = await NWorker.request('request', {
+        const schemaRes = await NWorker.requestWorker('request', {
             table: this.#table,
             type: 'SCHEMA'
         });
@@ -147,7 +147,7 @@ export class NAdminTableFrame extends NFrame {
         }
 
         const search = this.#searchInput.getStringValue();
-        const res = await NWorker.request('request', {
+        const res = await NWorker.requestWorker('request', {
             table: this.#table,
             type: 'GETS',
             page,
@@ -219,7 +219,7 @@ export class NAdminTableFrame extends NFrame {
         const win = this.getWindow();
         if (isEdit && !NJson.getBoolean(this.#resource, 'readOnly')) {
             const deleteBtn = new NButton({ textId: 'common.delete' }).on('click', async () => {
-                const delRes = await NWorker.request('request', {
+                const delRes = await NWorker.requestWorker('request', {
                     table: this.#table,
                     type: 'DELETE',
                     id: row[this.#primaryKey]
@@ -243,7 +243,7 @@ export class NAdminTableFrame extends NFrame {
                 }
                 payload[colName] = typeof ctrl.getValue === 'function' ? ctrl.getValue() : ctrl.isChecked();
             }
-            const saveRes = await NWorker.request('request', isEdit
+            const saveRes = await NWorker.requestWorker('request', isEdit
                 ? { table: this.#table, type: 'UPDATE', id: row[this.#primaryKey], data: payload }
                 : { table: this.#table, type: 'INSERT', data: payload });
 

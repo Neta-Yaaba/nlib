@@ -3,7 +3,7 @@ import { NInputAmount, NInputUnit } from '../../../../index.js';
 
 describe('NInputAmount (dom/components/inputs/NInputAmount.js)', () => {
     it('hérite de NInputUnit, formate les montants et nettoie getValue()', () => {
-        const amount = new NInputAmount({
+        const amount = NInputAmount.create({
             label: 'Montant',
             unit: '€',
             value: '12345.67',
@@ -29,6 +29,5 @@ describe('NInputAmount (dom/components/inputs/NInputAmount.js)', () => {
         assert.equal(amount.getValue(), '2500.5');
 
         amount.destroy();
-        assert.equal(amount.isDestroyed, true);
     });
 });

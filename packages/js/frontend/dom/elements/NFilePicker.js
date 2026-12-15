@@ -15,10 +15,10 @@ import { NTag } from './NTag.js';
  * @see NTag
  *
  * @example <caption>Exemple 1 : Sélecteur d'images</caption>
- * const picker = new NFilePicker({ name: 'avatar', accept: 'image/*' });
+ * const picker = NFilePicker.create({ name: 'avatar', accept: 'image/*' });
  *
  * @example <caption>Exemple 2 : Sélection multiple de PDF</caption>
- * const docs = new NFilePicker({ accept: '.pdf', multiple: true });
+ * const docs = NFilePicker.create({ accept: '.pdf', multiple: true });
  */
 export class NFilePicker extends NTag {
 
@@ -30,6 +30,22 @@ export class NFilePicker extends NTag {
      * Crée une nouvelle instance `NFilePicker`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Fichier unique</caption>
+     * const upload = NFilePicker.create({ accept: 'image/png,image/jpeg' });
+     *
+     * @example <caption>Exemple 2 : Plusieurs fichiers requis</caption>
+     * const attachments = NFilePicker.create({ multiple: true, required: true });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le sélecteur de fichiers `<input type="file">` et applique les options de configuration.
+     *
+     * @method init
+     * @protected
      * @param {Object} [options={}] - Options de configuration.
      * @param {string} [options.name] - Nom du champ.
      * @param {string} [options.accept] - Types MIME ou extensions acceptées.
@@ -37,16 +53,22 @@ export class NFilePicker extends NTag {
      * @param {boolean} [options.disabled=false] - Désactive le sélecteur.
      * @param {boolean} [options.required=false] - Rend la sélection obligatoire.
      * @param {boolean} [options.autofocus=false] - Focus automatique.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Fichier unique</caption>
-     * const upload = new NFilePicker({ accept: 'image/png,image/jpeg' });
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class AvatarPicker extends NFilePicker {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.setAccept('image/*');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Plusieurs fichiers requis</caption>
-     * const attachments = new NFilePicker({ multiple: true, required: true });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const fb = NFilePicker.create({ name: 'docs', multiple: true });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = options && typeof options === 'object' ? options : {};
-        super({ ...opts, tagName: 'input', text: undefined, html: undefined });
+        super.init({ ...opts, tagName: 'input', text: undefined, html: undefined });
 
         this.addClass('n-filepicker');
         this.setAttr('type', 'file');
@@ -71,7 +93,7 @@ export class NFilePicker extends NTag {
      * console.log(fb.name);
      *
      * @example <caption>Exemple 2 : Champ sans nom</caption>
-     * console.log(new NFilePicker().name); // ''
+     * console.log(NFilePicker.create().name); // ''
      */
     get name() {
         return this.element?.name ?? '';
@@ -343,6 +365,24 @@ export class NFilePicker extends NTag {
             this.element.value = '';
         }
         return this;
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NFilePicker`.
+     *
+     * @static
+     * @method create
+     * @param {Object} [options={}] - Options de configuration.
+     * @returns {NFilePicker} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const fb = NFilePicker.create({ accept: '.pdf,image/*' });
+     *
+     * @example <caption>Exemple 2 : Création sans options</caption>
+     * const fb = NFilePicker.create();
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

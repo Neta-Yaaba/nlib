@@ -103,7 +103,7 @@ Toutes les classes CSS générées par les composants NLib suivent une conventio
 - **`NWindow`** :
   - Racine (`document.body`) : `n-window`
   - Enfants internes : `n-window__container`, `n-window__pull` (`n-window__pull--ready`, `n-window__pull--refreshing`)
-- **`NItem`** : `n-item` (`n-item--selected`, `n-item--loading`, `n-item--disabled`) — élément de liste de base gérant identifiant métier (`itemId`, `primaryKey`), données (`setData`, `updateData`, `requestData`, `displayData`), correspondance (`matchesData`), traduction (`applyLanguage`) et synchronisation différée (`notifyChange`).
+- **`NItem`** : `n-item` (`n-item--selected`, `n-item--loading`, `n-item--disabled`) — élément de liste de base gérant identifiant métier (`itemId`, `primaryKey`), données (`setData`, `updateData`, `requestData`, `displayData`), correspondance (`matchesData`), traduction (`applyLanguage`) et synchronisation journal (`journalFilters`, `getJournalId`, `onNewJournal`).
 - **`NOption`** : `n-option` (`n-option__media`, `n-option__image`, `n-option__content`, `n-option__title`, `n-option__text`)
 - **`NCheckOption`** : `n-checkoption` (`n-checkoption__control`, `n-checkoption__checkbox`)
 - **`NRadioOption`** : `n-radiooption` (`n-radiooption__control`, `n-radiooption__radio`)
@@ -180,6 +180,31 @@ import {
     NProgress,
     NWindow
 } from '@nlib/js-frontend';
+```
+
+## Démarrage avec `NWindow`
+
+```js
+const app = new NWindow({
+    theme: 'auto',
+    styleName: 'glass',
+    config: {
+        baseUrl: 'https://api.example.com',
+        name: 'MonApp',
+        version: 1,
+        logDir: 'logs',
+        uploadDir: 'uploads',
+        uploadUrl: 'https://cdn.example.com/uploads'
+    },
+    serviceWorker: { entryPoint: '/sw.js', precache: ['/index.html'] },
+    worker: { url: '/worker.js', type: 'module' },
+    language: { language: 'fr', availableLanguages: ['fr', 'en'] },
+    service: { url: 'https://api.example.com/events', driver: 'sse' }
+});
+
+app.on('newJournal', ({ journal, id }) => {
+    console.log('Journal synchronisé :', id, journal);
+});
 ```
 
 ## Principes

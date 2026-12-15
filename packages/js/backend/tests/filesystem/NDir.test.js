@@ -218,12 +218,25 @@ describe('NDir (filesystem/NDir.js)', () => {
             const found = await NDir.find('test_ndir', { query: 'a', extension: 'txt' });
             assert.equal(found.length, 1);
             assert.equal(found[0].path, 'test_ndir/sub/a.txt');
+            const filteredFiles = await NDir.list('test_ndir', {
+                recursive: true,
+                type: 'files',
+                extension: ['TXT'],
+                filter: (entry) => entry.name === 'a.txt'
+            });
+            assert.equal(filteredFiles.length, 1);
+            assert.equal(filteredFiles[0].isFile, true);
+
+            const shallowTree = await NDir.tree('test_ndir', 0);
+            assert.deepEqual(shallowTree.children, []);
+
             assert.equal(await NDir.size('test_ndir'), 5);
 
             const tree = await NDir.tree('test_ndir');
             assert.equal(tree !== null, true);
             assert.equal(tree.children.length, 1);
             assert.equal(tree.children[0].path, 'test_ndir/sub');
+            assert.equal(Array.isArray(tree.children[0].children), true);
 
             const stats = await NDir.stat('test_ndir', true);
             assert.equal(stats.filesCount, 1);

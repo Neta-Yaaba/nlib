@@ -24,7 +24,7 @@ import { NDialog } from './NDialog.js';
  * @see NButton
  *
  * @example <caption>Exemple 1 : Sélecteur date + heure avec callback</caption>
- * const picker = new NDateTimePicker({
+ * const picker = NDateTimePicker.create({
  *     type: 'datetime',
  *     value: '2026-06-15 14:30:00',
  *     responseFunction: (val) => console.log('Choisi :', val)
@@ -62,6 +62,7 @@ export class NDateTimePicker extends NDialog {
 
     #onDefineHandler = null;
     #onCancelHandler = null;
+    #initOptions = null;
     #onHeaderBackHandler = null;
 
     // =========================================================================
@@ -69,51 +70,69 @@ export class NDateTimePicker extends NDialog {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NDateTimePicker`.
+     * Crée une instance brute de `NDateTimePicker` sans initialisation.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
-     * @param {'date'|'time'|'datetime'|'datetime-local'} [options.type='datetime'] - Mode de sélection affiché.
-     * @param {Date|string|null} [options.value=null] - Valeur initiale.
-     * @param {Function|null} [options.responseFunction=null] - Callback appelé avec la valeur confirmée.
-     * @param {{ define?: string, cancel?: string }} [options.labels] - Libellés personnalisés des boutons.
      *
      * @example <caption>Exemple 1 : Sélecteur de date seule</caption>
-     * const picker = new NDateTimePicker({ type: 'date', value: '2026-05-15' });
+     * const picker = NDateTimePicker.create();
+     * picker.setPickerType('date').parseAndSetValue('2026-05-15');
      *
      * @example <caption>Exemple 2 : Sélecteur d'heure seule</caption>
-     * const picker = new NDateTimePicker({ type: 'time', value: '09:30:00' });
+     * const picker = NDateTimePicker.create();
+     * picker.setPickerType('time').parseAndSetValue('09:30:00');
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le panneau `NDateTimePanel`, les boutons d'action et les options du sélecteur.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const picker = NDateTimePicker.create();
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomDateTimePicker extends NDateTimePicker {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
 
-        const {
-            type = 'datetime',
-            value = null,
-            responseFunction = null,
-            labels = {},
-            postData,
-            ...dialogOpts
-        } = opts;
-
-        super({
+        super.init({
             url: NDateTimePicker.DEFAULT_ROUTE,
-            headerTitle: 'Choisir une date et heure',
-            headerBackButton: true,
-            ...dialogOpts
+            ...opts
         });
 
         this.addClass('n-datetimepicker');
-        this.setTitle(dialogOpts.title || dialogOpts.headerTitle || 'Choisir une date et heure');
-        this.setResponseFunction(responseFunction);
-        this.#buildDom(labels);
 
-        const initialType = postData?.type ?? type;
-        const initialValue = postData?.value ?? value;
-        this.setPickerType(initialType);
-        this.parseAndSetValue(initialValue);
+        if (!this.#panelTag) {
+            const title = this.getTitle() || 'Choisir une date et heure';
+            this.enableHeader(true);
+            this.enableHeaderBackButton(true);
+            this.enableHeaderTitle(true);
+            this.setTitle(title);
+            this.setHeaderTitle(title);
+            this.#buildDom();
+            this.setPickerType('datetime');
+        }
+
+        const postData = opts.postData && typeof opts.postData === 'object' ? opts.postData : opts;
+        if (postData.type || postData.value !== undefined || opts.responseFunction) {
+            this.onActivate({
+                postData,
+                responseFunction: opts.responseFunction ?? null
+            });
+        }
     }
 
     // =========================================================================
@@ -129,28 +148,28 @@ export class NDateTimePicker extends NDialog {
         const body = this.getBodyTag();
         if (!body) return;
 
-        const container = new NTag({
+        const container = NTag.create({
             tagName: 'div',
             classes: ['n-datetimepicker__container']
         });
         body.append(container);
 
-        this.#panelTag = new NDateTimePanel({
+        this.#panelTag = NDateTimePanel.create({
             classes: ['n-datetimepicker__panel']
         });
         container.append(this.#panelTag);
 
-        const actions = new NTag({
+        const actions = NTag.create({
             tagName: 'div',
             classes: ['n-datetimepicker__actions']
         });
         container.append(actions);
 
-        this.#defineButtonTag = new NButton({
+        this.#defineButtonTag = NButton.create({
             classes: ['n-datetimepicker__btn', 'n-datetimepicker__btn--define'],
             text: NStr.isString(labels.define) ? labels.define : 'Définir'
         });
-        this.#cancelButtonTag = new NButton({
+        this.#cancelButtonTag = NButton.create({
             classes: ['n-datetimepicker__btn', 'n-datetimepicker__btn--cancel'],
             text: NStr.isString(labels.cancel) ? labels.cancel : 'Annuler'
         });
@@ -411,7 +430,6 @@ export class NDateTimePicker extends NDialog {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * picker.destroy();
-     * console.log(picker.isDestroyed); // true
      */
     destroy() {
         if (this.#defineButtonTag && this.#onDefineHandler) {
@@ -456,8 +474,8 @@ export class NDateTimePicker extends NDialog {
     /**
      * Fabrique statique créant une instance `NDateTimePicker`.
      *
-     * @param {Object} [params={}] - Paramètres transmis au constructeur.
-     * @returns {NDateTimePicker}
+     * @param {Object|string} [params={}] - Paramètres transmis à `init()`.
+     * @returns {NDateTimePicker|null}
      *
      * @example <caption>Exemple 1 : Création via fabrique</caption>
      * const picker = NDateTimePicker.create({ type: 'date' });
@@ -466,9 +484,7 @@ export class NDateTimePicker extends NDialog {
      * const picker = NDateTimePicker.create({ postData: { type: 'time', value: '12:00:00' } });
      */
     static create(params = {}) {
-        const opts = params && typeof params === 'object' ? { ...params } : {};
-        opts.isNew = true;
-        return new this(opts);
+        return super.create(params);
     }
 
     /**
@@ -495,7 +511,13 @@ export class NDateTimePicker extends NDialog {
                 url: opts.url || NDateTimePicker.DEFAULT_ROUTE
             });
         }
-        const instance = new NDateTimePicker(opts);
+        const instance = NDateTimePicker.create();
+        if (opts && typeof opts === 'object') {
+            instance.onActivate({
+                postData: opts.postData ?? opts,
+                responseFunction: opts.responseFunction ?? null
+            });
+        }
         if (typeof document !== 'undefined' && document.body && instance.element) {
             document.body.appendChild(instance.element);
         }

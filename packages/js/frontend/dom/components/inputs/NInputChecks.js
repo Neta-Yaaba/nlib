@@ -26,7 +26,7 @@ import { NInput } from './NInput.js';
  * @see NCheckButton
  *
  * @example <caption>Exemple 1 : Liste de choix multiples avec Tout sélectionner</caption>
- * const roles = new NInputChecks({
+ * const roles = NInputChecks.create({
  *     label: 'Rôles',
  *     checkAll: true,
  *     dataList: [
@@ -36,7 +36,7 @@ import { NInput } from './NInput.js';
  * });
  *
  * @example <caption>Exemple 2 : Contrainte sur le nombre de sélections</caption>
- * const tags = new NInputChecks({ label: 'Tags', minLength: 1, maxLength: 3 });
+ * const tags = NInputChecks.create({ label: 'Tags', minLength: 1, maxLength: 3 });
  */
 export class NInputChecks extends NInput {
 
@@ -59,26 +59,46 @@ export class NInputChecks extends NInput {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NInputChecks`.
+     * Crée une instance brute de `NInputChecks` sans initialisation.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Instanciation avec données initiales</caption>
+     * const checks = NInputChecks.create({
+     *     label: 'Options',
+     *     dataList: [{ ITEM_TITLE: 'A', ITEM_VALUE: 'a' }]
+     * });
+     *
+     * @example <caption>Exemple 2 : Instanciation avec hauteur maximale</caption>
+     * const checks = NInputChecks.create({ label: 'Catégories', maxHeight: 200, checkAll: true });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le groupe de cases à cocher, son panneau et ses options.
+     *
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
      * @param {Array} [options.dataList] - Liste initiale des options cochables.
      * @param {boolean} [options.checkAll=false] - Affiche le bouton « Sélectionner tout ».
      * @param {number|null} [options.maxHeight=null] - Hauteur maximale (en px) avant défilement vertical.
      * @param {number|null} [options.minLength=null] - Nombre minimal d'éléments à cocher.
      * @param {number|null} [options.maxLength=null] - Nombre maximal d'éléments autorisés.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instanciation avec données initiales</caption>
-     * const checks = new NInputChecks({
-     *     label: 'Options',
-     *     dataList: [{ ITEM_TITLE: 'A', ITEM_VALUE: 'a' }]
-     * });
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const checks = NInputChecks.create({ label: 'Options' });
      *
-     * @example <caption>Exemple 2 : Instanciation avec hauteur maximale</caption>
-     * const checks = new NInputChecks({ label: 'Catégories', maxHeight: 200, checkAll: true });
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputChecks extends NInputChecks {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -93,7 +113,7 @@ export class NInputChecks extends NInput {
             ...inputOpts
         } = opts;
 
-        super({
+        super.init({
             input: false,
             ...inputOpts
         });
@@ -101,7 +121,7 @@ export class NInputChecks extends NInput {
         this.addClass('n-inputchecks');
         this.enableStyleContainer(false);
 
-        this.#checksContainer = new NTag({
+        this.#checksContainer = NTag.create({
             tagName: 'div',
             classes: ['n-inputchecks__container']
         });
@@ -114,7 +134,7 @@ export class NInputChecks extends NInput {
             this.getContainerTag()?.append(this.#checksContainer);
         }
 
-        this.#checksPanel = new NPanel({
+        this.#checksPanel = NPanel.create({
             classes: ['n-inputchecks__panel'],
             limit: -1,
             itemClass: NCheckOption
@@ -271,7 +291,7 @@ export class NInputChecks extends NInput {
     enableCheckAllButton(enabled = true) {
         if (enabled) {
             if (!this.#checkAllButton && this.#checksContainer) {
-                const button = new NCheckButton({
+                const button = NCheckButton.create({
                     classes: ['n-inputchecks__check-all'],
                     text: 'Sélectionner tout',
                     checkboxPosition: 'right'
@@ -688,7 +708,6 @@ export class NInputChecks extends NInput {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * checks.destroy();
-     * console.log(checks.isDestroyed); // true
      */
     destroy() {
         for (const fn of this.#itemCleanupFns) {
@@ -713,6 +732,22 @@ export class NInputChecks extends NInput {
         this.#checksContainer = null;
 
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputChecks`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputChecks} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const checks = NInputChecks.create({ label: 'Options' });
+     *
+     * @example <caption>Exemple 2 : Création avec sélection tout</caption>
+     * const checks = NInputChecks.create({ label: 'Catégories', checkAll: true });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

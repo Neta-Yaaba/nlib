@@ -78,7 +78,19 @@ describe('NLang (language/NLang.js)', () => {
         assert.equal(NLang.get('messages', { count: 0 }), 'Aucun message');
         assert.equal(NLang.get('messages', { count: 1 }), '1 message');
         assert.equal(NLang.get('messages', { count: 5 }), '5 messages');
+        assert.equal(NLang.get('alerts', { count: 0 }), '0 alert');
         assert.equal(NLang.get('alerts', { count: 2 }), '2 alerts');
+    });
+
+    it('ignore les tableaux lorsque des objets de configuration sont attendus', async () => {
+        NLang.destroy();
+        await NLang.init([]);
+        NLang.setDefaults([]);
+        NLang.addLanguage('fr', []);
+
+        assert.deepEqual(NLang.getDefaults(), {});
+        assert.equal(NLang.hasLanguage('fr'), false);
+        NLang.destroy();
     });
 
     it('gère setDefaults, getDefaults, addLanguage, setLanguage et removeLanguage', async () => {
@@ -129,11 +141,38 @@ describe('NLang (language/NLang.js)', () => {
         NLang.setLanguage('de');
         assert.equal(NLang.getLanguage(), 'fr');
 
+        NLang.setLanguage('en');
+        NLang.setAvailableLanguages(['fr']);
+        assert.equal(NLang.getLanguage(), 'fr');
+        assert.equal(NLang.get('save'), 'Enregistrer');
+
+        NLang.setLanguage('en');
+        assert.equal(NLang.getLanguage(), 'fr');
+        NLang.setAvailableLanguages(null);
+        NLang.setLanguage('en');
+        NLang.setAvailableLanguages([]);
+        assert.equal(NLang.getLanguage(), 'fr');
+
         NLang.setAvailableLanguages(null);
         assert.equal(NLang.hasAvailableLanguages(), false);
         assert.deepEqual(NLang.getAvailableLanguages(), ['fr', 'en']);
         assert.equal(NLang.resolveAvailableLanguage('en-GB', { fr: {}, en: {} }), 'en');
 
+        NLang.destroy();
+    });
+
+    it('accepte les tags BCP 47 avec sous-tags de langue longs et extensions', () => {
+        NLang.destroy();
+        NLang.addLanguage('abcde', { label: 'Long language tag' });
+        NLang.addLanguage('en-u-ca-gregory', { label: 'Unicode extension' });
+
+        NLang.setLanguage('abcde');
+        assert.equal(NLang.getLanguage(), 'abcde');
+        assert.equal(NLang.get('label'), 'Long language tag');
+
+        NLang.setLanguage('en-u-ca-gregory');
+        assert.equal(NLang.getLanguage(), 'en-u-ca-gregory');
+        assert.equal(NLang.get('label'), 'Unicode extension');
         NLang.destroy();
     });
 });

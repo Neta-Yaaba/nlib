@@ -19,7 +19,7 @@ import { NDialog } from './NDialog.js';
  * @see NImageEditor
  *
  * @example <caption>Exemple 1 : Création directe avec callback</caption>
- * const dialog = new NImageEditorDialog({
+ * const dialog = NImageEditorDialog.create({
  *     src: '/images/avatar.jpg',
  *     responseFunction: (result) => console.log(result.base64)
  * });
@@ -59,64 +59,62 @@ export class NImageEditorDialog extends NDialog {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NImageEditorDialog`.
+     * Crée une instance brute de `NImageEditorDialog` sans initialisation.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
-     * @param {Function|null} [options.responseFunction=null] - Callback appelé avec `{ base64, file }`.
-     * @param {Object} [options.editorOptions] - Options transmises à `NImageEditor`.
-     * @param {string|null} [options.src] - Image initiale transmise à `NImageEditor`.
-     * @param {string} [options.mimeType] - Type MIME d'exportation.
-     * @param {number} [options.quality] - Qualité d'exportation (`0..1`).
-     * @param {number} [options.imageWidth] - Largeur d'exportation en pixels.
-     * @param {number} [options.imageHeight] - Hauteur d'exportation en pixels.
      *
      * @example <caption>Exemple 1 : Instanciation standard</caption>
-     * const dialog = new NImageEditorDialog();
+     * const dialog = NImageEditorDialog.create();
      *
-     * @example <caption>Exemple 2 : Instanciation avec dimensions PNG</caption>
-     * const dialog = new NImageEditorDialog({
-     *     mimeType: 'image/png',
-     *     imageWidth: 512,
-     *     imageHeight: 512
-     * });
+     * @example <caption>Exemple 2 : Instanciation avec titre</caption>
+     * const dialog = NImageEditorDialog.create({ title: 'Éditer avatar' });
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le dialogue, l'éditeur `NImageEditor` et ses écouteurs.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const dialog = NImageEditorDialog.create();
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomImageEditorDialog extends NImageEditorDialog {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
 
-        const {
-            responseFunction = null,
-            editorOptions = {},
-            src,
-            mimeType,
-            quality,
-            imageWidth,
-            imageHeight,
-            ...dialogOpts
-        } = opts;
-
-        super({
+        super.init({
             url: NImageEditorDialog.DEFAULT_ROUTE,
-            sizeMax: true,
-            headerTitle: "Modifier l'image",
-            headerBackButton: true,
-            ...dialogOpts
+            ...opts
         });
 
         this.addClass('n-imageeditordialog');
-        this.setTitle(dialogOpts.title || dialogOpts.headerTitle || "Modifier l'image");
-        this.setResponseFunction(responseFunction);
 
-        this.#editorTag = new NImageEditor({
-            ...editorOptions,
-            ...(src !== undefined ? { src } : {}),
-            ...(mimeType !== undefined ? { mimeType } : {}),
-            ...(quality !== undefined ? { quality } : {}),
-            ...(imageWidth !== undefined ? { imageWidth } : {}),
-            ...(imageHeight !== undefined ? { imageHeight } : {})
-        });
+        if (this.#editorTag) {
+            return;
+        }
+
+        const title = this.getTitle() || "Modifier l'image";
+        this.setSizeMaxMode(true);
+        this.enableHeader(true);
+        this.enableHeaderBackButton(true);
+        this.enableHeaderTitle(true);
+        this.setTitle(title);
+        this.setHeaderTitle(title);
+
+        this.#editorTag = NImageEditor.create();
         this.getBodyTag()?.append(this.#editorTag);
 
         this.#onEditorConfirmHandler = (ev) => {
@@ -301,7 +299,6 @@ export class NImageEditorDialog extends NDialog {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * dialog.destroy();
-     * console.log(dialog.isDestroyed); // true
      */
     destroy() {
         if (this.#editorTag && this.#onEditorConfirmHandler) {
@@ -340,8 +337,8 @@ export class NImageEditorDialog extends NDialog {
     /**
      * Fabrique statique créant une instance `NImageEditorDialog`.
      *
-     * @param {Object} [params={}] - Paramètres transmis au constructeur.
-     * @returns {NImageEditorDialog}
+     * @param {Object|string} [params={}] - Paramètres transmis à `init()`.
+     * @returns {NImageEditorDialog|null}
      *
      * @example <caption>Exemple 1 : Création via fabrique</caption>
      * const dialog = NImageEditorDialog.create();
@@ -350,9 +347,7 @@ export class NImageEditorDialog extends NDialog {
      * const dialog = NImageEditorDialog.create({ responseFunction: (res) => console.log(res) });
      */
     static create(params = {}) {
-        const opts = params && typeof params === 'object' ? { ...params } : {};
-        opts.isNew = true;
-        return new this(opts);
+        return super.create(params);
     }
 }
 

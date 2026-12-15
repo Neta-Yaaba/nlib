@@ -15,10 +15,10 @@ import { NTag } from './NTag.js';
  * @see NTag
  *
  * @example <caption>Exemple 1 : Champ quantité</caption>
- * const qty = new NEditNumber({ name: 'qty', min: 1, max: 99, step: 1, value: 1 });
+ * const qty = NEditNumber.create({ name: 'qty', min: 1, max: 99, step: 1, value: 1 });
  *
  * @example <caption>Exemple 2 : Curseur de plage</caption>
- * const volume = new NEditNumber({ type: 'range', min: 0, max: 100, step: 5, value: 50 });
+ * const volume = NEditNumber.create({ type: 'range', min: 0, max: 100, step: 5, value: 50 });
  */
 export class NEditNumber extends NTag {
 
@@ -41,6 +41,22 @@ export class NEditNumber extends NTag {
      * Crée une nouvelle instance `NEditNumber`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Prix décimal</caption>
+     * const price = NEditNumber.create({ min: 0, step: 0.01, placeholder: '0.00' });
+     *
+     * @example <caption>Exemple 2 : Plage de pourcentage</caption>
+     * const pct = NEditNumber.create({ type: 'range', min: 0, max: 100, value: 25 });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le champ numérique `<input>` et applique les options de configuration.
+     *
+     * @method init
+     * @protected
      * @param {Object} [options={}] - Options de configuration.
      * @param {'number'|'range'} [options.type='number'] - Type numérique.
      * @param {string} [options.name] - Nom du champ.
@@ -54,16 +70,22 @@ export class NEditNumber extends NTag {
      * @param {boolean} [options.disabled=false] - Désactive le champ.
      * @param {boolean} [options.readonly=false] - Passe en lecture seule.
      * @param {boolean} [options.required=false] - Rend le champ obligatoire.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Prix décimal</caption>
-     * const price = new NEditNumber({ min: 0, step: 0.01, placeholder: '0.00' });
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class PriceInput extends NEditNumber {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('price-input');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Plage de pourcentage</caption>
-     * const pct = new NEditNumber({ type: 'range', min: 0, max: 100, value: 25 });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const nb = NEditNumber.create({ name: 'qty', min: 1, value: 1 });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = options && typeof options === 'object' ? options : {};
-        super({ ...opts, tagName: 'input', text: undefined, html: undefined });
+        super.init({ ...opts, tagName: 'input', text: undefined, html: undefined });
 
         this.addClass('n-editnumber');
         this.setType(opts.type || 'number');
@@ -93,7 +115,7 @@ export class NEditNumber extends NTag {
      * console.log(nb.type);
      *
      * @example <caption>Exemple 2 : Type par défaut</caption>
-     * console.log(new NEditNumber().type); // 'number'
+     * console.log(NEditNumber.create().type); // 'number'
      */
     get type() {
         return this.element?.type || this.getAttr('type') || 'number';
@@ -121,7 +143,7 @@ export class NEditNumber extends NTag {
      * console.log(nb.name);
      *
      * @example <caption>Exemple 2 : Champ sans nom</caption>
-     * console.log(new NEditNumber().name); // ''
+     * console.log(NEditNumber.create().name); // ''
      */
     get name() {
         return this.element?.name ?? '';
@@ -149,7 +171,7 @@ export class NEditNumber extends NTag {
      * console.log(nb.value);
      *
      * @example <caption>Exemple 2 : Champ vide</caption>
-     * console.log(new NEditNumber().value); // ''
+     * console.log(NEditNumber.create().value); // ''
      */
     get value() {
         return this.getValue();
@@ -177,7 +199,7 @@ export class NEditNumber extends NTag {
      * console.log(nb.placeholder);
      *
      * @example <caption>Exemple 2 : Champ sans placeholder</caption>
-     * console.log(new NEditNumber().placeholder); // ''
+     * console.log(NEditNumber.create().placeholder); // ''
      */
     get placeholder() {
         return this.element?.placeholder ?? '';
@@ -614,6 +636,24 @@ export class NEditNumber extends NTag {
      */
     clear() {
         return this.setValue('');
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NEditNumber`.
+     *
+     * @static
+     * @method create
+     * @param {Object} [options={}] - Options de configuration.
+     * @returns {NEditNumber} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const nb = NEditNumber.create({ name: 'qty', min: 1, value: 1 });
+     *
+     * @example <caption>Exemple 2 : Création en plage</caption>
+     * const volume = NEditNumber.create({ type: 'range', min: 0, max: 100, value: 50 });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

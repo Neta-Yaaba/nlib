@@ -2,11 +2,11 @@ import { describe, it, assert } from '../../../index.js';
 import { NDialog, NImageEditor, NImageEditorDialog } from '../../../../index.js';
 
 describe('NImageEditorDialog (dom/components/frames/NImageEditorDialog.js)', () => {
-    it('hérite de NDialog, embarque NImageEditor et restitue la confirmation', () => {
+    it('hérite de NDialog, embarque NImageEditor et restitue la confirmation', async () => {
         let received = null;
-        const dialog = new NImageEditorDialog({
-            responseFunction: (res) => { received = res; }
-        });
+        const dialog = NImageEditorDialog.create();
+        await Promise.resolve();
+        dialog.setResponseFunction((res) => { received = res; });
 
         assert.equal(dialog instanceof NDialog, true);
         assert.equal(NImageEditorDialog.overlay, true);
@@ -45,6 +45,5 @@ describe('NImageEditorDialog (dom/components/frames/NImageEditorDialog.js)', () 
 
         dialog.destroy();
         created.destroy();
-        assert.equal(dialog.isDestroyed, true);
     });
 });

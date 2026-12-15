@@ -28,7 +28,7 @@ import { NDataList } from '../panels/NDataList.js';
  * @see NDataList
  *
  * @example <caption>Exemple 1 : Champ texte avec libellé, icône et validation</caption>
- * const field = new NInput({
+ * const field = NInput.create({
  *     label: 'Adresse e-mail',
  *     required: true,
  *     placeholder: 'nom@domaine.com',
@@ -37,7 +37,7 @@ import { NDataList } from '../panels/NDataList.js';
  * });
  *
  * @example <caption>Exemple 2 : Champ avec liste de suggestions NDataList</caption>
- * const cityField = new NInput({ label: 'Ville', clearable: true });
+ * const cityField = NInput.create({ label: 'Ville', clearable: true });
  * cityField.setInputDataList([
  *     { ID: 1, ITEM_TITLE: 'Paris', ITEM_VALUE: 'PAR' },
  *     { ID: 2, ITEM_TITLE: 'Lyon', ITEM_VALUE: 'LYO' }
@@ -95,9 +95,32 @@ export class NInput extends NTag {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NInput`.
+     * Crée une instance brute de `NInput` sans initialisation.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Champ simple avec valeur et placeholder</caption>
+     * const input = NInput.create({
+     *     label: 'Nom',
+     *     placeholder: 'Votre nom',
+     *     value: 'Dupont'
+     * });
+     *
+     * @example <caption>Exemple 2 : Zone de texte multiligne</caption>
+     * const bio = NInput.create({
+     *     label: 'Biographie',
+     *     inputTagName: 'textarea',
+     *     example: 'Maximum 500 caractères'
+     * });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le champ de saisie, sa structure DOM et ses options.
+     *
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
      * @param {string} [options.label] - Libellé affiché au-dessus du champ (alias `textDisplay`).
      * @param {string} [options.textDisplay] - Libellé affiché au-dessus du champ.
@@ -119,22 +142,19 @@ export class NInput extends NTag {
      * @param {RegExp|null} [options.validationRegex=null] - Expression régulière de validation.
      * @param {boolean} [options.autoValidate=false] - Active la validation automatique à chaque changement.
      * @param {NDataList|Array|boolean} [options.datalist] - Liste déroulante associée.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Champ simple avec valeur et placeholder</caption>
-     * const input = new NInput({
-     *     label: 'Nom',
-     *     placeholder: 'Votre nom',
-     *     value: 'Dupont'
-     * });
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const input = NInput.create({ label: 'Nom' });
      *
-     * @example <caption>Exemple 2 : Zone de texte multiligne</caption>
-     * const bio = new NInput({
-     *     label: 'Biographie',
-     *     inputTagName: 'textarea',
-     *     example: 'Maximum 500 caractères'
-     * });
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInput extends NInput {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -163,7 +183,7 @@ export class NInput extends NTag {
             ...tagOpts
         } = opts;
 
-        super({ tagName: 'div', ...tagOpts });
+        super.init({ tagName: 'div', ...tagOpts });
 
         this.addClass('n-input');
         this.#buildBaseDom();
@@ -242,13 +262,13 @@ export class NInput extends NTag {
      * @private
      */
     #buildBaseDom() {
-        this.#containerTag = new NTag({
+        this.#containerTag = NTag.create({
             tagName: 'div',
             classes: ['n-input__container']
         });
         this.append(this.#containerTag);
 
-        this.#styleContainerTag = new NTag({
+        this.#styleContainerTag = NTag.create({
             tagName: 'div',
             classes: ['n-input__box', `n-input__box--${this.#state}`]
         });
@@ -393,7 +413,7 @@ export class NInput extends NTag {
     enableHeader(enabled = true) {
         if (enabled) {
             if (!this.#headerTag && this.#containerTag) {
-                this.#headerTag = new NTag({
+                this.#headerTag = NTag.create({
                     tagName: 'div',
                     classes: ['n-input__header']
                 });
@@ -418,7 +438,7 @@ export class NInput extends NTag {
      * const header = input.enableHeader(true).getHeaderTag();
      *
      * @example <caption>Exemple 2 : Ajouter un badge dans l'en-tête</caption>
-     * input.getHeaderTag()?.append(new NTag({ tagName: 'span', text: 'Optionnel' }));
+     * input.getHeaderTag()?.append(NTag.create({ tagName: 'span', text: 'Optionnel' }));
      */
     getHeaderTag() {
         return this.#headerTag;
@@ -439,7 +459,7 @@ export class NInput extends NTag {
     enableFooterContent(enabled = true) {
         if (enabled) {
             if (!this.#footerTag && this.#containerTag) {
-                this.#footerTag = new NTag({
+                this.#footerTag = NTag.create({
                     tagName: 'div',
                     classes: ['n-input__footer']
                 });
@@ -463,7 +483,7 @@ export class NInput extends NTag {
      * const footer = input.enableFooterContent(true).getFooterContentTag();
      *
      * @example <caption>Exemple 2 : Ajouter une note</caption>
-     * input.getFooterContentTag()?.append(new NTag({ tagName: 'span', text: 'Aide' }));
+     * input.getFooterContentTag()?.append(NTag.create({ tagName: 'span', text: 'Aide' }));
      */
     getFooterContentTag() {
         return this.#footerTag;
@@ -489,7 +509,7 @@ export class NInput extends NTag {
         if (enabled) {
             if (!this.#textDisplayTag) {
                 this.enableHeader(true);
-                this.#textDisplayTag = new NTag({
+                this.#textDisplayTag = NTag.create({
                     tagName: 'label',
                     classes: ['n-input__label']
                 });
@@ -569,7 +589,7 @@ export class NInput extends NTag {
         if (enabled) {
             if (!this.#requiredTag) {
                 this.enableHeader(true);
-                this.#requiredTag = new NTag({
+                this.#requiredTag = NTag.create({
                     tagName: 'label',
                     classes: ['n-input__required'],
                     text: '*'
@@ -673,7 +693,7 @@ export class NInput extends NTag {
         if (enabled) {
             if (!this.#infosTag) {
                 this.enableHeader(true);
-                this.#infosTag = new NButton({
+                this.#infosTag = NButton.create({
                     classes: ['n-input__infos'],
                     text: '?'
                 });
@@ -755,7 +775,7 @@ export class NInput extends NTag {
     enableIcon(enabled = true) {
         if (enabled) {
             if (!this.#iconTag && this.#styleContainerTag) {
-                this.#iconTag = new NImage({
+                this.#iconTag = NImage.create({
                     classes: ['n-input__icon']
                 });
                 const onIconClick = () => {
@@ -860,11 +880,11 @@ export class NInput extends NTag {
             if (!this.#inputTag && this.#styleContainerTag) {
                 let control;
                 if (NStr.equals(tagName, 'textarea', { caseInsensitive: true })) {
-                    control = new NTextarea({ classes: ['n-input__control'] });
+                    control = NTextarea.create({ classes: ['n-input__control'] });
                 } else if (NStr.equals(tagName, 'div', { caseInsensitive: true }) || NStr.equals(tagName, 'span', { caseInsensitive: true })) {
-                    control = new NEditTag({ tagName, classes: ['n-input__control'] });
+                    control = NEditTag.create({ tagName, classes: ['n-input__control'] });
                 } else {
-                    control = new NEditText({ classes: ['n-input__control'] });
+                    control = NEditText.create({ classes: ['n-input__control'] });
                 }
 
                 if (typeof control.setSpellcheck === 'function') {
@@ -1284,7 +1304,7 @@ export class NInput extends NTag {
         const opts = typeof options === 'string'
             ? { text: options }
             : (options && typeof options === 'object' ? options : {});
-        const button = new NButton({
+        const button = NButton.create({
             ...opts,
             classes: ['n-input__addon-btn', ...(Array.isArray(opts.classes) ? opts.classes : [])]
         });
@@ -1371,7 +1391,7 @@ export class NInput extends NTag {
      * console.log(input.getTextValue());
      *
      * @example <caption>Exemple 2 : Valeur vide</caption>
-     * console.log(new NInput().getTextValue()); // ''
+     * console.log(NInput.create().getTextValue()); // ''
      */
     getTextValue() {
         return this.getStringValue();
@@ -1669,7 +1689,7 @@ export class NInput extends NTag {
     enableDeleteButton(enabled = true) {
         if (enabled) {
             if (!this.#deleteButtonTag && this.#styleContainerTag) {
-                const btn = new NButton({
+                const btn = NButton.create({
                     classes: ['n-input__clear'],
                     text: '×',
                     attrs: { 'aria-label': 'Effacer' }
@@ -1743,7 +1763,7 @@ export class NInput extends NTag {
         if (enabled) {
             if (!this.#exampleTag) {
                 this.enableFooterContent(true);
-                this.#exampleTag = new NTag({
+                this.#exampleTag = NTag.create({
                     tagName: 'label',
                     classes: ['n-input__example']
                 });
@@ -1822,7 +1842,7 @@ export class NInput extends NTag {
         if (enabled) {
             if (!this.#errorTag) {
                 this.enableFooterContent(true);
-                this.#errorTag = new NTag({
+                this.#errorTag = NTag.create({
                     tagName: 'label',
                     classes: ['n-input__error']
                 });
@@ -1915,7 +1935,7 @@ export class NInput extends NTag {
         if (enabled) {
             if (!this.#datalistTag) {
                 this.enableInput(true);
-                const list = datalist instanceof NDataList ? datalist : new NDataList();
+                const list = datalist instanceof NDataList ? datalist : NDataList.create();
                 const onSelect = (ev) => this.onItemSelect(ev?.detail?.item ?? ev?.item);
                 list.on('itemselect', onSelect);
                 this.#datalistCleanupFns.push(() => list.off('itemselect', onSelect));
@@ -2032,7 +2052,7 @@ export class NInput extends NTag {
      * console.log(input.getInputDataList());
      *
      * @example <caption>Exemple 2 : Vérifier l'absence de liste</caption>
-     * console.log(new NInput().getInputDataList()); // null
+     * console.log(NInput.create().getInputDataList()); // null
      */
     getInputDataList() {
         return this.#datalistTag ? this.#datalistTag.getDataList() : null;
@@ -2104,7 +2124,6 @@ export class NInput extends NTag {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * input.destroy();
-     * console.log(input.isDestroyed); // true
      */
     destroy() {
         for (const fn of this.#inputCleanupFns) {
@@ -2141,6 +2160,22 @@ export class NInput extends NTag {
         this.#errorTag = null;
 
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInput`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInput} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const field = NInput.create({ label: 'Nom' });
+     *
+     * @example <caption>Exemple 2 : Création avec nom de balise</caption>
+     * const field = NInput.create('section');
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

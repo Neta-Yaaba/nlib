@@ -1,18 +1,18 @@
-﻿import { NRequest, NTableRequest, NNetwork, NStorage, NSql, NJson, NConfig } from '@nlib/js-backend';
+import { NRequest, NTableRequest, NNetwork, NStorage, NSql, NJson, NConfig } from '@nlib/js-backend';
 
 /**
  * Gestionnaire de requêtes NAdmin étendant `NRequest`, conçu pour être exécuté
- * par `NWorker` (`NWorker.request('request', req)`).
+ * par `NWorker` (`NWorker.requestWorker('request', req)`).
  *
  * Centralise la communication AJAX (`NNetwork`) vers `NAdminServer` (`NRequest` PHP),
  * l'authentification Bearer (`NStorage`) et la mise en cache locale temporaire (`NSql`).
  *
  * @example
  * NWorker.setRequestManager(new NAdminRequestManager({ apiUrl: '/admin/api' }));
- * const res = await NWorker.request('request', { type: 'TABLES' });
+ * const res = await NWorker.requestWorker('request', { type: 'TABLES' });
  *
  * @example
- * const rows = await NWorker.request('request', { table: 'users', type: 'GETS', page: 1, limit: 25 });
+ * const rows = await NWorker.requestWorker('request', { table: 'users', type: 'GETS', page: 1, limit: 25 });
  */
 export class NAdminRequestManager extends NRequest {
     #storageKey = 'nadmin_token';

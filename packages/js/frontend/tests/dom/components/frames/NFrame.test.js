@@ -6,7 +6,8 @@ describe('NFrame (dom/components/frames/NFrame.js)', () => {
     it('hérite de NTag, configure titre, lien, mode flottant et appelle init() + applyLanguage()', async () => {
         const calls = [];
         class CustomFrame extends NFrame {
-            init() {
+            init(options = {}) {
+                super.init(options);
                 calls.push('init');
                 this.setTitle('Accueil');
             }
@@ -16,7 +17,7 @@ describe('NFrame (dom/components/frames/NFrame.js)', () => {
             }
         }
 
-        const frame = new CustomFrame({
+        const frame = CustomFrame.create({
             url: 'https://app.example.com/home',
             backUrl: 'https://app.example.com/start',
             overlay: true,
@@ -28,6 +29,8 @@ describe('NFrame (dom/components/frames/NFrame.js)', () => {
         assert.equal(frame instanceof NTag, true);
         assert.equal(frame.hasClass('n-frame'), true);
         assert.equal(frame.hasClass('n-frame--overlay'), true);
+        assert.deepEqual(calls, ['init']);
+        assert.equal(frame.applyLanguage(), frame);
         assert.deepEqual(calls, ['init', 'applyLanguage']);
         assert.equal(frame.getTitle(), 'Accueil');
         assert.equal(frame.getUrl(), 'https://app.example.com/home');
@@ -42,7 +45,6 @@ describe('NFrame (dom/components/frames/NFrame.js)', () => {
         assert.equal(frame.hasClass('n-frame--overlay'), false);
 
         frame.destroy();
-        assert.equal(frame.isDestroyed, true);
     });
 
     it('gère les zones d\'alerte, les événements de cycle de vie et la fabrique statique', () => {
@@ -78,7 +80,7 @@ describe('NFrame (dom/components/frames/NFrame.js)', () => {
             }
         });
 
-        const frame = new NFrame({
+        const frame = NFrame.create({
             titleTextId: 'pageTitle',
             titleTextParams: { user: 'Madi' }
         });

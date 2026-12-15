@@ -19,13 +19,13 @@ import { NOption } from './NOption.js';
  * @see NCheckBox
  *
  * @example <caption>Exemple 1 : Création d'une option cochable</caption>
- * const option = new NCheckOption({
+ * const option = NCheckOption.create({
  *     data: { ID: 1, ITEM_TITLE: 'Notifications e-mail', ITEM_TEXT: 'Recevoir les alertes' },
  *     checked: true
  * });
  *
  * @example <caption>Exemple 2 : Écoute de l'événement itemcheck</caption>
- * const option = new NCheckOption({ data: { ITEM_TITLE: 'Option A' } });
+ * const option = NCheckOption.create({ data: { ITEM_TITLE: 'Option A' } });
  * option.on('itemcheck', (ev) => {
  *     console.log(ev.detail.isChecked);
  * });
@@ -72,50 +72,55 @@ export class NCheckOption extends NOption {
      * Crée une nouvelle instance `NCheckOption`.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
-     * @param {boolean} [options.checked=false] - État coché initial de la case.
-     * @param {string} [options.checkName] - Attribut `name` transmis à `NCheckBox`.
-     * @param {string} [options.checkValue] - Attribut `value` transmis à `NCheckBox`.
      *
-     * @example <caption>Exemple 1 : Instanciation cochée par défaut</caption>
-     * const option = new NCheckOption({
-     *     data: { ITEM_TITLE: 'Activer la sauvegarde' },
-     *     checked: true
-     * });
+     * @example <caption>Exemple 1 : Création et sélection</caption>
+     * const option = NCheckOption.create().setData({ ITEM_TITLE: 'Activer la sauvegarde' }).setChecked(true);
      *
-     * @example <caption>Exemple 2 : Instanciation avec nom et valeur de champ</caption>
-     * const option = new NCheckOption({
-     *     data: { ITEM_TITLE: 'Rôle éditeur' },
-     *     checkName: 'roles[]',
-     *     checkValue: 'editor'
-     * });
+     * @example <caption>Exemple 2 : Création avec nom de balise</caption>
+     * const option = NCheckOption.create('li');
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise la case à cocher `NCheckBox` et les écouteurs de sélection.
+     *
+     * @method init
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CustomCheckOption extends NCheckOption {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('custom-checkoption');
+     *     }
+     * }
+     *
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const option = NCheckOption.create('li');
+     */
+    init(options = {}) {
+        if (this.#controlTag) {
+            return;
+        }
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
 
-        const {
-            checked = false,
-            checkName,
-            checkValue,
-            ...optionOpts
-        } = opts;
-
-        super(optionOpts);
-
+        super.init(opts);
         this.addClass('n-checkoption');
 
-        this.#controlTag = new NTag({
+        this.#controlTag = NTag.create({
             tagName: 'div',
             classes: ['n-checkoption__control']
         });
 
-        this.#checkTag = new NCheckBox({
+        this.#checkTag = NCheckBox.create({
             classes: ['n-checkoption__checkbox'],
-            name: checkName,
-            value: checkValue,
-            checked: Boolean(checked),
+            checked: this.isSelected(),
             disabled: this.isDisabled()
         });
 
@@ -123,7 +128,7 @@ export class NCheckOption extends NOption {
         this.append(this.#controlTag);
 
         this.#onCheckChangeHandler = () => {
-            if (!this.isDestroyed && !this.isDisabled()) {
+            if (!this.isDisabled()) {
                 this.onItemCheck(this.isChecked());
             }
         };
@@ -235,7 +240,7 @@ export class NCheckOption extends NOption {
      * option.clickItemHandler({ target: option.getCheckTag().element, preventDefault() {}, stopPropagation() {} });
      */
     clickItemHandler(event) {
-        if (this.isDestroyed || this.isDisabled() || !this.#checkTag) {
+        if (this.isDisabled() || !this.#checkTag) {
             return;
         }
         const checkEl = this.#checkTag.element;
@@ -302,7 +307,6 @@ export class NCheckOption extends NOption {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * option.destroy();
-     * console.log(option.isDestroyed); // true
      */
     destroy() {
         if (this.#onClickHandler) {
@@ -316,6 +320,24 @@ export class NCheckOption extends NOption {
         this.#controlTag = null;
         this.#checkTag = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NCheckOption`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NCheckOption} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const option = NCheckOption.create().setData({ ITEM_TITLE: 'Notifications' });
+     *
+     * @example <caption>Exemple 2 : Création par nom de balise</caption>
+     * const option = NCheckOption.create('li');
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

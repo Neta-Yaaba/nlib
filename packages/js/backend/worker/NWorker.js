@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file NWorker.js
  * @module @nlib/js-backend/worker/NWorker
  * @description Classe de gestion et de communication bidirectionnelle pour Web Workers.
@@ -12,11 +12,8 @@ import { NStr } from '../utils/NStr.js';
 import { NEnv } from '../environment/NEnv.js';
 import { NLog } from '../log/NLog.js';
 import { NConfig } from '../config/NConfig.js';
-import { NIndexedDB } from '../database/NIndexedDB.js';
-import { NSql } from '../database/NSql.js';
 import { NLang } from '../language/NLang.js';
 import { NNetwork } from '../requests/NNetwork.js';
-import { NRequest } from '../requests/NRequest.js';
 
 /**
  * @class NWorker
@@ -24,16 +21,16 @@ import { NRequest } from '../requests/NRequest.js';
  *
  * @example <caption>Exemple 1 : Initialisation et exécution d'une requête Main -> Worker</caption>
  * await NWorker.init({ url: './calcWorker.js' });
- * const response = await NWorker.request('addition', { a: 10, b: 20 });
+ * const response = await NWorker.requestWorker('addition', { a: 10, b: 20 });
  * console.log(response.result); // 30
  *
  * @example <caption>Exemple 2 : Requête inverse Worker -> Main via NWorker.requestMain()</caption>
- * // Côté Worker (dans calcWorker.js) — relayé vers document.body._nwindow.requestMain :
+ * // Côté Worker (dans calcWorker.js) — relayé vers les handlers enregistrés côté Main :
  * const config = await NWorker.requestMain('getConfig');
  * console.log(config.result);
  *
  * @example <caption>Exemple 3 : Requête avec notification d'avancement (onUpdate)</caption>
- * const response = await NWorker.request(
+ * const response = await NWorker.requestWorker(
  *     'download',
  *     { url: 'https://example.com/data.zip' },
  *     (progress) => console.log('Progression :', progress.result)
@@ -103,6 +100,13 @@ export class NWorker {
     static #initResolve = null;
 
     /**
+     * Délai maximal d'attente de la réponse au ping d'initialisation.
+     * @type {number}
+     * @private
+     */
+    static #initTimeoutMs = 30000;
+
+    /**
      * Génère un identifiant unique préfixé pour les requêtes Main <-> Worker.
      *
      * @private
@@ -170,9 +174,14 @@ export class NWorker {
         if (typeof Worker !== 'undefined' && workerUrl) {
             NWorker.#initPromise = new Promise((resolve) => {
                 let settled = false;
+                let initTimer = null;
                 const finishInit = (ok) => {
                     if (!settled) {
                         settled = true;
+                        if (initTimer) {
+                            clearTimeout(initTimer);
+                            initTimer = null;
+                        }
                         NWorker.#initResolve = null;
                         NWorker.#initPromise = null;
                         resolve(ok);
@@ -207,10 +216,26 @@ export class NWorker {
                         finishInit(false);
                     };
 
+                    initTimer = setTimeout(() => {
+                        NLog.warn('NWorker: Délai d\'attente dépassé pour le ping d\'initialisation.', {
+                            code: 'ERR_WORKER_INIT_TIMEOUT',
+                            timeout: NWorker.#initTimeoutMs
+                        });
+                        const worker = NWorker.#worker;
+                        if (worker) {
+                            worker.onmessage = null;
+                            worker.onerror = null;
+                            worker.terminate?.();
+                        }
+                        NWorker.#worker = null;
+                        NWorker.#isRunning = false;
+                        finishInit(false);
+                    }, NWorker.#initTimeoutMs);
+
                     NWorker.#worker.postMessage({
                         id: 'ping',
                         action: 'ping',
-                        params: NConfig.all()
+                        params: { confih: NConfig.all(), language: NJson.getObject(options, 'language', null) }
                     });
                 } catch (err) {
                     NLog.warn('NWorker: Impossible d\'instancier le Worker natif, bascule en mode repli.', {
@@ -368,7 +393,10 @@ export class NWorker {
      * @returns {Promise<{ found: boolean, result: any }>} Résultat de l'exécution.
      */
     static async #executeHandler(action, rawParams) {
-        const handler = NWorker.getHandler(action);
+        let handler = NWorker.getHandler(action);
+        if (handler && typeof handler.then === 'function') {
+            handler = await handler;
+        }
         if (typeof handler === 'function') {
             return { found: true, result: await handler(rawParams) };
         }
@@ -397,10 +425,10 @@ export class NWorker {
      * @returns {Promise<{ ok: boolean, status: number, statusText: string, headers?: Object, data: any, error?: string }>} Réponse réseau structurée.
      *
      * @example <caption>Exemple 1 : Charger un fichier JSON</caption>
-     * const res = await NWorker.request('loadFile', { url: '/api/config.json', responseType: 'json' });
+     * const res = await NWorker.requestWorker('loadFile', { url: '/api/config.json', responseType: 'json' });
      *
      * @example <caption>Exemple 2 : Charger uniquement les en-têtes (HEAD)</caption>
-     * const res = await NWorker.request('loadFile', { url: '/files/doc.pdf', headOnly: true });
+     * const res = await NWorker.requestWorker('loadFile', { url: '/files/doc.pdf', headOnly: true });
      */
     static async #loadFileHandler(params = {}) {
         const opts = NJson.isPlainObject(params) ? params : {};
@@ -482,25 +510,27 @@ export class NWorker {
                     statusText: response?.statusText ?? ''
                 });
             }
-            if (isHead) {
+            if (!response) {
                 return {
-                    ok: Boolean(response?.status),
-                    status: response?.httpStatus ?? 0,
-                    statusText: response?.statusText ?? '',
-                    headers: response?.headers ?? {},
-                    data: null
+                    ok: false,
+                    status: 0,
+                    statusText: 'EMPTY_RESPONSE',
+                    headers: {},
+                    data: null,
+                    error: 'EMPTY_RESPONSE'
                 };
             }
+            let data = response.data;
             if (rawType === 'bytes' && response?.data instanceof ArrayBuffer) {
-                return { ...response, data: new Uint8Array(response.data) };
+                data = new Uint8Array(response.data);
             }
-            return response ?? {
-                ok: false,
-                status: 0,
-                statusText: 'EMPTY_RESPONSE',
-                headers: {},
-                data: null,
-                error: 'EMPTY_RESPONSE'
+            return {
+                ok: Boolean(response.status),
+                status: response.httpStatus ?? 0,
+                statusText: response.statusText ?? '',
+                headers: response.headers ?? {},
+                data: isHead ? null : (data ?? null),
+                ...(response.error ? { error: response.error } : {})
             };
         } catch (err) {
             NLog.error(`NWorker [loadFile]: Erreur lors du chargement de "${url}".`, {
@@ -531,10 +561,10 @@ export class NWorker {
      * @returns {{ ok: boolean, code: string }} Résultat contenant le statut et la langue active.
      *
      * @example <caption>Exemple 1 : Enregistrer et activer l'espagnol</caption>
-     * const res = await NWorker.request('addLanguage', { code: 'es', dictionary: { save: 'Guardar' } });
+     * const res = await NWorker.requestWorker('addLanguage', { code: 'es', dictionary: { save: 'Guardar' } });
      *
      * @example <caption>Exemple 2 : Enregistrer avec la clé lang</caption>
-     * const res = await NWorker.request('addLanguage', { lang: 'en', dictionary: { save: 'Save' } });
+     * const res = await NWorker.requestWorker('addLanguage', { lang: 'en', dictionary: { save: 'Save' } });
      */
     static #addLanguageHandler(params = {}) {
         const opts = NJson.isPlainObject(params) ? params : {};
@@ -557,7 +587,30 @@ export class NWorker {
             headOnly: true
         }));
         NWorker.register('addLanguage', NWorker.#addLanguageHandler);
-        NWorker.register('request', NRequest);
+        NWorker.register('request', {
+            factory: async () => {
+                const { NRequest } = await import('../requests/NRequest.js');
+                return NRequest.create();
+            }
+        });
+        NWorker.register('invokeNative', async (params = {}) => {
+            const { NSys } = await import('../system/NSys.js');
+            return NSys.invokeNative(params);
+        });
+        NWorker.register('window', async (params = {}) => {
+            const { NWindow } = await import('../../frontend/dom/NWindow.js');
+            const win = NWindow.instance();
+            if (!win) {
+                return {
+                    status: false,
+                    code: 'NO_WINDOW',
+                    error: 'Aucune instance NWindow active.'
+                };
+            }
+            const opts = NJson.isPlainObject(params) ? params : {};
+            const action = NStr.trim(opts.action || opts.method || opts.type);
+            return win.onRequest(action, opts, opts.onUpdate ?? null);
+        });
     }
 
     // =========================================================================
@@ -643,7 +696,7 @@ export class NWorker {
      *
      * @static
      * @async
-     * @method request
+     * @method requestWorker
      *
      * @param {string} action - Nom de l'action à exécuter.
      * @param {Object} [params={}] - Paramètres d'entrée transmis à l'action (peut contenir `params.timeout`).
@@ -652,18 +705,18 @@ export class NWorker {
      * @returns {Promise<{ id?: string, action: string, params: any, result: any, error?: any, success?: boolean, code?: string }>} Résultat de la requête.
      *
      * @example <caption>Exemple 1 : Appel direct d'une action avec délai par défaut (30s)</caption>
-     * const res = await NWorker.request('sum', { list: [1, 2, 3, 4] });
+     * const res = await NWorker.requestWorker('sum', { list: [1, 2, 3, 4] });
      * console.log(res.result); // 10
      *
      * @example <caption>Exemple 2 : Appel avec timeout personnalisé et suivi de progression</caption>
-     * const res = await NWorker.request(
+     * const res = await NWorker.requestWorker(
      *     'download',
      *     { url: 'https://example.com/file' },
      *     (step) => console.log('Progression :', step.result),
      *     15000 // 15 secondes max
      * );
      */
-    static async request(action, params = {}, onUpdate = null, timeout = null) {
+    static async requestWorker(action, params = {}, onUpdate = null, timeout = null) {
         const id = NWorker.#uid('req_');
         const hasUpdateHandler = typeof onUpdate === 'function';
         const timeoutMs = (typeof timeout === 'number' && timeout >= 0)
@@ -671,10 +724,59 @@ export class NWorker {
             : ((NJson.isPlainObject(params) && typeof params.timeout === 'number' && params.timeout >= 0)
                 ? params.timeout
                 : 30000);
+        const requestStartedAt = Date.now();
+        const getRemainingTimeout = () => timeoutMs > 0
+            ? Math.max(0, timeoutMs - (Date.now() - requestStartedAt))
+            : 0;
+        const buildTimeoutResponse = (requestParams, message) => ({
+            success: false,
+            code: 'ERR_TIMEOUT',
+            error: 'WORKER_TIMEOUT',
+            id,
+            action,
+            params: requestParams,
+            result: {
+                error: 'WORKER_TIMEOUT',
+                message
+            }
+        });
 
         // Attendre la fin du démarrage / handshake ping si le worker est en cours d'initialisation
         if (NWorker.#initPromise) {
-            await NWorker.#initPromise;
+            if (timeoutMs > 0) {
+                const remainingTimeout = getRemainingTimeout();
+                if (remainingTimeout === 0) {
+                    return buildTimeoutResponse(params, `Délai d'attente dépassé (${timeoutMs}ms) pendant l'initialisation du worker.`);
+                }
+
+                let initTimer = null;
+                let initTimedOut = false;
+                try {
+                    await Promise.race([
+                        NWorker.#initPromise,
+                        new Promise((resolve) => {
+                            initTimer = setTimeout(() => {
+                                initTimedOut = true;
+                                resolve(false);
+                            }, remainingTimeout);
+                        })
+                    ]);
+                } finally {
+                    if (initTimer) {
+                        clearTimeout(initTimer);
+                    }
+                }
+                if (initTimedOut) {
+                    return buildTimeoutResponse(params, `Délai d'attente dépassé (${timeoutMs}ms) pendant l'initialisation du worker.`);
+                }
+            } else {
+                await NWorker.#initPromise;
+            }
+        }
+
+        const executionTimeoutMs = getRemainingTimeout();
+        if (timeoutMs > 0 && executionTimeoutMs === 0) {
+            return buildTimeoutResponse(params, `Délai d'attente dépassé (${timeoutMs}ms) avant l'exécution de l'action "${action}".`);
         }
 
         // 1. Mode repli local : pas de Web Worker natif disponible
@@ -695,20 +797,19 @@ export class NWorker {
                 };
             }
 
+            let timer = null;
             try {
-                let timer = null;
                 const execPromise = NWorker.#executeHandler(action, rawParams);
-                const execution = timeoutMs > 0
+                const execution = executionTimeoutMs > 0
                     ? await Promise.race([
                         execPromise,
                         new Promise((_, rejectTimeout) => {
                             timer = setTimeout(() => {
                                 rejectTimeout(new Error('TIMEOUT'));
-                            }, timeoutMs);
+                            }, executionTimeoutMs);
                         })
                     ])
                     : await execPromise;
-                if (timer) clearTimeout(timer);
 
                 if (!execution.found) {
                     NLog.warn(`NWorker: Action "${action}" non enregistrée ou invalide.`);
@@ -739,18 +840,10 @@ export class NWorker {
                         action,
                         timeout: timeoutMs
                     });
-                    return {
-                        success: false,
-                        code: 'ERR_TIMEOUT',
-                        error: 'WORKER_TIMEOUT',
-                        id,
-                        action,
-                        params: cleanParams,
-                        result: {
-                            error: 'WORKER_TIMEOUT',
-                            message: `Délai d'attente dépassé (${timeoutMs}ms) pour l'action locale "${action}".`
-                        }
-                    };
+                    return buildTimeoutResponse(
+                        cleanParams,
+                        `Délai d'attente dépassé (${timeoutMs}ms) pour l'action locale "${action}".`
+                    );
                 }
                 NLog.error(`NWorker: Erreur lors de l'exécution locale de l'action "${action}".`, {
                     code: 'WORKER_REQUEST_ERROR',
@@ -767,6 +860,10 @@ export class NWorker {
                         message: err?.message ?? String(err)
                     }
                 };
+            } finally {
+                if (timer) {
+                    clearTimeout(timer);
+                }
             }
         }
 
@@ -823,22 +920,14 @@ export class NWorker {
                     action,
                     timeout: timeoutMs
                 });
-                safeResolve({
-                    success: false,
-                    code: 'ERR_TIMEOUT',
-                    error: 'WORKER_TIMEOUT',
-                    id,
-                    action,
+                safeResolve(buildTimeoutResponse(
                     params,
-                    result: {
-                        error: 'WORKER_TIMEOUT',
-                        message: `Délai d'attente dépassé (${timeoutMs}ms) pour l'action "${action}".`
-                    }
-                });
+                    `Délai d'attente dépassé (${timeoutMs}ms) pour l'action "${action}".`
+                ));
             };
 
-            if (timeoutMs > 0) {
-                timer = setTimeout(triggerTimeout, timeoutMs);
+            if (executionTimeoutMs > 0) {
+                timer = setTimeout(triggerTimeout, executionTimeoutMs);
             }
 
             const requestEntry = {
@@ -851,7 +940,12 @@ export class NWorker {
                 refreshTimer: () => {
                     if (timer && timeoutMs > 0) {
                         clearTimeout(timer);
-                        timer = setTimeout(triggerTimeout, timeoutMs);
+                        const remainingTimeout = getRemainingTimeout();
+                        if (remainingTimeout === 0) {
+                            triggerTimeout();
+                            return;
+                        }
+                        timer = setTimeout(triggerTimeout, remainingTimeout);
                         requestEntry.timer = timer;
                     }
                 }
@@ -975,8 +1069,7 @@ export class NWorker {
 
     /**
      * Traite une requête inverse émise par le Worker vers le thread principal.
-     * Délègue l'exécution à `document.body._nwindow.requestMain(action, params, onUpdate)`
-     * et renvoie le résultat ou l'erreur au Worker via `postMessage`.
+     * Exécute le handler enregistré dans `#handlers` et renvoie le résultat ou l'erreur au Worker via `postMessage`.
      *
      * @private
      * @static
@@ -1003,8 +1096,8 @@ export class NWorker {
             : { value: data.params };
         const cleanParams = { ...rawParams };
 
-        const onUpdate = hasUpdateHandler
-            ? (stepResult) => {
+        if (hasUpdateHandler) {
+            rawParams.onUpdate = (stepResult) => {
                 NWorker.#worker?.postMessage({
                     id,
                     action,
@@ -1013,31 +1106,30 @@ export class NWorker {
                     reverseResponse: true,
                     keep: true
                 });
-            }
-            : null;
+            };
+        }
 
         try {
-            const nwindow = typeof document !== 'undefined' ? document.body?._nwindow : null;
-            if (!nwindow || typeof nwindow.requestMain !== 'function') {
+            const execution = await NWorker.#executeHandler(action, rawParams);
+            if (!execution.found) {
                 NWorker.#worker?.postMessage({
                     id,
                     action,
                     params: cleanParams,
                     result: {
                         error: 'MAIN_ACTION_NOT_HANDLED',
-                        message: `Action "${action}" non gérée : document.body._nwindow.requestMain indisponible.`
+                        message: `Action "${action}" non enregistrée ou invalide.`
                     },
                     reverseResponse: true,
                     keep: false
                 });
                 return;
             }
-            const result = await nwindow.requestMain(action, rawParams, onUpdate);
             NWorker.#worker?.postMessage({
                 id,
                 action,
                 params: cleanParams,
-                result,
+                result: execution.result,
                 reverseResponse: true,
                 keep: false
             });
@@ -1144,9 +1236,7 @@ export class NWorker {
     // =========================================================================
 
     /**
-     * Envoie une requête du Worker vers le thread principal et attend la réponse.
-     * Protégée par un délai d'attente configurable (timeout, 30s par défaut).
-     * À appeler UNIQUEMENT depuis le contexte d'un Web Worker.
+     * Envoie une requête vers le thread principal et attend la réponse, depuis un Web Worker ou directement depuis le thread principal.
      *
      * @static
      * @async
@@ -1167,19 +1257,102 @@ export class NWorker {
      * }, 15000);
      */
     static async requestMain(action, params = {}, onUpdate = null, timeout = null) {
-        if (typeof self === 'undefined' || typeof self._NWorkerRequestMain !== 'function') {
-            return {
-                success: false,
-                code: 'NOT_IN_WORKER',
-                action,
-                params,
-                result: {
-                    error: 'NOT_IN_WORKER',
-                    message: 'requestMain() doit être appelé depuis un Web Worker.'
-                }
-            };
+        if (typeof self !== 'undefined' && typeof self._NWorkerRequestMain === 'function') {
+            return self._NWorkerRequestMain(action, params, onUpdate, timeout);
         }
-        return self._NWorkerRequestMain(action, params, onUpdate, timeout);
+
+        const id = NWorker.#uid('rev_');
+        const rawParams = NJson.isPlainObject(params) ? params : { value: params };
+        const cleanParams = { ...rawParams };
+
+        const timeoutMs = (typeof timeout === 'number' && timeout >= 0)
+            ? timeout
+            : ((NJson.isPlainObject(params) && typeof params.timeout === 'number' && params.timeout >= 0)
+                ? params.timeout
+                : 30000);
+
+        return new Promise((resolve) => {
+            let settled = false;
+            let timer = null;
+
+            const safeResolve = (val) => {
+                if (settled) return;
+                settled = true;
+                if (timer) {
+                    clearTimeout(timer);
+                    timer = null;
+                }
+                resolve(val);
+            };
+
+            const triggerTimeout = () => {
+                NLog.warn(`NWorker [MainContext]: Délai d'attente dépassé (${timeoutMs}ms) pour requestMain("${action}").`, {
+                    code: 'ERR_TIMEOUT',
+                    id,
+                    action,
+                    timeout: timeoutMs
+                });
+                safeResolve({
+                    success: false,
+                    code: 'ERR_TIMEOUT',
+                    error: 'MAIN_TIMEOUT',
+                    id,
+                    action,
+                    params: cleanParams,
+                    result: {
+                        error: 'MAIN_TIMEOUT',
+                        message: `Délai d'attente dépassé (${timeoutMs}ms) pour la requête vers le Main "${action}".`
+                    }
+                });
+            };
+
+            if (timeoutMs > 0) {
+                timer = setTimeout(triggerTimeout, timeoutMs);
+            }
+
+            if (typeof onUpdate === 'function') {
+                rawParams.onUpdate = (stepResult) => {
+                    if (settled) return;
+                    if (timer && timeoutMs > 0) {
+                        clearTimeout(timer);
+                        timer = setTimeout(triggerTimeout, timeoutMs);
+                    }
+                    onUpdate({ id, action, params: cleanParams, result: stepResult });
+                };
+            }
+
+            NWorker.#executeHandler(action, rawParams)
+                .then((execution) => {
+                    if (!execution.found) {
+                        safeResolve({
+                            success: false,
+                            code: 'MAIN_ACTION_NOT_HANDLED',
+                            id,
+                            action,
+                            params: cleanParams,
+                            result: {
+                                error: 'MAIN_ACTION_NOT_HANDLED',
+                                message: `Action "${action}" non enregistrée ou invalide.`
+                            }
+                        });
+                        return;
+                    }
+                    safeResolve({ id, action, params: cleanParams, result: execution.result });
+                })
+                .catch((err) => {
+                    safeResolve({
+                        success: false,
+                        code: 'MAIN_REQUEST_ERROR',
+                        id,
+                        action,
+                        params: cleanParams,
+                        result: {
+                            error: 'MAIN_REQUEST_ERROR',
+                            message: err?.message ?? String(err)
+                        }
+                    });
+                });
+        });
     }
 
     // =========================================================================
@@ -1291,31 +1464,11 @@ export class NWorker {
                 // Handshake
                 if (id === 'ping' && action === 'ping') {
                     try {
-                        if (NJson.isPlainObject(data.params)) {
-                            NConfig.configure(data.params);
+                        if (NJson.has(data, ['params', 'config'])) {
+                            NConfig.configure(NJson.getObject(data, ['params', 'config'], {}));
                         }
-
-                        const baseUrl = NConfig.getString('baseUrl', null);
-                        NNetwork.configure({
-                            baseUrl,
-                            driver: 'auto',
-                            timeout: 30000,
-                            modulusLength: 4096,
-                            cryptoHash: 'SHA-1'
-                        });
-
-                        const idb = new NIndexedDB();
-                        await idb.open();
-
-                        const sqlOpt = NConfig.getObject('sql', null);
-                        if (sqlOpt) {
-                            const sql = new NSql();
-                            await sql.init(sqlOpt);
-                        }
-
-                        const langOpt = NConfig.getObject('language', null);
-                        if (langOpt) {
-                            await NLang.init(langOpt);
+                        if (NJson.has(data, ['params', 'language'])) {
+                            NLang.configure(NJson.getObject(data, ['params', 'language'], {}));
                         }
                     } catch (err) {
                         NLog.error('NWorker [WorkerContext]: Échec lors de l\'initialisation au ping.', {

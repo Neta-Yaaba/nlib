@@ -23,13 +23,13 @@ import { NInputText } from './NInputText.js';
  * @see NPopup
  *
  * @example <caption>Exemple 1 : Sélecteur de couleur avec valeur initiale</caption>
- * const accent = new NInputColor({
+ * const accent = NInputColor.create({
  *     label: 'Couleur principale',
  *     value: '#395a86'
  * });
  *
  * @example <caption>Exemple 2 : Sélecteur avec écoute des changements</caption>
- * const bgColor = new NInputColor({ label: 'Arrière-plan' });
+ * const bgColor = NInputColor.create({ label: 'Arrière-plan' });
  * bgColor.on('valuechange', (ev) => console.log(ev.detail.value));
  */
 export class NInputColor extends NInputText {
@@ -52,18 +52,41 @@ export class NInputColor extends NInputText {
     /**
      * Crée une nouvelle instance `NInputColor`.
      *
+    /**
+     * Crée une instance brute de `NInputColor` sans initialisation.
+     *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Instanciation simple</caption>
+     * const colorInput = NInputColor.create({ label: 'Couleur' });
+     *
+     * @example <caption>Exemple 2 : Instanciation avec couleur initiale</caption>
+     * const colorInput = NInputColor.create({ label: 'Thème', value: '#2563eb' });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le champ couleur, sa pastille et son panneau de sélection.
+     *
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
      * @param {Object} [options.colorPanelOptions] - Options transmises à `NColorPanel`.
      * @param {Object} [options.popupOptions] - Options transmises à `NPopup`.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instanciation simple</caption>
-     * const colorInput = new NInputColor({ label: 'Couleur' });
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const colorInput = NInputColor.create({ label: 'Couleur' });
      *
-     * @example <caption>Exemple 2 : Instanciation avec couleur initiale</caption>
-     * const colorInput = new NInputColor({ label: 'Thème', value: '#2563eb' });
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputColor extends NInputColor {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -76,7 +99,7 @@ export class NInputColor extends NInputText {
             ...textOpts
         } = opts;
 
-        super({
+        super.init({
             placeholder,
             ...textOpts
         });
@@ -116,7 +139,7 @@ export class NInputColor extends NInputText {
     // =========================================================================
 
     #initPopupAndPanel(colorPanelOptions, popupOptions, initialValue) {
-        this.#colorPanelTag = new NColorPanel({
+        this.#colorPanelTag = NColorPanel.create({
             ...colorPanelOptions,
             ...(initialValue !== undefined && initialValue !== null ? { value: initialValue } : {})
         });
@@ -130,7 +153,7 @@ export class NInputColor extends NInputText {
         };
         this.#colorPanelTag.on('valuechange', this.#onPanelChangeHandler);
 
-        this.#colorPopupTag = new NPopup({
+        this.#colorPopupTag = NPopup.create({
             classes: ['n-inputcolor__popup'],
             indexedTag: this.getStyleContainerTag() || this.#swatchButtonTag,
             actionTag: this.#swatchButtonTag,
@@ -380,7 +403,6 @@ export class NInputColor extends NInputText {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * colorInput.destroy();
-     * console.log(colorInput.isDestroyed); // true
      */
     destroy() {
         if (this.#swatchButtonTag && this.#onSwatchClickHandler) {
@@ -397,6 +419,22 @@ export class NInputColor extends NInputText {
         this.#colorPanelTag = null;
         this.#colorPopupTag = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputColor`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputColor} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const colorInput = NInputColor.create({ label: 'Couleur' });
+     *
+     * @example <caption>Exemple 2 : Création avec valeur initiale</caption>
+     * const colorInput = NInputColor.create({ label: 'Thème', value: '#2563eb' });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

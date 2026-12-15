@@ -18,7 +18,7 @@ import { NDialog } from './NDialog.js';
  * @see NSignaturePad
  *
  * @example <caption>Exemple 1 : Création directe avec callback</caption>
- * const dialog = new NSignatureDialog({
+ * const dialog = NSignatureDialog.create({
  *     responseFunction: (dataUrl) => console.log('Signature :', dataUrl)
  * });
  *
@@ -56,60 +56,62 @@ export class NSignatureDialog extends NDialog {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NSignatureDialog`.
+     * Crée une instance brute de `NSignatureDialog` sans initialisation.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
-     * @param {Function|null} [options.responseFunction=null] - Callback appelé avec la Data URL confirmée.
-     * @param {Object} [options.padOptions] - Options transmises à `NSignaturePad`.
-     * @param {string|null} [options.value] - Signature initiale transmise à `NSignaturePad`.
-     * @param {'draw'|'type'|'upload'} [options.mode] - Mode initial du `NSignaturePad`.
-     * @param {string} [options.color] - Couleur initiale du `NSignaturePad`.
-     * @param {string} [options.font] - Police calligraphique initiale du `NSignaturePad`.
      *
      * @example <caption>Exemple 1 : Instanciation standard</caption>
-     * const dialog = new NSignatureDialog();
+     * const dialog = NSignatureDialog.create();
      *
-     * @example <caption>Exemple 2 : Instanciation en mode saisie</caption>
-     * const dialog = new NSignatureDialog({
-     *     mode: NSignaturePad.MODES.TYPE,
-     *     color: '#1d4ed8'
-     * });
+     * @example <caption>Exemple 2 : Instanciation avec titre</caption>
+     * const dialog = NSignatureDialog.create({ title: 'Signer le contrat' });
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le dialogue, le composant `NSignaturePad` et ses écouteurs.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const dialog = NSignatureDialog.create();
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomSignatureDialog extends NSignatureDialog {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
 
-        const {
-            responseFunction = null,
-            padOptions = {},
-            value,
-            mode,
-            color,
-            font,
-            ...dialogOpts
-        } = opts;
-
-        super({
+        super.init({
             url: NSignatureDialog.DEFAULT_ROUTE,
-            sizeMax: true,
-            headerTitle: 'Signature',
-            headerBackButton: true,
-            ...dialogOpts
+            ...opts
         });
 
         this.addClass('n-signaturedialog');
-        this.setTitle(dialogOpts.title || dialogOpts.headerTitle || 'Signature');
-        this.setResponseFunction(responseFunction);
 
-        this.#signaturePad = new NSignaturePad({
-            ...padOptions,
-            ...(value !== undefined ? { value } : {}),
-            ...(mode !== undefined ? { mode } : {}),
-            ...(color !== undefined ? { color } : {}),
-            ...(font !== undefined ? { font } : {})
-        });
+        if (this.#signaturePad) {
+            return;
+        }
+
+        const title = this.getTitle() || 'Signature';
+        this.setSizeMaxMode(true);
+        this.enableHeader(true);
+        this.enableHeaderBackButton(true);
+        this.enableHeaderTitle(true);
+        this.setTitle(title);
+        this.setHeaderTitle(title);
+
+        this.#signaturePad = NSignaturePad.create();
         this.getBodyTag()?.append(this.#signaturePad);
 
         this.#onPadConfirmHandler = (ev) => {
@@ -266,7 +268,6 @@ export class NSignatureDialog extends NDialog {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * dialog.destroy();
-     * console.log(dialog.isDestroyed); // true
      */
     destroy() {
         if (this.#signaturePad && this.#onPadConfirmHandler) {
@@ -305,8 +306,8 @@ export class NSignatureDialog extends NDialog {
     /**
      * Fabrique statique créant une instance `NSignatureDialog`.
      *
-     * @param {Object} [params={}] - Paramètres transmis au constructeur.
-     * @returns {NSignatureDialog}
+     * @param {Object|string} [params={}] - Paramètres transmis à `init()`.
+     * @returns {NSignatureDialog|null}
      *
      * @example <caption>Exemple 1 : Création via fabrique</caption>
      * const dialog = NSignatureDialog.create();
@@ -315,9 +316,7 @@ export class NSignatureDialog extends NDialog {
      * const dialog = NSignatureDialog.create({ responseFunction: (url) => console.log(url) });
      */
     static create(params = {}) {
-        const opts = params && typeof params === 'object' ? { ...params } : {};
-        opts.isNew = true;
-        return new this(opts);
+        return super.create(params);
     }
 }
 

@@ -3,14 +3,14 @@ import { NButton, NRadioBox, NRadioButton, NTag } from '../../../index.js';
 
 describe('NRadioButton (dom/elements/NRadioButton.js)', () => {
     it('hérite de NButton, intègre une NRadioBox et gère la sélection de groupe', () => {
-        const container = new NTag('div').mount(document.body);
-        const r1 = new NRadioButton({
+        const container = NTag.create('div').mount(document.body);
+        const r1 = NRadioButton.create({
             text: 'Gratuit',
             name: 'plan',
             value: 'free',
             checked: true
         }).mount(container);
-        const r2 = new NRadioButton({
+        const r2 = NRadioButton.create({
             text: 'Pro',
             name: 'plan',
             value: 'pro'
@@ -46,7 +46,7 @@ describe('NRadioButton (dom/elements/NRadioButton.js)', () => {
     });
 
     it('positionne la NRadioBox (left, right, top, bottom) même après mise à jour du bouton', () => {
-        const btn = new NRadioButton({
+        const btn = NRadioButton.create({
             text: 'Option',
             radioPosition: 'left'
         });

@@ -228,6 +228,13 @@ describe('NFile (filesystem/NFile.js)', () => {
             const cfg = await NFile.readJson('test_nfile/cfg.json');
             assert.deepEqual(cfg, { theme: 'dark' });
             assert.equal(await NFile.readText('test_nfile/absent.txt', { fallback: 'vide' }), 'vide');
+            assert.deepEqual(
+                await NFile.readJson('test_nfile/absent.json', { fallback: { theme: 'light' } }),
+                { theme: 'light' }
+            );
+            const cfgBuffer = await NFile.read('test_nfile/cfg.json', { format: 'arrayBuffer' });
+            assert.equal(cfgBuffer instanceof ArrayBuffer, true);
+            assert.equal(cfgBuffer.byteLength > 0, true);
 
             const statInfo = await NFile.stat('test_nfile/cfg.json');
             assert.equal(statInfo !== null, true);
@@ -248,6 +255,17 @@ describe('NFile (filesystem/NFile.js)', () => {
 
             const noOverwrite = await NFile.writeText('test_nfile/log.txt', 'autre', { overwrite: false });
             assert.equal(noOverwrite, null);
+
+            const renamed1 = await NFile.writeText('test_nfile/log.txt', 'v2', { autoRename: true });
+            assert.equal(renamed1 !== null, true);
+            assert.equal(renamed1.path, 'test_nfile/log_1.txt');
+            const renamed2 = await NFile.writeText('test_nfile/log.txt', 'v3', { autoRename: true });
+            assert.equal(renamed2 !== null, true);
+            assert.equal(renamed2.path, 'test_nfile/log_2.txt');
+            assert.equal(await NFile.readText('test_nfile/log_1.txt'), 'v2');
+            assert.equal(await NFile.readText('test_nfile/log_2.txt'), 'v3');
+            await NFile.delete('test_nfile/log_1.txt');
+            await NFile.delete('test_nfile/log_2.txt');
 
             const copyInfo = await NFile.copy('test_nfile/log.txt', 'test_nfile/log_copy.txt');
             assert.equal(copyInfo !== null, true);
@@ -287,5 +305,24 @@ describe('NFile (filesystem/NFile.js)', () => {
             await NFile.delete('test_nfile/log.txt');
             await NFile.delete('test_nfile/log_ren.txt');
         }
+    });
+
+    it('convertit un Blob ou un File en URL objet avec toUrl()', () => {
+        const blob = new Blob(['Bonjour'], { type: 'text/plain' });
+        const blobUrl = NFile.toUrl(blob);
+        assert.equal(typeof blobUrl, 'string');
+        assert.equal(blobUrl.startsWith('blob:'), true);
+        URL.revokeObjectURL(blobUrl);
+
+        if (typeof File !== 'undefined') {
+            const file = new File(['contenu'], 'note.txt', { type: 'text/plain' });
+            const fileUrl = NFile.toUrl(file);
+            assert.equal(typeof fileUrl, 'string');
+            assert.equal(fileUrl.startsWith('blob:'), true);
+            URL.revokeObjectURL(fileUrl);
+        }
+
+        assert.equal(NFile.toUrl(null), null);
+        assert.equal(NFile.toUrl('not-a-blob'), null);
     });
 });

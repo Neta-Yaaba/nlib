@@ -3,7 +3,7 @@ import { NSelect, NTag } from '../../../index.js';
 
 describe('NSelect (dom/elements/NSelect.js)', () => {
     it('hérite de NTag, crée un select et gère options, sélection simple/multiple et clear', () => {
-        const sel = new NSelect({
+        const sel = NSelect.create({
             name: 'country',
             options: [
                 { value: 'fr', label: 'France' },
@@ -40,7 +40,7 @@ describe('NSelect (dom/elements/NSelect.js)', () => {
         sel.clearOptions();
         assert.equal(sel.element.options.length, 0);
 
-        const multi = new NSelect({
+        const multi = NSelect.create({
             multiple: true,
             options: ['js', 'css', 'html'],
             value: ['js', 'html']

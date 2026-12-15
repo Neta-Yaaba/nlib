@@ -2,16 +2,10 @@ import { describe, it, assert } from '../../../index.js';
 import { NButton, NFileOption, NOption, NPopup, NTag } from '../../../../index.js';
 
 describe('NFileOption (dom/components/items/NFileOption.js)', () => {
-    it('hérite de NOption, gère le popup d\'actions, le réordonnancement et la suppression', () => {
-        const list = new NTag({ tagName: 'div' });
-        const first = new NFileOption({
-            data: { id: 1, ITEM_TITLE: 'fichier-1.pdf', ITEM_TEXT: '120 Ko' },
-            autoMountPopup: false
-        });
-        const second = new NFileOption({
-            data: { id: 2, ITEM_TITLE: 'fichier-2.pdf', ITEM_TEXT: '340 Ko' },
-            autoMountPopup: false
-        });
+    it('hérite de NOption, gère le popup d\'actions, le réordonnancement et la suppression', async () => {
+        const list = NTag.create({ tagName: 'div' });
+        const first = NFileOption.create().setData({ id: 1, ITEM_TITLE: 'fichier-1.pdf', ITEM_TEXT: '120 Ko' });
+        const second = NFileOption.create().setData({ id: 2, ITEM_TITLE: 'fichier-2.pdf', ITEM_TEXT: '340 Ko' });
         list.append(first, second);
 
         assert.equal(first instanceof NOption, true);
@@ -50,6 +44,5 @@ describe('NFileOption (dom/components/items/NFileOption.js)', () => {
         first.destroy();
         second.destroy();
         list.destroy();
-        assert.equal(first.isDestroyed, true);
     });
 });

@@ -4,7 +4,7 @@ import { NLang } from '../../../../backend/index.js';
 
 describe('NEditText (dom/elements/NEditText.js)', () => {
     it('hérite de NTag, gère les types textuels, pattern, longueur et validation', () => {
-        const tb = new NEditText({
+        const tb = NEditText.create({
             type: 'email',
             name: 'email',
             placeholder: 'nom@exemple.com',
@@ -52,7 +52,7 @@ describe('NEditText (dom/elements/NEditText.js)', () => {
             }
         });
 
-        const tb = new NEditText().setPlaceholderTextId('emailHint');
+        const tb = NEditText.create().setPlaceholderTextId('emailHint');
         assert.equal(tb.getPlaceholderTextId(), 'emailHint');
         assert.equal(tb.getPlaceholder(), 'Votre e-mail');
         assert.equal(tb.hasClass('n-lang'), true);

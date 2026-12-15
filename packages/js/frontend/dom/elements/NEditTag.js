@@ -15,10 +15,10 @@ import { NTag } from './NTag.js';
  * @see NTag
  *
  * @example <caption>Exemple 1 : Créer un bloc div éditable</caption>
- * const editor = new NEditTag({ placeholder: 'Écrivez ici...' });
+ * const editor = NEditTag.create({ placeholder: 'Écrivez ici...' });
  *
  * @example <caption>Exemple 2 : Créer un span éditable en texte brut</caption>
- * const title = new NEditTag({ tagName: 'span', editable: 'plaintext-only', value: 'Titre' });
+ * const title = NEditTag.create({ tagName: 'span', editable: 'plaintext-only', value: 'Titre' });
  */
 export class NEditTag extends NTag {
 
@@ -48,6 +48,22 @@ export class NEditTag extends NTag {
      * Crée une nouvelle instance `NEditTag`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Création avec options</caption>
+     * const block = NEditTag.create({ tagName: 'div', placeholder: 'Saisir un commentaire' });
+     *
+     * @example <caption>Exemple 2 : Création par nom de balise</caption>
+     * const inline = NEditTag.create('span');
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise la zone éditable `contenteditable` et applique les options de configuration.
+     *
+     * @method init
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML (`'div'`, `'span'`, etc.).
      * @param {string} [options.tagName='div'] - Balise HTML racine.
      * @param {boolean|'plaintext-only'} [options.editable=true] - Mode d'édition `contenteditable`.
@@ -56,14 +72,20 @@ export class NEditTag extends NTag {
      * @param {string} [options.placeholder] - Texte indicatif affiché lorsque l'élément est vide (`data-placeholder`).
      * @param {boolean} [options.spellcheck] - Active ou désactive la vérification orthographique.
      * @param {boolean} [options.autofocus=false] - Donne le focus automatiquement.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instanciation avec options</caption>
-     * const block = new NEditTag({ tagName: 'div', placeholder: 'Saisir un commentaire' });
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CommentBox extends NEditTag {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('comment-box');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Instanciation par nom de balise</caption>
-     * const inline = new NEditTag('span');
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const ed = NEditTag.create({ tagName: 'div', placeholder: 'Écrivez ici...' });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -79,7 +101,7 @@ export class NEditTag extends NTag {
             ...tagOpts
         } = opts;
 
-        super({ ...tagOpts, tagName });
+        super.init({ ...tagOpts, tagName });
 
         this.addClass('n-edittag');
         this.setEditable(editable);
@@ -103,7 +125,7 @@ export class NEditTag extends NTag {
      * console.log(ed.editable);
      *
      * @example <caption>Exemple 2 : Vérifier le mode par défaut</caption>
-     * console.log(new NEditTag().editable); // 'true'
+     * console.log(NEditTag.create().editable); // 'true'
      */
     get editable() {
         return this.element?.contentEditable ?? this.getAttr('contenteditable') ?? 'false';
@@ -131,7 +153,7 @@ export class NEditTag extends NTag {
      * console.log(ed.value);
      *
      * @example <caption>Exemple 2 : Balise vide</caption>
-     * console.log(new NEditTag().value); // ''
+     * console.log(NEditTag.create().value); // ''
      */
     get value() {
         return this.getValue();
@@ -159,7 +181,7 @@ export class NEditTag extends NTag {
      * console.log(ed.placeholder);
      *
      * @example <caption>Exemple 2 : Sans placeholder</caption>
-     * console.log(new NEditTag().placeholder); // ''
+     * console.log(NEditTag.create().placeholder); // ''
      */
     get placeholder() {
         return this.getAttr('data-placeholder') ?? '';
@@ -187,7 +209,7 @@ export class NEditTag extends NTag {
      * console.log(ed.disabled);
      *
      * @example <caption>Exemple 2 : État par défaut</caption>
-     * console.log(new NEditTag().disabled); // false
+     * console.log(NEditTag.create().disabled); // false
      */
     get disabled() {
         return this.#disabled;
@@ -245,9 +267,6 @@ export class NEditTag extends NTag {
      * ed.setDisabled(false);
      */
     setDisabled(disabled = true) {
-        if (this.isDestroyed) {
-            return this;
-        }
         const flag = Boolean(disabled);
         this.#disabled = flag;
         this.toggleClass('n-edittag--disabled', flag);
@@ -276,7 +295,7 @@ export class NEditTag extends NTag {
      * console.log(ed.isDisabled()); // true
      *
      * @example <caption>Exemple 2 : État actif par défaut</caption>
-     * console.log(new NEditTag().isDisabled()); // false
+     * console.log(NEditTag.create().isDisabled()); // false
      */
     isDisabled() {
         return this.#disabled;
@@ -379,7 +398,7 @@ export class NEditTag extends NTag {
      * console.log(ed.getPlaceholder()); // 'Saisir...'
      *
      * @example <caption>Exemple 2 : Sans placeholder</caption>
-     * console.log(new NEditTag().getPlaceholder()); // null
+     * console.log(NEditTag.create().getPlaceholder()); // null
      */
     getPlaceholder() {
         return this.getAttr('data-placeholder');
@@ -412,7 +431,7 @@ export class NEditTag extends NTag {
      * console.log(ed.getPlaceholderTextId()); // 'editor.placeholder'
      *
      * @example <caption>Exemple 2 : Placeholder non traduit</caption>
-     * console.log(new NEditTag().getPlaceholderTextId()); // null
+     * console.log(NEditTag.create().getPlaceholderTextId()); // null
      */
     getPlaceholderTextId() {
         return this.getAttrTextId('data-placeholder');
@@ -501,6 +520,24 @@ export class NEditTag extends NTag {
             this.element.contentEditable = effective;
         }
         return this.setAttr('contenteditable', effective);
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NEditTag`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NEditTag} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création par nom de balise</caption>
+     * const ed = NEditTag.create('span');
+     *
+     * @example <caption>Exemple 2 : Création avec options</caption>
+     * const ed = NEditTag.create({ tagName: 'div', placeholder: 'Saisir...' });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

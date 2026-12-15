@@ -27,7 +27,7 @@ import { NInputFiles } from './NInputFiles.js';
  * @see NImageEditorDialog
  *
  * @example <caption>Exemple 1 : Champ image avec aperçu et zone d'indication</caption>
- * const avatar = new NInputImage({
+ * const avatar = NInputImage.create({
  *     label: 'Photo de profil',
  *     imageHint: 'Cliquez pour choisir une image',
  *     optionButton: true,
@@ -35,7 +35,7 @@ import { NInputFiles } from './NInputFiles.js';
  * });
  *
  * @example <caption>Exemple 2 : Champ image initialisé avec une URL</caption>
- * const cover = new NInputImage({
+ * const cover = NInputImage.create({
  *     label: 'Couverture',
  *     value: '/images/cover.jpg'
  * });
@@ -67,28 +67,48 @@ export class NInputImage extends NInputFiles {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance `NInputImage`.
+     * Crée une instance brute de `NInputImage` sans initialisation.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
-     * @param {boolean|string} [options.imageHint=false] - Active la zone d'indication (ou définit directement son texte).
-     * @param {boolean} [options.optionButton=false] - Active le bouton d'action sur l'aperçu.
-     * @param {boolean} [options.popupOptions=false] - Active le menu contextuel `NPopup` (Choisir, Modifier, Supprimer).
-     * @param {string} [options.typeFiles='image/*'] - Types MIME acceptés.
-     * @param {number} [options.maxFile=1] - Nombre maximal d'images.
      *
      * @example <caption>Exemple 1 : Instanciation simple</caption>
-     * const imgInput = new NInputImage({ label: 'Logo' });
+     * const imgInput = NInputImage.create({ label: 'Logo' });
      *
      * @example <caption>Exemple 2 : Instanciation complète avec menu d'options</caption>
-     * const imgInput = new NInputImage({
+     * const imgInput = NInputImage.create({
      *     label: 'Avatar',
      *     imageHint: 'Ajouter une photo',
      *     optionButton: true,
      *     popupOptions: true
      * });
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le champ image, son aperçu et ses options.
+     *
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML racine.
+     * @param {boolean|string} [options.imageHint=false] - Active la zone d'indication (ou définit directement son texte).
+     * @param {boolean} [options.optionButton=false] - Active le bouton d'action sur l'aperçu.
+     * @param {boolean} [options.popupOptions=false] - Active le menu contextuel `NPopup` (Choisir, Modifier, Supprimer).
+     * @param {string} [options.typeFiles='image/*'] - Types MIME acceptés.
+     * @param {number} [options.maxFile=1] - Nombre maximal d'images.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Initialisation par défaut</caption>
+     * const imgInput = NInputImage.create({ label: 'Logo' });
+     *
+     * @example <caption>Exemple 2 : Surcharge dans une sous-classe</caption>
+     * class CustomInputImage extends NInputImage {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -105,7 +125,7 @@ export class NInputImage extends NInputFiles {
             ...inputOpts
         } = opts;
 
-        super({
+        super.init({
             typeFiles,
             maxFile,
             filesContainer,
@@ -116,7 +136,7 @@ export class NInputImage extends NInputFiles {
         this.addClass('n-inputimage');
         this.enableStyleContainer(false);
 
-        this.#imageContainer = new NTag({
+        this.#imageContainer = NTag.create({
             tagName: 'div',
             classes: ['n-inputimage__container']
         });
@@ -129,7 +149,7 @@ export class NInputImage extends NInputFiles {
             this.getContainerTag()?.append(this.#imageContainer);
         }
 
-        this.#imageTag = new NImage({
+        this.#imageTag = NImage.create({
             classes: ['n-inputimage__image']
         });
         this.#imageContainer.append(this.#imageTag);
@@ -239,7 +259,7 @@ export class NInputImage extends NInputFiles {
     enableImageHint(enabled = true) {
         if (enabled) {
             if (!this.#imageHintTag) {
-                const hint = new NTag({
+                const hint = NTag.create({
                     tagName: 'div',
                     classes: ['n-inputimage__hint']
                 });
@@ -347,7 +367,7 @@ export class NInputImage extends NInputFiles {
     enableOptionButton(enabled = true) {
         if (enabled) {
             if (!this.#optionButtonTag) {
-                const button = new NButton({
+                const button = NButton.create({
                     classes: ['n-inputimage__option-btn'],
                     text: '⋯',
                     attrs: { 'aria-label': "Options de l'image" }
@@ -425,7 +445,7 @@ export class NInputImage extends NInputFiles {
     enablePopupOptions(enabled = true) {
         if (enabled) {
             if (!this.#popupOptionsTag) {
-                const popup = new NPopup({
+                const popup = NPopup.create({
                     classes: ['n-inputimage__popup'],
                     floatPositionX: 'leftright',
                     floatPositionY: 'bottomtop',
@@ -434,15 +454,15 @@ export class NInputImage extends NInputFiles {
                     indexedTag: this.#optionButtonTag
                 });
 
-                const chooseBtn = new NButton({
+                const chooseBtn = NButton.create({
                     classes: ['n-inputimage__popup-btn'],
                     text: 'Choisir'
                 });
-                const modifyBtn = new NButton({
+                const modifyBtn = NButton.create({
                     classes: ['n-inputimage__popup-btn'],
                     text: 'Modifier'
                 });
-                const deleteBtn = new NButton({
+                const deleteBtn = NButton.create({
                     classes: ['n-inputimage__popup-btn'],
                     text: 'Supprimer'
                 });
@@ -621,14 +641,8 @@ export class NInputImage extends NInputFiles {
             });
         }
 
-        const dialog = new NImageEditorDialog({
-            src: postData.value,
-            mimeType: postData.mimeType,
-            imageWidth: postData.targetSize,
-            imageHeight: postData.targetSize,
-            quality: postData.quality,
-            responseFunction
-        });
+        const dialog = NImageEditorDialog.create();
+        dialog.setResponseFunction(responseFunction);
         dialog.onActivate({ postData });
         dialog.show();
         return dialog;
@@ -707,7 +721,6 @@ export class NInputImage extends NInputFiles {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * imgInput.destroy();
-     * console.log(imgInput.isDestroyed); // true
      */
     destroy() {
         this.enablePopupOptions(false);
@@ -719,6 +732,22 @@ export class NInputImage extends NInputFiles {
         this.#imageContainer = null;
         this.#oldImageValue = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance `NInputImage`.
+     *
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NInputImage} Instance initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const imgInput = NInputImage.create({ label: 'Logo' });
+     *
+     * @example <caption>Exemple 2 : Création avec aperçu et menu</caption>
+     * const imgInput = NInputImage.create({ label: 'Avatar', optionButton: true, popupOptions: true });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

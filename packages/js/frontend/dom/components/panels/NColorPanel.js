@@ -22,13 +22,13 @@ import { NEditText } from '../../elements/NEditText.js';
  * @see NEditText
  *
  * @example <caption>Exemple 1 : Création d'un sélecteur de couleur</caption>
- * const picker = new NColorPanel({ value: '#395a86' });
+ * const picker = NColorPanel.create({ value: '#395a86' });
  * picker.on('valuechange', (ev) => {
  *     console.log(ev.detail.value);
  * });
  *
  * @example <caption>Exemple 2 : Sélection programmatique d'une couleur RGB</caption>
- * const picker = new NColorPanel();
+ * const picker = NColorPanel.create();
  * picker.selectPreset(123, 45, 63);
  * console.log(picker.getValue()); // '#7b2d3f'
  */
@@ -183,20 +183,42 @@ export class NColorPanel extends NTag {
      * Crée une nouvelle instance `NColorPanel`.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
-     * @param {string} [options.value='#bfebba'] - Couleur initiale au format `#rrggbb`, `#rgb` ou `rgb(r, g, b)`.
-     * @param {Array<string|{ r: number, g: number, b: number, hex?: string, testid?: string }>} [options.presets] - Liste de préréglages de couleurs.
      *
-     * @example <caption>Exemple 1 : Instanciation avec couleur initiale</caption>
-     * const panel = new NColorPanel({ value: '#3f5d4c' });
+     * @example <caption>Exemple 1 : Création avec couleur initiale</caption>
+     * const panel = NColorPanel.create({ value: '#3f5d4c' });
      *
-     * @example <caption>Exemple 2 : Instanciation avec préréglages personnalisés</caption>
-     * const panel = new NColorPanel({
+     * @example <caption>Exemple 2 : Création avec préréglages personnalisés</caption>
+     * const panel = NColorPanel.create({
      *     presets: ['#ff0000', '#00ff00', '#0000ff'],
      *     value: '#ff0000'
      * });
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le panneau sélecteur de couleur et construit son arborescence DOM.
+     *
+     * @method init
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @param {string} [options.value='#bfebba'] - Couleur initiale au format `#rrggbb`, `#rgb` ou `rgb(r, g, b)`.
+     * @param {Array<string|{ r: number, g: number, b: number, hex?: string, testid?: string }>} [options.presets] - Liste de préréglages de couleurs.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CustomColorPanel extends NColorPanel {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('custom-colorpanel');
+     *     }
+     * }
+     *
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const panel = NColorPanel.create({ value: '#395a86' });
+     */
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -207,7 +229,7 @@ export class NColorPanel extends NTag {
             ...tagOpts
         } = opts;
 
-        super({ tagName: 'div', ...tagOpts });
+        super.init({ tagName: 'div', ...tagOpts });
 
         this.addClass('n-colorpanel');
         this.#buildDom(presets);
@@ -230,14 +252,14 @@ export class NColorPanel extends NTag {
      * @private
      */
     #buildDom(presets) {
-        const rootDiv = new NTag({
+        const rootDiv = NTag.create({
             tagName: 'div',
             classes: ['n-colorpanel__root']
         });
         this.append(rootDiv);
 
         // 1. Presets
-        const presetsRow = new NTag({
+        const presetsRow = NTag.create({
             tagName: 'div',
             classes: ['n-colorpanel__presets']
         });
@@ -248,7 +270,7 @@ export class NColorPanel extends NTag {
             const preset = this.#normalizePreset(rawPreset, index);
             if (!preset) return;
 
-            const btn = new NButton({
+            const btn = NButton.create({
                 classes: ['n-colorpanel__preset'],
                 attrs: {
                     'data-testid': preset.testid,
@@ -259,9 +281,7 @@ export class NColorPanel extends NTag {
             btn.setStyle('backgroundColor', `rgb(${preset.r}, ${preset.g}, ${preset.b})`);
 
             const handler = () => {
-                if (!this.isDestroyed) {
-                    this.selectPreset(preset.r, preset.g, preset.b);
-                }
+                this.selectPreset(preset.r, preset.g, preset.b);
             };
             btn.on('click', handler);
             this.#presetHandlers.push({ button: btn, handler });
@@ -270,35 +290,35 @@ export class NColorPanel extends NTag {
         });
 
         // 2. Zone Saturation/Valeur + Teinte
-        const pickerRow = new NTag({
+        const pickerRow = NTag.create({
             tagName: 'div',
             classes: ['n-colorpanel__picker-row']
         });
         rootDiv.append(pickerRow);
 
-        this.#satValArea = new NTag({
+        this.#satValArea = NTag.create({
             tagName: 'div',
             classes: ['n-colorpanel__satval-area'],
             attrs: { 'data-testid': 'color-picker-saturation-value-area' }
         });
         pickerRow.append(this.#satValArea);
 
-        this.#satHueLayer = new NTag({
+        this.#satHueLayer = NTag.create({
             tagName: 'div',
             classes: ['n-colorpanel__satval-layer', 'n-colorpanel__satval-hue']
         });
         this.#satHueLayer.setStyle('backgroundColor', 'rgb(26, 255, 0)');
 
-        const satWhiteLayer = new NTag({
+        const satWhiteLayer = NTag.create({
             tagName: 'div',
             classes: ['n-colorpanel__satval-layer', 'n-colorpanel__satval-white']
         });
-        const satBlackLayer = new NTag({
+        const satBlackLayer = NTag.create({
             tagName: 'div',
             classes: ['n-colorpanel__satval-layer', 'n-colorpanel__satval-black']
         });
 
-        this.#satValPointer = new NTag({
+        this.#satValPointer = NTag.create({
             tagName: 'div',
             classes: ['n-colorpanel__pointer', 'n-colorpanel__satval-pointer'],
             attrs: {
@@ -319,14 +339,14 @@ export class NColorPanel extends NTag {
 
         this.#satValArea.append(this.#satHueLayer, satWhiteLayer, satBlackLayer, this.#satValPointer);
 
-        this.#hueSlider = new NTag({
+        this.#hueSlider = NTag.create({
             tagName: 'div',
             classes: ['n-colorpanel__hue-slider'],
             attrs: { 'data-testid': 'color-picker-hue-slider' }
         });
         pickerRow.append(this.#hueSlider);
 
-        this.#huePointer = new NTag({
+        this.#huePointer = NTag.create({
             tagName: 'div',
             classes: ['n-colorpanel__pointer', 'n-colorpanel__hue-pointer'],
             attrs: {
@@ -347,26 +367,26 @@ export class NColorPanel extends NTag {
         this.#hueSlider.append(this.#huePointer);
 
         // 3. Aperçu + Champ HEX
-        const bottomRow = new NTag({
+        const bottomRow = NTag.create({
             tagName: 'div',
             classes: ['n-colorpanel__bottom-row']
         });
         rootDiv.append(bottomRow);
 
-        this.#colorPreview = new NTag({
+        this.#colorPreview = NTag.create({
             tagName: 'div',
             classes: ['n-colorpanel__preview']
         });
         this.#colorPreview.setStyle('backgroundColor', 'rgb(191, 235, 186)');
         bottomRow.append(this.#colorPreview);
 
-        const hexWrapper = new NTag({
+        const hexWrapper = NTag.create({
             tagName: 'div',
             classes: ['n-colorpanel__hex-wrapper']
         });
         bottomRow.append(hexWrapper);
 
-        this.#hexInput = new NEditText({
+        this.#hexInput = NEditText.create({
             type: 'text',
             classes: ['n-colorpanel__hex-input'],
             maxLength: 7,
@@ -424,7 +444,7 @@ export class NColorPanel extends NTag {
      */
     #bindEvents() {
         this.#onHexInputHandler = () => {
-            if (this.isDestroyed || !this.#hexInput) return;
+            if (!this.#hexInput) return;
             const raw = NStr.trim(this.#hexInput.getValue());
             const rgb = this.hexToRgb(raw);
             if (!rgb) return;
@@ -437,7 +457,6 @@ export class NColorPanel extends NTag {
         const areaEl = this.#satValArea?.element;
         if (areaEl) {
             this.#onSatValPointerDown = (evt) => {
-                if (this.isDestroyed) return;
                 if (typeof areaEl.setPointerCapture === 'function' && evt.pointerId !== undefined) {
                     try {
                         areaEl.setPointerCapture(evt.pointerId);
@@ -464,7 +483,6 @@ export class NColorPanel extends NTag {
         const hueEl = this.#hueSlider?.element;
         if (hueEl) {
             this.#onHuePointerDown = (evt) => {
-                if (this.isDestroyed) return;
                 if (typeof hueEl.setPointerCapture === 'function' && evt.pointerId !== undefined) {
                     try {
                         hueEl.setPointerCapture(evt.pointerId);
@@ -947,7 +965,6 @@ export class NColorPanel extends NTag {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * panel.destroy();
-     * console.log(panel.isDestroyed); // true
      */
     destroy() {
         for (const { button, handler } of this.#presetHandlers) {
@@ -980,6 +997,24 @@ export class NColorPanel extends NTag {
         this.#hexInput = null;
 
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NColorPanel`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NColorPanel} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création avec couleur</caption>
+     * const panel = NColorPanel.create({ value: '#395a86' });
+     *
+     * @example <caption>Exemple 2 : Création par défaut</caption>
+     * const panel = NColorPanel.create();
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

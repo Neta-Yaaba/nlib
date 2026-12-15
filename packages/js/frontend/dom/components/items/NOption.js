@@ -20,12 +20,12 @@ import { NItem } from './NItem.js';
  * @see NImage
  *
  * @example <caption>Exemple 1 : Création et affichage de données</caption>
- * const option = new NOption({
+ * const option = NOption.create({
  *     data: { ID: 1, ITEM_IMAGE: '/img/user.png', ITEM_TITLE: 'Alice', ITEM_TEXT: 'Administrateur' }
  * });
  *
  * @example <caption>Exemple 2 : Mise à jour via displayData()</caption>
- * const option = new NOption();
+ * const option = NOption.create();
  * option.displayData({ ITEM_TITLE: 'Facture #42', ITEM_VALUE: '42', ITEM_TEXT: 'Payée' });
  */
 export class NOption extends NItem {
@@ -84,62 +84,73 @@ export class NOption extends NItem {
      * Crée une nouvelle instance `NOption`.
      *
      * @constructor
-     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
-     * @param {string|null} [options.defaultImage] - URL d'image de repli en cas d'erreur de chargement.
      *
-     * @example <caption>Exemple 1 : Instanciation avec données initiales</caption>
-     * const option = new NOption({
-     *     data: { ID: 10, ITEM_TITLE: 'Document', ITEM_TEXT: 'PDF · 1.2 Mo' }
-     * });
+     * @example <caption>Exemple 1 : Création avec données</caption>
+     * const option = NOption.create().setData({ ID: 10, ITEM_TITLE: 'Document', ITEM_TEXT: 'PDF · 1.2 Mo' });
      *
-     * @example <caption>Exemple 2 : Instanciation avec image de repli</caption>
-     * const option = new NOption({ defaultImage: '/icons/image.png' });
+     * @example <caption>Exemple 2 : Création par nom de balise</caption>
+     * const option = NOption.create('li');
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise les éléments DOM de l'option (`media`, `image`, `content`, `title`, `text`).
+     *
+     * @method init
+     * @protected
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CustomOption extends NOption {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('custom-option');
+     *     }
+     * }
+     *
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const option = NOption.create('li');
+     */
+    init(options = {}) {
+        if (this.#mediaTag) {
+            return;
+        }
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
 
-        const {
-            data,
-            defaultImage = null,
-            ...itemOpts
-        } = opts;
-
-        super({ ...itemOpts, data: undefined });
+        super.init(opts);
 
         this.addClass('n-option');
         if (!this.hasAttr('tabindex')) {
             this.setAttr('tabindex', 0);
         }
 
-        const fallbackSrc = NStr.isString(defaultImage) && !NStr.isEmpty(NStr.trim(defaultImage))
-            ? NStr.trim(defaultImage)
-            : null;
-
-        this.#mediaTag = new NTag({
+        this.#mediaTag = NTag.create({
             tagName: 'div',
             classes: ['n-option__media']
         });
         this.#mediaTag.hide();
 
-        this.#imageTag = new NImage({
-            classes: ['n-option__image'],
-            fallbackSrc
+        this.#imageTag = NImage.create({
+            classes: ['n-option__image']
         });
         this.#mediaTag.append(this.#imageTag);
 
-        this.#contentTag = new NTag({
+        this.#contentTag = NTag.create({
             tagName: 'div',
             classes: ['n-option__content']
         });
 
-        this.#titleTag = new NTag({
+        this.#titleTag = NTag.create({
             tagName: 'div',
             classes: ['n-option__title']
         });
 
-        this.#textTag = new NTag({
+        this.#textTag = NTag.create({
             tagName: 'div',
             classes: ['n-option__text']
         });
@@ -149,14 +160,15 @@ export class NOption extends NItem {
         this.append(this.#mediaTag, this.#contentTag);
 
         this.#onKeyDownHandler = (ev) => {
-            if (ev?.key === 'Enter' && !this.isDestroyed && !this.isDisabled()) {
+            if (ev?.key === 'Enter' && !this.isDisabled()) {
                 this.emit('enter', { item: this, event: ev });
             }
         };
         this.on('keydown', this.#onKeyDownHandler);
 
-        if (data !== undefined) {
-            this.setData(data);
+        const currentData = this.getData();
+        if (currentData !== null && currentData !== undefined) {
+            this.displayData(currentData);
         }
     }
 
@@ -188,7 +200,7 @@ export class NOption extends NItem {
      * const content = option.getContentTag();
      *
      * @example <caption>Exemple 2 : Ajouter un badge dans le contenu</caption>
-     * option.getContentTag()?.append(new NTag({ tagName: 'span', text: 'Nouveau' }));
+     * option.getContentTag()?.append(NTag.create({ tagName: 'span', text: 'Nouveau' }));
      */
     getContentTag() {
         return this.#contentTag;
@@ -242,9 +254,6 @@ export class NOption extends NItem {
      */
     displayData(data = this.getData()) {
         super.displayData(data);
-        if (this.isDestroyed) {
-            return this;
-        }
         const record = NJson.isPlainObject(data) ? data : {};
         const image = NJson.getString(record, 'ITEM_IMAGE', '');
         const title = NJson.getString(record, 'ITEM_TITLE', '');
@@ -337,7 +346,6 @@ export class NOption extends NItem {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * option.destroy();
-     * console.log(option.isDestroyed); // true
      */
     destroy() {
         if (this.#onKeyDownHandler) {
@@ -350,6 +358,24 @@ export class NOption extends NItem {
         this.#titleTag = null;
         this.#textTag = null;
         super.destroy();
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NOption`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NOption} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const option = NOption.create().setData({ ITEM_TITLE: 'Document' });
+     *
+     * @example <caption>Exemple 2 : Création par nom de balise</caption>
+     * const option = NOption.create('li');
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

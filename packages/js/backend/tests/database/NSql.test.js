@@ -243,7 +243,7 @@ function createMockSqlJs() {
 
 describe('NSql (database/NSql.js)', () => {
     it('hérite de NObject, expose ses propriétés d\'instance et valide les entrées', async () => {
-        const db = new NSql();
+        const db = NSql.create();
         assert.equal(db instanceof NObject, true);
         assert.equal(NObject.isNObject(db), true);
         assert.equal(db.name, 'sqldb');
@@ -255,14 +255,14 @@ describe('NSql (database/NSql.js)', () => {
         assert.equal(typeof db.execute, 'function');
         assert.equal(typeof db.flushAutoSave, 'function');
 
-        const namedDb = new NSql();
-        assert.equal(await namedDb.init({ name: 'custom_db', wasmPath: 123 }), false);
+        const namedDb = NSql.create({ name: 'custom_db', wasmPath: 123 });
+        assert.equal(await namedDb.open(), false);
         assert.equal(namedDb.name, 'custom_db');
         assert.equal(namedDb.isInitialized, false);
         namedDb.destroy();
         assert.equal(namedDb.name, 'sqldb');
 
-        assert.equal(await db.init({ wasmPath: '' }), false);
+        assert.equal(await db.open(), false);
         assert.deepEqual(await db.select('SELECT 1'), []);
         assert.equal(await db.insert('items', {}), false);
         assert.equal(await db.update('items', {}, 'id = 1'), 0);
@@ -279,7 +279,7 @@ describe('NSql (database/NSql.js)', () => {
     });
 
     it('construit les clauses SQL de recherche paramétrée et de pagination', () => {
-        const db = new NSql();
+        const db = NSql.create();
         const search = db.buildSearchClause('alice paris', ['nom', 'ville']);
         assert.equal(search.where.includes("LIKE LOWER(:n_word_0) ESCAPE '\\'"), true);
         assert.equal(search.order.includes('CASE WHEN'), true);
@@ -304,7 +304,7 @@ describe('NSql (database/NSql.js)', () => {
     });
 
     it('gère scheduleAutoSave / cancelAutoSave / flushAutoSave et execute quand la base est fermée', async () => {
-        const db = new NSql();
+        const db = NSql.create();
         let saveCalled = false;
         db.on('save', () => { saveCalled = true; });
 
@@ -327,25 +327,25 @@ describe('NSql (database/NSql.js)', () => {
 
         try {
             // 1. Échec de createTables doit fermer la base et remettre isInitialized à false
-            const failDb = new NSql();
-            const failInit = await failDb.init({
+            const failDb = NSql.create({
                 name: 'fail_db',
                 wasmPath: '/assets/sql-wasm.wasm',
                 dbStructure: { broken: 'CREATE TABLE __FAIL__ (id INTEGER)' }
             });
+            const failInit = await failDb.open();
             assert.equal(failInit, false);
             assert.equal(failDb.isInitialized, false);
             assert.equal(failDb.isOpen, false);
             failDb.destroy();
 
             // 2. Initialisation avec dbBinaryData et nom trimmé
-            const db = new NSql();
             const loadedBytes = new Uint8Array([1, 2, 3, 4]);
-            const ok = await db.init({
+            const db = NSql.create({
                 name: '  shop_db  ',
                 wasmPath: '/assets/sql-wasm.wasm',
                 dbBinaryData: loadedBytes
             });
+            const ok = await db.open();
             assert.equal(ok, true);
             assert.equal(db.name, 'shop_db');
             assert.equal(db.isOpen, true);
@@ -427,8 +427,8 @@ describe('NSql (database/NSql.js)', () => {
 
         try {
             // 1. Première ouverture : sauvegarde automatique puis persistance
-            const db = new NSql();
-            assert.equal(await db.init({ name: 'persist_db', wasmPath: '/assets/sql-wasm.wasm' }), true);
+            const db = NSql.create({ name: 'persist_db', wasmPath: '/assets/sql-wasm.wasm' });
+            assert.equal(await db.open(), true);
             await db.createTable('items', 'CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT)');
             const saved = await db.flushAutoSave();
             assert.equal(saved instanceof Uint8Array, true);
@@ -444,35 +444,35 @@ describe('NSql (database/NSql.js)', () => {
             assert.equal((await NIDB.get('__nsql__:persist_db')) instanceof Uint8Array, true);
 
             // 3. Réouverture : les données persistées sont rechargées (prioritaires sur dbBinaryData)
-            const reopened = new NSql();
             const seed = new Uint8Array([9, 9, 9]);
-            assert.equal(await reopened.init({
+            const reopened = NSql.create({
                 name: 'persist_db',
                 wasmPath: '/assets/sql-wasm.wasm',
                 dbBinaryData: seed,
                 dbStructure: { other: 'CREATE TABLE other (id INTEGER PRIMARY KEY)' }
-            }), true);
+            });
+            assert.equal(await reopened.open(), true);
             assert.deepEqual(Array.from(reopened.rawDatabase.initialBytes), Array.from(stored));
             assert.equal(reopened.rawDatabase.runLog.some((sql) => sql.includes('CREATE TABLE other')), false);
             reopened.destroy();
 
             // 4. persist: false : aucune lecture ni écriture dans NIDB
             const before = mock.dataMap.size;
-            const volatile = new NSql();
-            assert.equal(await volatile.init({ name: 'volatile_db', wasmPath: '/assets/sql-wasm.wasm', persist: false }), true);
+            const volatile = NSql.create({ name: 'volatile_db', wasmPath: '/assets/sql-wasm.wasm', persist: false });
+            assert.equal(await volatile.open(), true);
             await volatile.createTable('t', 'CREATE TABLE t (id INTEGER PRIMARY KEY)');
             await volatile.flushAutoSave();
             assert.equal(mock.dataMap.size, before);
             volatile.destroy();
 
             // 5. ignorePersisted: true : ignore la base persistée au chargement tout en conservant persist
-            const fresh = new NSql();
-            assert.equal(await fresh.init({
+            const fresh = NSql.create({
                 name: 'persist_db',
                 wasmPath: '/assets/sql-wasm.wasm',
                 ignorePersisted: true,
                 dbStructure: { fresh_tbl: 'CREATE TABLE fresh_tbl (id INTEGER PRIMARY KEY)' }
-            }), true);
+            });
+            assert.equal(await fresh.open(), true);
             assert.equal(fresh.rawDatabase.initialBytes, null);
             assert.equal(fresh.rawDatabase.runLog.some((sql) => sql.includes('CREATE TABLE fresh_tbl')), true);
             fresh.destroy();

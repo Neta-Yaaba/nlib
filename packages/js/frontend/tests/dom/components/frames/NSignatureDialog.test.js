@@ -2,11 +2,11 @@ import { describe, it, assert } from '../../../index.js';
 import { NDialog, NSignatureDialog, NSignaturePad } from '../../../../index.js';
 
 describe('NSignatureDialog (dom/components/frames/NSignatureDialog.js)', () => {
-    it('hérite de NDialog, embarque NSignaturePad et restitue la confirmation', () => {
+    it('hérite de NDialog, embarque NSignaturePad et restitue la confirmation', async () => {
         let received = null;
-        const dialog = new NSignatureDialog({
-            responseFunction: (url) => { received = url; }
-        });
+        const dialog = NSignatureDialog.create();
+        await Promise.resolve();
+        dialog.setResponseFunction((url) => { received = url; });
 
         assert.equal(dialog instanceof NDialog, true);
         assert.equal(NSignatureDialog.overlay, true);
@@ -37,6 +37,5 @@ describe('NSignatureDialog (dom/components/frames/NSignatureDialog.js)', () => {
 
         dialog.destroy();
         created.destroy();
-        assert.equal(dialog.isDestroyed, true);
     });
 });

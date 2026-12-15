@@ -26,7 +26,7 @@ import { NLog } from '../log/NLog.js';
  * @classdesc Gère le stockage asynchrone IndexedDB multi-stores avec chiffrement local optionnel.
  *
  * @example <caption>Exemple 1 : Utilisation avec stores déclarés et CRUD</caption>
- * const db = new NIndexedDB({
+ * const db = NIndexedDB.create({
  *     name: 'gestpos_db',
  *     version: 1,
  *     stores: [
@@ -38,7 +38,7 @@ import { NLog } from '../log/NLog.js';
  * console.log('Produit créé avec l\'ID :', id);
  *
  * @example <caption>Exemple 2 : Chiffrement intégral au niveau de l'instance</caption>
- * const secureDb = new NIndexedDB({
+ * const secureDb = NIndexedDB.create({
  *     name: 'secure_app_db',
  *     version: 1,
  *     encryptKey: true,
@@ -50,7 +50,7 @@ import { NLog } from '../log/NLog.js';
  * console.log(item?.jwt);
  *
  * @example <caption>Exemple 3 : Chiffrement ponctuel par opération</caption>
- * const db = new NIndexedDB({ name: 'hybrid_db' });
+ * const db = NIndexedDB.create({ name: 'hybrid_db' });
  * await db.put('ntable', { id: 1, sensitiveDoc: 'secret' }, { encryptData: true, encryptKey: false });
  * await db.put('ntable', { id: 2, note: 'publique' }, { encryptKey: true, encryptData: false });
  */
@@ -163,26 +163,47 @@ export class NIndexedDB extends NObject {
      * Crée une nouvelle instance de `NIndexedDB`.
      *
      * @constructor
-     * @param {Object} [options={}] - Options de configuration de la base.
-     * @param {string} [options.name='nlib_db'] - Nom logique de la base IndexedDB.
-     * @param {number} [options.version=1] - Version du schéma (entier >= 1).
-     * @param {Array<Object>} [options.stores] - Déclaration des magasins (`stores`) et de leurs index.
-     * @param {boolean} [options.encryptKey=false] - Active le chiffrement par défaut des clés.
-     * @param {boolean} [options.encryptData=false] - Active le chiffrement par défaut des données.
      *
      * @example <caption>Exemple 1 : Instanciation avec store par défaut (`ntable`)</caption>
-     * const idb = new NIndexedDB({ name: 'my_app' });
+     * const idb = NIndexedDB.create({ name: 'my_app' });
      *
      * @example <caption>Exemple 2 : Configuration avec chiffrement intégral</caption>
-     * const secureDb = new NIndexedDB({
+     * const secureDb = NIndexedDB.create({
      *     name: 'pos_secure',
      *     version: 2,
      *     encryptKey: true,
      *     encryptData: true
      * });
      */
-    constructor(options = {}) {
+    constructor() {
         super();
+    }
+
+    /**
+     * Initialise la configuration de l'instance `NIndexedDB`.
+     *
+     * @method init
+     * @protected
+     * @param {Object} [options={}] - Options de configuration de la base.
+     * @param {string} [options.name='nlib_db'] - Nom logique de la base IndexedDB.
+     * @param {number} [options.version=1] - Version du schéma (entier >= 1).
+     * @param {Array<Object>} [options.stores] - Déclaration des magasins (`stores`) et de leurs index.
+     * @param {boolean} [options.encryptKey=false] - Active le chiffrement par défaut des clés.
+     * @param {boolean} [options.encryptData=false] - Active le chiffrement par défaut des données.
+     * @returns {void}
+     *
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class AppIndexedDB extends NIndexedDB {
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
+     * }
+     *
+     * @example <caption>Exemple 2 : Création via create() avec options</caption>
+     * const db = NIndexedDB.create({ name: 'my_app', version: 2 });
+     */
+    init(options = {}) {
+        super.init(options);
 
         const rawName = NStr.trim(NJson.getString(options, 'name', ''));
         if (!NStr.isEmpty(rawName)) {
@@ -218,7 +239,7 @@ export class NIndexedDB extends NObject {
      * console.log(NIndexedDB.isAvailable);
      *
      * @example <caption>Exemple 2 : Conditionner l'ouverture</caption>
-     * if (NIndexedDB.isAvailable) { const db = new NIndexedDB(); await db.open(); }
+     * if (NIndexedDB.isAvailable) { const db = NIndexedDB.create(); await db.open(); }
      */
     static get isAvailable() {
         return typeof indexedDB !== 'undefined';
@@ -451,7 +472,7 @@ export class NIndexedDB extends NObject {
      * @returns {void}
      *
      * @example <caption>Exemple 1 : Détruire une instance NIndexedDB</caption>
-     * const db = new NIndexedDB({ name: 'app_db' });
+     * const db = NIndexedDB.create({ name: 'app_db' });
      * db.destroy();
      * console.log(db.isOpen); // false
      *
@@ -1571,7 +1592,7 @@ export class NIndexedDB extends NObject {
      * @private
      * @method #isValidLocalCiphertext
      * @param {string} plainText - Texte source en clair.
-     * @param {any} cipherB64 - Résultat retourné par le chiffrement local.
+     * @param {any} encryptedData - Résultat retourné par le chiffrement local.
      * @returns {boolean} Statut de validité du texte chiffré.
      *
      * @example <caption>Exemple 1 : Texte chiffré valide</caption>
@@ -1580,12 +1601,12 @@ export class NIndexedDB extends NObject {
      * @example <caption>Exemple 2 : Repli en clair détecté</caption>
      * // this.#isValidLocalCiphertext('abc', 'abc') -> false
      */
-    #isValidLocalCiphertext(plainText, cipherB64) {
-        if (!NStr.isString(cipherB64) || NStr.isEmpty(cipherB64) || cipherB64 === plainText) {
-            return false;
-        }
-        const bytes = NCrypto.base64ToBytes(cipherB64);
-        return bytes.length >= 30 && bytes[0] === 0x04;
+    #isValidLocalCiphertext(plainText, encryptedData) {
+        return (
+            NStr.isString(encryptedData) &&
+            !NStr.isEmpty(encryptedData) &&
+            encryptedData !== plainText
+        );
     }
 
     /**
@@ -1776,11 +1797,11 @@ export class NIndexedDB extends NObject {
             ? NJson.stringify({ __nlib_date__: plainKey.getTime() }, { fallback: '' })
             : NJson.stringify(plainKey, { fallback: '' });
         const serialized = NStr.isEmpty(payload) ? String(plainKey) : payload;
-        const cipherB64 = await NCrypto.encryptLocal(serialized);
-        if (!this.#isValidLocalCiphertext(serialized, cipherB64)) {
+        const encryptedData = await NCrypto.encryptLocal(serialized);
+        if (!this.#isValidLocalCiphertext(serialized, encryptedData)) {
             return null;
         }
-        return `${NIndexedDB.#KEY_PREFIX}${cipherB64}`;
+        return `${NIndexedDB.#KEY_PREFIX}${encryptedData}`;
     }
 
     /**
@@ -1851,11 +1872,11 @@ export class NIndexedDB extends NObject {
         if (NStr.isEmpty(jsonStr)) {
             return null;
         }
-        const cipherB64 = await NCrypto.encryptLocal(jsonStr);
-        if (!this.#isValidLocalCiphertext(jsonStr, cipherB64)) {
+        const encryptedData = await NCrypto.encryptLocal(jsonStr);
+        if (!this.#isValidLocalCiphertext(jsonStr, encryptedData)) {
             return null;
         }
-        return `${NIndexedDB.#DATA_PREFIX}${cipherB64}`;
+        return `${NIndexedDB.#DATA_PREFIX}${encryptedData}`;
     }
 
     /**
@@ -1917,8 +1938,8 @@ export class NIndexedDB extends NObject {
     async #prepareRecordForWrite(keyPath, value, explicitKey, options = {}) {
         const shouldEncryptKey = NJson.getBoolean(options, 'encryptKey', this.#encryptKey);
         const shouldEncryptData = NJson.getBoolean(options, 'encryptData', this.#encryptData);
-        const keyErrMsg = 'Chiffrement local des clés indisponible : configurez une clé via NCrypto.generateLocalKey() ou NCrypto.setLocalKey().';
-        const dataErrMsg = 'Chiffrement local des données indisponible : configurez une clé via NCrypto.generateLocalKey() ou NCrypto.setLocalKey().';
+        const keyErrMsg = 'Chiffrement local des clés indisponible : NCrypto.encryptLocal() a échoué.';
+        const dataErrMsg = 'Chiffrement local des données indisponible : NCrypto.encryptLocal() a échoué.';
 
         if (!keyPath) {
             let finalKey = explicitKey;
@@ -2441,6 +2462,24 @@ export class NIndexedDB extends NObject {
             NLog.error(`NIndexedDB : Erreur de connexion sur l'index "${indexName}".`, connErr);
             return fallback;
         }
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NIndexedDB`.
+     *
+     * @static
+     * @method create
+     * @param {Object} [options={}] - Options de configuration de la base.
+     * @returns {NIndexedDB} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const db = NIndexedDB.create({ name: 'app_db' });
+     *
+     * @example <caption>Exemple 2 : Création avec chiffrement</caption>
+     * const secureDb = NIndexedDB.create({ name: 'secure_db', encryptData: true });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

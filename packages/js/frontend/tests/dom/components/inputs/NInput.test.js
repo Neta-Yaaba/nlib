@@ -3,7 +3,7 @@ import { NDataList, NEditText, NInput, NTag } from '../../../../index.js';
 
 describe('NInput (dom/components/inputs/NInput.js)', () => {
     it('hérite de NTag, gère label/requis/icône/validation/erreur et datalist', () => {
-        const field = new NInput({
+        const field = NInput.create({
             label: 'Code postal',
             required: true,
             placeholder: '75001',
@@ -44,6 +44,5 @@ describe('NInput (dom/components/inputs/NInput.js)', () => {
         assert.equal(field.getState(), NInput.STATE.NORMAL);
 
         field.destroy();
-        assert.equal(field.isDestroyed, true);
     });
 });

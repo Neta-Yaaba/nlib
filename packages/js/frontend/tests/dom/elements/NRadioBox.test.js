@@ -3,7 +3,7 @@ import { NRadioBox, NTag } from '../../../index.js';
 
 describe('NRadioBox (dom/elements/NRadioBox.js)', () => {
     it('hérite de NTag, crée un input radio et gère checked, disabled et validation', () => {
-        const radio = new NRadioBox({
+        const radio = NRadioBox.create({
             name: 'plan',
             value: 'pro',
             checked: true,

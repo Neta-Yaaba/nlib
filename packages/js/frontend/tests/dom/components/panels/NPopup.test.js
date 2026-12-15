@@ -3,9 +3,9 @@ import { NPopup, NTag } from '../../../../index.js';
 
 describe('NPopup (dom/components/panels/NPopup.js)', () => {
     it('hérite de NTag, configure ancre, position, taille, marges et défilement', () => {
-        const anchor = new NTag({ tagName: 'button', text: 'Ouvrir' }).mount(document.body);
-        const trigger = new NTag({ tagName: 'span', text: 'Trigger' }).mount(document.body);
-        const popup = new NPopup({
+        const anchor = NTag.create({ tagName: 'button', text: 'Ouvrir' }).mount(document.body);
+        const trigger = NTag.create({ tagName: 'span', text: 'Trigger' }).mount(document.body);
+        const popup = NPopup.create({
             indexedTag: anchor,
             actionTag: trigger,
             floatPositionX: 'right',
@@ -49,6 +49,5 @@ describe('NPopup (dom/components/panels/NPopup.js)', () => {
         popup.destroy();
         trigger.destroy();
         anchor.destroy();
-        assert.equal(popup.isDestroyed, true);
     });
 });

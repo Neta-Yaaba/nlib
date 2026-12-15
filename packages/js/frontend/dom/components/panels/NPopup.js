@@ -18,12 +18,12 @@ import { NTag } from '../../elements/NTag.js';
  * @see NWindow
  *
  * @example <caption>Exemple 1 : Popup simple avec contenu</caption>
- * const popup = new NPopup({ text: 'Contenu du popup' });
+ * const popup = NPopup.create({ text: 'Contenu du popup' });
  * popup.show();
  *
  * @example <caption>Exemple 2 : Popup ancré à un bouton</caption>
- * const btn = new NTag({ tagName: 'button', text: 'Options' }).mount(document.body);
- * const menu = new NPopup({ indexedTag: btn, floatPositionX: 'right', floatPositionY: 'bottom' });
+ * const btn = NTag.create({ tagName: 'button', text: 'Options' }).mount(document.body);
+ * const menu = NPopup.create({ indexedTag: btn, floatPositionX: 'right', floatPositionY: 'bottom' });
  * menu.show();
  */
 export class NPopup extends NTag {
@@ -124,6 +124,22 @@ export class NPopup extends NTag {
      * Crée une nouvelle instance `NPopup`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Popup avec dimensions fixes</caption>
+     * const popup = NPopup.create({ floatWidth: 280, floatHeight: 160, scrollDirection: 'vertical' });
+     *
+     * @example <caption>Exemple 2 : Popup ancré sur une balise personnalisée</caption>
+     * const popup = NPopup.create({ indexedTag: anchorBtn, floatPositionX: 'center', floatPositionY: 'bottomtop' });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le conteneur flottant `NPopup`, son positionnement, son montage et ses écouteurs.
+     *
+     * @method init
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
      * @param {NTag|null} [options.indexedTag] - Balise d'ancrage de référence.
      * @param {NTag|null} [options.actionTag] - Balise déclencheur exclue du clic extérieur.
@@ -133,14 +149,20 @@ export class NPopup extends NTag {
      * @param {number|string} [options.floatHeight='adapted'] - Hauteur (`number`, `'adapted'`, `'resizable'`, `'auto'`).
      * @param {'vertical'|'horizontal'|'both'} [options.scrollDirection='vertical'] - Direction de défilement.
      * @param {boolean} [options.autoMount=true] - Monte automatiquement le popup dans `NWindow` ou `document.body`.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Popup avec dimensions fixes</caption>
-     * const popup = new NPopup({ floatWidth: 280, floatHeight: 160, scrollDirection: 'vertical' });
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class MenuPopup extends NPopup {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('menu-popup');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Popup ancré sur une balise personnalisée</caption>
-     * const popup = new NPopup({ indexedTag: anchorBtn, floatPositionX: 'center', floatPositionY: 'bottomtop' });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const popup = NPopup.create({ floatWidth: 240, floatHeight: 160 });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
@@ -157,7 +179,7 @@ export class NPopup extends NTag {
             ...tagOpts
         } = opts;
 
-        super({ tagName: 'div', ...tagOpts });
+        super.init({ tagName: 'div', ...tagOpts });
 
         this.addClass('n-popup');
         this.setFloatPosition(floatPositionX, floatPositionY);
@@ -185,7 +207,7 @@ export class NPopup extends NTag {
         }
 
         this.#onOutsideClick = (e) => {
-            if (this.isDestroyed || !this.element) {
+            if (!this.element) {
                 return;
             }
             const target = e?.target;
@@ -200,7 +222,7 @@ export class NPopup extends NTag {
         };
 
         this.#onScrollResize = (e) => {
-            if (this.isDestroyed || !this.element) {
+            if (!this.element) {
                 return;
             }
             if (e?.target && typeof Node !== 'undefined' && e.target instanceof Node && this.element.contains(e.target)) {
@@ -211,9 +233,7 @@ export class NPopup extends NTag {
                 if (!this.#tickScheduled) {
                     this.#tickScheduled = true;
                     this.requestAnimationFrame(() => {
-                        if (!this.isDestroyed) {
-                            this.applyFloatPosition();
-                        }
+                        this.applyFloatPosition();
                         this.#tickScheduled = false;
                     });
                 }
@@ -241,9 +261,6 @@ export class NPopup extends NTag {
      * popup.setIndexedTag(button).show();
      */
     show() {
-        if (this.isDestroyed) {
-            return this;
-        }
         super.show();
         this.applyFloatPosition();
         this.#attachPopupEvents();
@@ -264,9 +281,6 @@ export class NPopup extends NTag {
      * popup.show().hide();
      */
     hide() {
-        if (this.isDestroyed) {
-            return this;
-        }
         super.hide();
         this.#detachPopupEvents();
         this.removeClass('n-popup--visible');
@@ -283,7 +297,7 @@ export class NPopup extends NTag {
      * const anchor = popup.getIndexedTag();
      *
      * @example <caption>Exemple 2 : Ancre par défaut</caption>
-     * console.log(new NPopup().getIndexedTag());
+     * console.log(NPopup.create().getIndexedTag());
      */
     getIndexedTag() {
         if (this.#indexedTag) {
@@ -623,7 +637,7 @@ export class NPopup extends NTag {
      * popup.setText('Mise à jour').applyFloatPosition();
      */
     applyFloatPosition() {
-        if (this.isDestroyed || !this.element || typeof window === 'undefined') {
+        if (!this.element || typeof window === 'undefined') {
             return this;
         }
         const scrollX = this.element.scrollLeft;
@@ -719,7 +733,6 @@ export class NPopup extends NTag {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * popup.destroy();
-     * console.log(popup.isDestroyed); // true
      */
     destroy() {
         this.#detachPopupEvents();
@@ -916,6 +929,24 @@ export class NPopup extends NTag {
             return { offset: anchorStart - marginEnd, size: null };
         }
         return { offset: anchorStart + marginStart, size: null };
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NPopup`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NPopup} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const popup = NPopup.create({ floatWidth: 280, floatHeight: 160 });
+     *
+     * @example <caption>Exemple 2 : Création ancrée</caption>
+     * const popup = NPopup.create({ indexedTag: anchorBtn });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

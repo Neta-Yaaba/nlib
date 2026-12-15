@@ -23,6 +23,7 @@ describe('NCrypto (utils/NCrypto.js)', () => {
         if (!NCrypto.isWebCryptoAvailable()) {
             assert.equal(NCrypto.randomBytes(16).length, 0);
             assert.equal(await NCrypto.sha256('nlib-test'), '');
+            assert.equal((await NCrypto.sha256('nlib-test', 'bytes')).length, 0);
             return;
         }
 
@@ -30,6 +31,7 @@ describe('NCrypto (utils/NCrypto.js)', () => {
         assert.equal(rand instanceof Uint8Array, true);
         assert.equal(rand.length, 16);
         assert.equal(NCrypto.randomBytes(0).length, 0);
+        assert.equal(NCrypto.randomBytes(-1).length, 0);
 
         const hashHex = await NCrypto.sha256('nlib-test', 'hex');
         const hashB64 = await NCrypto.sha256('nlib-test', 'base64');
@@ -39,22 +41,89 @@ describe('NCrypto (utils/NCrypto.js)', () => {
         assert.equal(typeof hashB64, 'string');
         assert.equal(hashBytes instanceof Uint8Array, true);
         assert.equal(hashBytes.length, 32);
+        assert.equal(await NCrypto.sha256('nlib-test', 'invalid'), '');
+        assert.equal((await NCrypto.sha256(new Uint8Array([1, 2, 3]), 'bytes')).length, 32);
     });
 
-    it('chiffre et déchiffre localement en AES-GCM avec generateLocalKey et setLocalKey', async () => {
+    it('chiffre et déchiffre avec une paire ECDH P-256', async () => {
         if (!NCrypto.isWebCryptoAvailable()) {
-            assert.equal(await NCrypto.encryptLocal('test'), 'test');
+            assert.equal(await NCrypto.generateKeyPair(), null);
+            assert.equal(await NCrypto.encrypt('test', null), null);
+            assert.equal(await NCrypto.decrypt('invalide', null), null);
             return;
         }
 
-        NCrypto.setLocalKey(null);
-        assert.equal(await NCrypto.encryptLocal('sans-cle'), 'sans-cle');
-        assert.equal(await NCrypto.decryptLocal('sans-cle'), 'sans-cle');
-        assert.equal(NCrypto.setLocalKey({}), false);
+        const keyPair = await NCrypto.generateKeyPair();
+        assert.ok(keyPair);
+        assert.equal(keyPair.publicKey.algorithm.name, 'ECDH');
+        assert.equal(keyPair.publicKey.algorithm.namedCurve, 'P-256');
 
-        const localKey = await NCrypto.generateLocalKey();
-        assert.ok(localKey);
-        assert.equal(NCrypto.setLocalKey(localKey), true);
+        const message = 'Message confidentiel 🔒';
+        const encrypted = await NCrypto.encrypt(message, keyPair.publicKey);
+        assert.equal(typeof encrypted, 'string');
+        assert.equal(await NCrypto.decrypt(encrypted, keyPair.privateKey), message);
+
+        const emptyEncrypted = await NCrypto.encrypt('', keyPair.publicKey);
+        assert.equal(typeof emptyEncrypted, 'string');
+        assert.equal(await NCrypto.decrypt(emptyEncrypted, keyPair.privateKey), '');
+        assert.equal(await NCrypto.decrypt('invalide', keyPair.privateKey), null);
+        assert.equal(await NCrypto.encrypt('test', null), null);
+    });
+
+    it('importe et exporte les clés ECDH au format PEM', async () => {
+        if (!NCrypto.isWebCryptoAvailable()) {
+            assert.equal(await NCrypto.importPublicKeyFromPem('invalide'), null);
+            assert.equal(await NCrypto.importPrivateKeyFromPem('invalide'), null);
+            return;
+        }
+
+        const keyPair = await NCrypto.generateKeyPair({ extractable: true });
+        assert.ok(keyPair);
+
+        const publicPem = await NCrypto.exportPublicKeyToPem(keyPair.publicKey);
+        const privatePem = await NCrypto.exportPrivateKeyToPem(keyPair.privateKey);
+        assert.equal(publicPem.includes('BEGIN PUBLIC KEY'), true);
+        assert.equal(privatePem.includes('BEGIN PRIVATE KEY'), true);
+
+        const publicKey = await NCrypto.importPublicKeyFromPem(publicPem);
+        const privateKey = await NCrypto.importPrivateKeyFromPem(privatePem);
+        assert.ok(publicKey);
+        assert.ok(privateKey);
+        assert.equal(await NCrypto.importPublicKeyFromPem('invalide'), null);
+        assert.equal(await NCrypto.importPrivateKeyFromPem('invalide'), null);
+
+        const encrypted = await NCrypto.encrypt('PEM round-trip', publicKey);
+        assert.equal(await NCrypto.decrypt(encrypted, privateKey), 'PEM round-trip');
+    });
+
+    it('chiffre et déchiffre avec un mot de passe et les limites PBKDF2', async () => {
+        if (!NCrypto.isWebCryptoAvailable()) {
+            assert.equal(await NCrypto.encryptWithPassword('test', 'mot-de-passe'), null);
+            assert.equal(await NCrypto.decryptWithPassword('invalide', 'mot-de-passe'), null);
+            return;
+        }
+
+        const password = 'phrase de passe longue';
+        const encrypted = await NCrypto.encryptWithPassword('donnée protégée', password, {
+            iterations: 100000
+        });
+        assert.equal(typeof encrypted, 'string');
+        assert.equal(await NCrypto.decryptWithPassword(encrypted, password), 'donnée protégée');
+        assert.equal(await NCrypto.decryptWithPassword(encrypted, 'autre mot de passe'), null);
+        const emptyEncrypted = await NCrypto.encryptWithPassword('', password, { iterations: 100000 });
+        assert.equal(await NCrypto.decryptWithPassword(emptyEncrypted, password), '');
+        assert.equal(await NCrypto.encryptWithPassword('test', password, { iterations: 99999 }), null);
+        assert.equal(await NCrypto.encryptWithPassword('test', password, { iterations: 10000001 }), null);
+        assert.equal(await NCrypto.encryptWithPassword('test', '', { iterations: 100000 }), null);
+    });
+
+    it('crée automatiquement la clé locale et chiffre les textes en AES-GCM', async () => {
+        if (!NCrypto.isWebCryptoAvailable()) {
+            assert.equal(await NCrypto.encryptLocal('test'), null);
+            assert.equal(await NCrypto.decryptLocal('invalide'), null);
+            assert.equal(NCrypto.getLocalKeyPersistence(), 'unknown');
+            return;
+        }
 
         const payload = JSON.stringify({ id: 101, role: 'admin', permissions: ['read', 'write'] });
         const encrypted1 = await NCrypto.encryptLocal(payload);
@@ -66,46 +135,20 @@ describe('NCrypto (utils/NCrypto.js)', () => {
         assert.equal(await NCrypto.decryptLocal(encrypted1), payload);
         assert.equal(await NCrypto.decryptLocal(encrypted2), payload);
 
-        const [c1, c2] = await Promise.all([
+        const [encryptedA, encryptedB] = await Promise.all([
             NCrypto.encryptLocal('Concurrence-1'),
             NCrypto.encryptLocal('Concurrence-2')
         ]);
-        assert.equal(await NCrypto.decryptLocal(c1), 'Concurrence-1');
-        assert.equal(await NCrypto.decryptLocal(c2), 'Concurrence-2');
+        assert.equal(await NCrypto.decryptLocal(encryptedA), 'Concurrence-1');
+        assert.equal(await NCrypto.decryptLocal(encryptedB), 'Concurrence-2');
 
-        assert.equal(await NCrypto.encryptLocal(''), '');
-        assert.equal(await NCrypto.decryptLocal('invalide'), 'invalide');
-    });
-
-    it('gère le chiffrement hybride RSA-OAEP (SHA-1) + AES-256-CBC en texte', async () => {
-        if (!NCrypto.isWebCryptoAvailable()) {
-            return;
-        }
-
-        assert.equal(await NCrypto.encrypt('sans-cle', null), 'sans-cle');
-        assert.equal(await NCrypto.decrypt('invalide', null), 'invalide');
-
-        const keyPair = await NCrypto.generateKeyPair();
-        if (keyPair) {
-            const pubPem = await NCrypto.exportPublicKeyToPem(keyPair.publicKey);
-            assert.equal(pubPem.includes('BEGIN PUBLIC KEY'), true);
-            assert.equal(await NCrypto.exportPublicKeyToPem(null), '');
-
-            const importedPub = await NCrypto.importPublicKeyFromPem(pubPem);
-            assert.ok(importedPub);
-            assert.equal(await NCrypto.importPublicKeyFromPem('invalide'), null);
-
-            const cipherShort = await NCrypto.encrypt('Message Serveur Client', importedPub);
-            assert.equal(typeof cipherShort, 'string');
-            assert.equal(JSON.parse(cipherShort).type, 'hybrid');
-            assert.equal(await NCrypto.decrypt(cipherShort, keyPair.privateKey), 'Message Serveur Client');
-
-            const longMsg = 'X'.repeat(300);
-            const cipherHybrid = await NCrypto.encrypt(longMsg, keyPair.publicKey);
-            assert.equal(JSON.parse(cipherHybrid).type, 'hybrid');
-            assert.equal(await NCrypto.decrypt(cipherHybrid, keyPair.privateKey), longMsg);
-
-            assert.equal(await NCrypto.decrypt('non-json', keyPair.privateKey), 'non-json');
-        }
+        const emptyEncrypted = await NCrypto.encryptLocal('');
+        assert.equal(typeof emptyEncrypted, 'string');
+        assert.equal(await NCrypto.decryptLocal(emptyEncrypted), '');
+        assert.equal(await NCrypto.decryptLocal('invalide'), null);
+        assert.equal(
+            ['persistent', 'memory'].includes(NCrypto.getLocalKeyPersistence()),
+            true
+        );
     });
 });

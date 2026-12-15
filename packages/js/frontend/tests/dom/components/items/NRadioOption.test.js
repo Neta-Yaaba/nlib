@@ -2,17 +2,15 @@ import { describe, it, assert } from '../../../index.js';
 import { NOption, NRadioBox, NRadioOption } from '../../../../index.js';
 
 describe('NRadioOption (dom/components/items/NRadioOption.js)', () => {
-    it('hérite de NOption, gère le bouton radio et émet itemradio', () => {
-        const option = new NRadioOption({
-            data: {
-                id: 1,
-                ITEM_TITLE: 'Livraison express',
-                ITEM_TEXT: '24h ouvrées'
-            },
-            checked: false,
-            radioName: 'shipping',
-            radioValue: 'express'
+    it('hérite de NOption, gère le bouton radio et émet itemradio', async () => {
+        const option = NRadioOption.create().setData({
+            id: 1,
+            ITEM_TITLE: 'Livraison express',
+            ITEM_TEXT: '24h ouvrées'
         });
+        await Promise.resolve();
+        option.setChecked(false);
+        option.getRadioTag().setAttr('name', 'shipping').setValue('express');
 
         assert.equal(option instanceof NOption, true);
         assert.equal(option.hasClass('n-option'), true);
@@ -55,6 +53,5 @@ describe('NRadioOption (dom/components/items/NRadioOption.js)', () => {
         assert.equal(option.isChecked(), false);
 
         option.destroy();
-        assert.equal(option.isDestroyed, true);
     });
 });

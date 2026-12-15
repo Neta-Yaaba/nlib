@@ -15,10 +15,10 @@ import { NTag } from './NTag.js';
  * @see NTag
  *
  * @example <caption>Exemple 1 : Champ texte standard</caption>
- * const username = new NEditText({ name: 'username', placeholder: 'Nom d\'utilisateur' });
+ * const username = NEditText.create({ name: 'username', placeholder: 'Nom d\'utilisateur' });
  *
  * @example <caption>Exemple 2 : Champ mot de passe</caption>
- * const pwd = new NEditText({ type: 'password', minLength: 8, required: true });
+ * const pwd = NEditText.create({ type: 'password', minLength: 8, required: true });
  */
 export class NEditText extends NTag {
 
@@ -41,6 +41,22 @@ export class NEditText extends NTag {
      * Crée une nouvelle instance `NEditText`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Champ e-mail</caption>
+     * const email = NEditText.create({ type: 'email', placeholder: 'nom@domaine.com', required: true });
+     *
+     * @example <caption>Exemple 2 : Champ de recherche</caption>
+     * const search = NEditText.create({ type: 'search', placeholder: 'Rechercher...' });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le champ textuel `<input>` et applique les options de configuration.
+     *
+     * @method init
+     * @protected
      * @param {Object} [options={}] - Options de configuration.
      * @param {'text'|'email'|'password'|'search'|'tel'|'url'} [options.type='text'] - Type de saisie textuelle.
      * @param {string} [options.name] - Nom du champ.
@@ -54,16 +70,22 @@ export class NEditText extends NTag {
      * @param {boolean} [options.disabled=false] - Désactive le champ.
      * @param {boolean} [options.readonly=false] - Passe en lecture seule.
      * @param {boolean} [options.required=false] - Rend le champ obligatoire.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Champ e-mail</caption>
-     * const email = new NEditText({ type: 'email', placeholder: 'nom@domaine.com', required: true });
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class EmailInput extends NEditText {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.setType('email');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Champ de recherche</caption>
-     * const search = new NEditText({ type: 'search', placeholder: 'Rechercher...' });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const tb = NEditText.create({ name: 'username', placeholder: 'Identifiant' });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = options && typeof options === 'object' ? options : {};
-        super({ ...opts, tagName: 'input', text: undefined, html: undefined });
+        super.init({ ...opts, tagName: 'input', text: undefined, html: undefined });
 
         this.addClass('n-edittext');
         this.setType(opts.type || 'text');
@@ -93,7 +115,7 @@ export class NEditText extends NTag {
      * console.log(tb.type);
      *
      * @example <caption>Exemple 2 : Type par défaut</caption>
-     * console.log(new NEditText().type); // 'text'
+     * console.log(NEditText.create().type); // 'text'
      */
     get type() {
         return this.element?.type || this.getAttr('type') || 'text';
@@ -121,7 +143,7 @@ export class NEditText extends NTag {
      * console.log(tb.name);
      *
      * @example <caption>Exemple 2 : Champ sans nom</caption>
-     * console.log(new NEditText().name); // ''
+     * console.log(NEditText.create().name); // ''
      */
     get name() {
         return this.element?.name ?? '';
@@ -149,7 +171,7 @@ export class NEditText extends NTag {
      * console.log(tb.value);
      *
      * @example <caption>Exemple 2 : Champ vide</caption>
-     * console.log(new NEditText().value); // ''
+     * console.log(NEditText.create().value); // ''
      */
     get value() {
         return this.getValue();
@@ -177,7 +199,7 @@ export class NEditText extends NTag {
      * console.log(tb.placeholder);
      *
      * @example <caption>Exemple 2 : Champ sans placeholder</caption>
-     * console.log(new NEditText().placeholder); // ''
+     * console.log(NEditText.create().placeholder); // ''
      */
     get placeholder() {
         return this.element?.placeholder ?? '';
@@ -594,6 +616,24 @@ export class NEditText extends NTag {
      */
     clear() {
         return this.setValue('');
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NEditText`.
+     *
+     * @static
+     * @method create
+     * @param {Object} [options={}] - Options de configuration.
+     * @returns {NEditText} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const tb = NEditText.create({ name: 'username', placeholder: 'Identifiant' });
+     *
+     * @example <caption>Exemple 2 : Création sans options</caption>
+     * const tb = NEditText.create();
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

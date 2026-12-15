@@ -17,7 +17,7 @@ import { NTag } from '../../elements/NTag.js';
  * NProgress.hide();
  *
  * @example <caption>Exemple 2 : Attacher un indicateur de progression à une frame ou un panneau</caption>
- * const progress = new NProgress();
+ * const progress = NProgress.create();
  * myPanel.append(progress);
  * progress.showProgress('Envoi en cours...', 35);
  */
@@ -54,8 +54,27 @@ export class NProgress extends NTag {
     // =========================================================================
 
     /**
-     * Crée un composant `NProgress` masqué par défaut, prêt à être monté dans un conteneur.
+     * Crée un composant `NProgress`.
      *
+     * @constructor
+     *
+     * @example <caption>Exemple 1 : Créer un indicateur pour une frame ou un div</caption>
+     * const progress = NProgress.create();
+     * frame.append(progress);
+     * progress.showProgress('Chargement...', 25);
+     *
+     * @example <caption>Exemple 2 : Créer un indicateur avec classe et thème</caption>
+     * const progress = NProgress.create({ theme: 'dark', classes: ['custom-progress'] });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise la superposition de progression, ses balises internes et la masque par défaut.
+     *
+     * @method init
+     * @protected
      * @param {object} [options={}] - Options de configuration.
      * @param {string} [options.id] - Identifiant DOM optionnel.
      * @param {string|string[]} [options.classes] - Classes CSS additionnelles.
@@ -65,19 +84,23 @@ export class NProgress extends NTag {
      * @param {string} [options.styleName] - Style visuel appliqué au composant.
      * @param {boolean} [options.fixed=false] - Utilise `position: fixed` (activé automatiquement pour l'instance globale).
      * @param {object} [options.state] - État initial transmis à `NTag` / `NObject`.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instancier un indicateur pour une frame ou un div</caption>
-     * const progress = new NProgress();
-     * frame.append(progress);
-     * progress.showProgress('Chargement...', 25);
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class UploadProgress extends NProgress {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('upload-progress');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Instancier un indicateur avec classe et thème</caption>
-     * const progress = new NProgress({ theme: 'dark', classes: ['custom-progress'] });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const progress = NProgress.create({ fixed: true });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = options && typeof options === 'object' ? options : {};
 
-        super({
+        super.init({
             tagName: 'div',
             id: opts.id,
             className: opts.fixed ? 'n-progress n-progress--fixed' : 'n-progress',
@@ -95,10 +118,10 @@ export class NProgress extends NTag {
             state: opts.state
         });
 
-        const box = new NTag({ tagName: 'div', className: 'n-progress__box' });
-        this.#textTag = new NTag({ tagName: 'p', className: 'n-progress__text' });
-        const track = new NTag({ tagName: 'div', className: 'n-progress__track' });
-        this.#barTag = new NTag({ tagName: 'div', className: 'n-progress__bar' });
+        const box = NTag.create({ tagName: 'div', className: 'n-progress__box' });
+        this.#textTag = NTag.create({ tagName: 'p', className: 'n-progress__text' });
+        const track = NTag.create({ tagName: 'div', className: 'n-progress__track' });
+        this.#barTag = NTag.create({ tagName: 'div', className: 'n-progress__bar' });
 
         track.append(this.#barTag);
         box.append(this.#textTag, track);
@@ -109,6 +132,24 @@ export class NProgress extends NTag {
     // =========================================================================
     // Méthodes statiques
     // =========================================================================
+
+    /**
+     * Crée et initialise une nouvelle instance de `NProgress`.
+     *
+     * @static
+     * @method create
+     * @param {object} [options={}] - Options de configuration.
+     * @returns {NProgress} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création simple</caption>
+     * const progress = NProgress.create();
+     *
+     * @example <caption>Exemple 2 : Création en mode fixe</caption>
+     * const progress = NProgress.create({ fixed: true });
+     */
+    static create(options = {}) {
+        return super.create(options);
+    }
 
     /**
      * Affiche l'indicateur de progression global monté sur `document.body` (le crée si nécessaire).
@@ -125,8 +166,8 @@ export class NProgress extends NTag {
      * NProgress.show('Téléchargement', 50);
      */
     static show(message = '', value = null, options = {}) {
-        if (!NProgress.#instance || NProgress.#instance.isDestroyed) {
-            NProgress.#instance = new NProgress({ ...options, fixed: true });
+        if (!NProgress.#instance) {
+            NProgress.#instance = NProgress.create({ ...options, fixed: true });
             if (typeof document !== 'undefined' && document.body && NProgress.#instance.element) {
                 document.body.appendChild(NProgress.#instance.element);
             }
@@ -180,7 +221,7 @@ export class NProgress extends NTag {
      * }
      */
     static isShow() {
-        return Boolean(NProgress.#instance && !NProgress.#instance.isDestroyed && NProgress.#instance.isVisible());
+        return Boolean(NProgress.#instance && NProgress.#instance.isVisible());
     }
 
     // =========================================================================
@@ -231,9 +272,6 @@ export class NProgress extends NTag {
      * progress.showProgress('Analyse', 10);
      */
     showProgress(message = '', value = null) {
-        if (this.isDestroyed) {
-            return this;
-        }
         const parent = this.element?.parentElement;
         if (parent && !this.hasClass('n-progress--fixed') && typeof getComputedStyle === 'function') {
             if (getComputedStyle(parent).position === 'static') {
@@ -260,9 +298,6 @@ export class NProgress extends NTag {
      * progress.setProgress(null, 'En attente du serveur...');
      */
     setProgress(value, message) {
-        if (this.isDestroyed) {
-            return this;
-        }
         if (message !== undefined && this.#textTag) {
             this.#textTag.setText(message ? String(message) : '');
         }
@@ -295,9 +330,6 @@ export class NProgress extends NTag {
      * progress.hideProgress().removeClass('is-busy');
      */
     hideProgress() {
-        if (this.isDestroyed) {
-            return this;
-        }
         this.setAttr('aria-busy', 'false');
         this.hide();
         return this;
@@ -312,9 +344,7 @@ export class NProgress extends NTag {
      * progress.destroy();
      *
      * @example <caption>Exemple 2 : Nettoyer lors du démontage d'un module</caption>
-     * if (!progress.isDestroyed) {
-     *     progress.destroy();
-     * }
+     * progress.destroy();
      */
     destroy() {
         if (NProgress.#instance === this) {

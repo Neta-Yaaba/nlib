@@ -6,8 +6,8 @@ describe('NWindow (dom/NWindow.js)', () => {
     it('hérite de NObject, s\'attache en singleton à document.body et lit config.baseUrl', async () => {
         NConfig.configure({ baseUrl: 'https://app.example.com' });
 
-        const win1 = new NWindow();
-        const win2 = new NWindow();
+        const win1 = NWindow.create();
+        const win2 = NWindow.create();
 
         await win1.ready();
         assert.equal(win1 instanceof NObject, true);
@@ -30,11 +30,12 @@ describe('NWindow (dom/NWindow.js)', () => {
     });
 
     it('analyse les liens, enregistre les frames et gère navigation + retour arrière', async () => {
-        const win = new NWindow();
+        const win = NWindow.create();
         const lifecycle = [];
 
         class HomeFrame extends NFrame {
-            init() {
+            init(options = {}) {
+                super.init(options);
                 this.setTitle('Accueil');
             }
             onActivate(params) {
@@ -48,7 +49,8 @@ describe('NWindow (dom/NWindow.js)', () => {
         }
 
         class ProfileFrame extends NFrame {
-            init() {
+            init(options = {}) {
+                super.init(options);
                 this.setTitle('Profil');
             }
             onActivate(params) {
@@ -106,7 +108,7 @@ describe('NWindow (dom/NWindow.js)', () => {
     });
 
     it('gère les frames flottantes avec z-index croissant sans masquer la frame de fond', async () => {
-        const win = new NWindow();
+        const win = NWindow.create();
 
         class BaseFrame extends NFrame {}
         class ModalFrame extends NFrame {}
@@ -130,7 +132,7 @@ describe('NWindow (dom/NWindow.js)', () => {
     });
 
     it('relaye et émet resume, pause, focus, blur et gère les ponts globaux scroll/resize', async () => {
-        const win = new NWindow();
+        const win = NWindow.create();
         const events = [];
 
         class LifeFrame extends NFrame {
@@ -171,7 +173,7 @@ describe('NWindow (dom/NWindow.js)', () => {
     });
 
     it('gère les décisions canActivate (allow, deny, redirect)', async () => {
-        const win = new NWindow();
+        const win = NWindow.create();
         const events = [];
 
         const base = win.getBaseUrl();
@@ -216,7 +218,7 @@ describe('NWindow (dom/NWindow.js)', () => {
             languages: { fr: { hello: 'Bonjour' } }
         });
 
-        const win = new NWindow({ theme: 'dark' });
+        const win = NWindow.create({ theme: 'dark' });
         try {
             await win.ready();
             assert.equal(win instanceof NWindow, true);
@@ -251,12 +253,13 @@ describe('NWindow (dom/NWindow.js)', () => {
             }
         });
 
-        const win = new NWindow();
-        const label = new NTag('p').setTextId('greeting').mount(win.container);
+        const win = NWindow.create();
+        const label = NTag.create('p').setTextId('greeting').mount(win.container);
         assert.equal(label.text, 'Bonjour');
 
         NLang.setLanguage('en');
-        await win.applyLanguage();
+        const ret = win.applyLanguage();
+        assert.equal(ret, win);
         assert.equal(label.text, 'Hello');
 
         win.destroy();
@@ -278,14 +281,15 @@ describe('NWindow (dom/NWindow.js)', () => {
                         status: 200,
                         statusText: 'OK',
                         headers: new Headers({ 'content-type': 'application/json' }),
+                        text: async () => JSON.stringify({ greeting: 'Hola' }),
                         json: async () => ({ greeting: 'Hola' })
                     };
                 }
                 return { ok: false, status: 404, statusText: 'Not Found', headers: new Headers(), text: async () => '' };
             };
 
-            const win = new NWindow();
-            const label = new NTag('p').setTextId('greeting').mount(win.container);
+            const win = NWindow.create();
+            const label = NTag.create('p').setTextId('greeting').mount(win.container);
             let changedTo = null;
             win.on('language:change', ({ language }) => {
                 changedTo = language;
@@ -312,18 +316,16 @@ describe('NWindow (dom/NWindow.js)', () => {
     it('résout language.language = auto selon la langue système disponible et bloque les langues non disponibles', async () => {
         NLang.destroy();
         NStorage.remove('language');
-        NConfig.configure({
-            language: {
-                language: 'auto',
-                availableLanguages: ['fr', 'en'],
-                languages: {
-                    fr: { greeting: 'Bonjour' },
-                    en: { greeting: 'Hello' }
-                }
+        const langConfig = {
+            language: 'auto',
+            availableLanguages: ['fr', 'en'],
+            languages: {
+                fr: { greeting: 'Bonjour' },
+                en: { greeting: 'Hello' }
             }
-        });
+        };
 
-        const win = new NWindow();
+        const win = NWindow.create({ language: langConfig });
         await win.ready();
 
         assert.equal(NLang.hasAvailableLanguages(), true);
@@ -348,23 +350,25 @@ describe('NWindow (dom/NWindow.js)', () => {
 
         let fetchCalls = 0;
         const OriginalFetch = globalThis.fetch;
+        let win = null;
         try {
             globalThis.fetch = async (url) => {
                 fetchCalls += 1;
-                if (url === '/locales/it.json') {
+                if (String(url).endsWith('/locales/it.json')) {
                     return {
                         ok: true,
                         status: 200,
                         statusText: 'OK',
                         headers: new Headers({ 'content-type': 'application/json' }),
+                        text: async () => JSON.stringify({ greeting: 'Ciao' }),
                         json: async () => ({ greeting: 'Ciao' })
                     };
                 }
                 return { ok: false, status: 404, statusText: 'Not Found', headers: new Headers(), text: async () => '' };
             };
 
-            const win = new NWindow();
-            const label = new NTag('p').setTextId('greeting').mount(win.container);
+            win = NWindow.create();
+            const label = NTag.create('p').setTextId('greeting').mount(win.container);
 
             const ok = await win.setLanguage('it', '/locales/it.json');
             assert.equal(ok, true);
@@ -376,12 +380,164 @@ describe('NWindow (dom/NWindow.js)', () => {
             const okCached = await win.setLanguage('it', '/locales/it.json');
             assert.equal(okCached, true);
             assert.equal(fetchCalls, 1);
-
-            NStorage.remove('language');
-            NLang.destroy();
-            win.destroy();
         } finally {
             globalThis.fetch = OriginalFetch;
+            NStorage.remove('language');
+            NLang.destroy();
+            win?.destroy();
+        }
+    });
+
+    it('synchronise journalId via onRequest("recordJournal") et émet newJournal', async () => {
+        const origRequestWorker = NWorker.requestWorker;
+        NWorker.requestWorker = async (action, params) => {
+            if (action === 'request' && params?.type === 'getJournal') {
+                return {
+                    id: 'req_1',
+                    action,
+                    params,
+                    result: {
+                        data: [{ id: 5, table: 'users', type: 'insert' }],
+                        latestId: 5
+                    }
+                };
+            }
+            return { result: null };
+        };
+
+        try {
+            const win = NWindow.create();
+            await win.ready();
+
+            let received = null;
+            win.on('newJournal', (payload) => {
+                received = payload;
+            });
+
+            const handled = await win.onRequest('recordJournal');
+            assert.equal(handled, true);
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
+            assert.equal(win.journalId, 5);
+            assert.equal(received?.id, 5);
+            assert.equal(received?.journal?.length, 1);
+
+            const unknown = await win.onRequest('unknownAction');
+            assert.equal(unknown.success, false);
+            assert.equal(unknown.code, 'MAIN_ACTION_NOT_HANDLED');
+
+            win.destroy();
+        } finally {
+            NWorker.requestWorker = origRequestWorker;
+        }
+    });
+
+    it('ne re-navigue pas dans back() si defaultLink correspond à la frame courante', async () => {
+        const win = NWindow.create();
+        class HomeFrame extends NFrame {}
+        const base = win.getBaseUrl();
+        const homeUrl = `${base}/home`;
+        win.registerFrame(homeUrl, HomeFrame);
+
+        let activateCount = 0;
+        const origBringToFront = win.bringToFront.bind(win);
+        win.bringToFront = (frame, params) => {
+            activateCount += 1;
+            return origBringToFront(frame, params);
+        };
+
+        win.navigate(homeUrl);
+        assert.equal(activateCount, 1);
+
+        win.back(homeUrl);
+        assert.equal(activateCount, 1);
+
+        win.destroy();
+    });
+
+    it('parcourt les frames via forEach() et forEachAsync()', async () => {
+        const win = NWindow.create();
+        class PageA extends NFrame {}
+        class PageB extends NFrame {}
+        class PageC extends NFrame {}
+        const base = win.getBaseUrl();
+        win.registerFrame(`${base}/a`, PageA);
+        win.registerFrame(`${base}/b`, PageB);
+        win.registerFrame(`${base}/c`, PageC);
+
+        win.navigate(`${base}/a`);
+        win.navigate(`${base}/b`);
+        win.navigate(`${base}/c`);
+
+        const syncVisited = [];
+        const ret = win.forEach((frame, index) => {
+            syncVisited.push(`${index}:${frame.getUrl()}`);
+        });
+        assert.equal(ret, win);
+        assert.deepEqual(syncVisited, [`0:${base}/a`, `1:${base}/b`, `2:${base}/c`]);
+
+        const syncStopped = [];
+        win.forEach((frame) => {
+            syncStopped.push(frame.getUrl());
+            if (frame.getUrl() === `${base}/b`) return false;
+        });
+        assert.deepEqual(syncStopped, [`${base}/a`, `${base}/b`]);
+
+        const asyncVisited = [];
+        const asyncRet = await win.forEachAsync(async (frame, index) => {
+            await Promise.resolve();
+            asyncVisited.push(`${index}:${frame.getUrl()}`);
+            if (frame.getUrl() === `${base}/b`) return false;
+        });
+        assert.equal(asyncRet, win);
+        assert.deepEqual(asyncVisited, [`0:${base}/a`, `1:${base}/b`]);
+
+        win.destroy();
+    });
+
+    it('exécute fetchData() séquentiellement avec validation et NWorker.requestWorker()', async () => {
+        const origRequestWorker = NWorker.requestWorker;
+        const calls = [];
+        NWorker.requestWorker = async (action, params) => {
+            calls.push({ action, params });
+            if (params?.type === 'getUser') {
+                return { success: true, id: 7, name: 'Madi' };
+            }
+            if (params?.type === 'getOrders') {
+                return { success: true, items: ['A', 'B'] };
+            }
+            throw new Error('Erreur simulée');
+        };
+
+        try {
+            const win = NWindow.create();
+            const results = await win.fetchData([
+                { resultKey: '', params: { type: 'ignored' } },
+                { resultKey: 'user', params: { type: 'getUser' } },
+                {
+                    resultKey: 'orders',
+                    validate: (acc) => (acc.user?.id === 7 ? { type: 'getOrders', userId: acc.user.id } : null)
+                },
+                {
+                    resultKey: 'skipped',
+                    validate: () => null
+                },
+                {
+                    resultKey: 'failed',
+                    params: { type: 'boom' }
+                }
+            ]);
+
+            assert.equal(calls.length, 3);
+            assert.equal(calls[0].action, 'request');
+            assert.equal(results.user.id, 7);
+            assert.deepEqual(results.orders.items, ['A', 'B']);
+            assert.equal('skipped' in results, false);
+            assert.equal('failed' in results, false);
+
+            win.destroy();
+        } finally {
+            NWorker.requestWorker = origRequestWorker;
         }
     });
 });

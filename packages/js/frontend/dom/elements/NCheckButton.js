@@ -18,14 +18,14 @@ import { NCheckBox } from './NCheckBox.js';
  * @see NCheckBox
  *
  * @example <caption>Exemple 1 : Bouton à cocher simple</caption>
- * const checkBtn = new NCheckButton({
+ * const checkBtn = NCheckButton.create({
  *     text: 'Accepter les conditions',
  *     name: 'terms',
  *     checked: false
  * }).mount('#form');
  *
  * @example <caption>Exemple 2 : Case positionnée à droite avec icône</caption>
- * const filterBtn = new NCheckButton({
+ * const filterBtn = NCheckButton.create({
  *     text: 'Favoris',
  *     icon: '/icons/star.svg',
  *     checkboxPosition: 'right',
@@ -85,6 +85,26 @@ export class NCheckButton extends NButton {
      * Crée une nouvelle instance `NCheckButton`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Création rapide par texte</caption>
+     * const btn = NCheckButton.create('Activer');
+     *
+     * @example <caption>Exemple 2 : Bouton coché avec case au-dessus</caption>
+     * const btn = NCheckButton.create({
+     *     text: 'Option A',
+     *     checked: true,
+     *     checkboxPosition: 'top'
+     * });
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise le bouton à cocher et sa case interne `NCheckBox`.
+     *
+     * @method init
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou texte du bouton.
      * @param {string} [options.name] - Nom du champ transmis à `NCheckBox`.
      * @param {string|number} [options.value] - Valeur transmise à `NCheckBox`.
@@ -92,18 +112,20 @@ export class NCheckButton extends NButton {
      * @param {boolean} [options.indeterminate=false] - État indéterminé initial.
      * @param {'left'|'right'|'top'|'bottom'} [options.checkboxPosition='left'] - Position de la case à cocher.
      * @param {Object} [options.checkboxAttrs] - Attributs HTML supplémentaires pour `NCheckBox`.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instanciation rapide par texte</caption>
-     * const btn = new NCheckButton('Activer');
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CustomCheckButton extends NCheckButton {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('custom-checkbutton');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Bouton coché avec case au-dessus</caption>
-     * const btn = new NCheckButton({
-     *     text: 'Option A',
-     *     checked: true,
-     *     checkboxPosition: 'top'
-     * });
+     * @example <caption>Exemple 2 : Création via create()</caption>
+     * const btn = NCheckButton.create({ text: 'Accepter', checked: true });
      */
-    constructor(options = {}) {
+    init(options = {}) {
         const opts = typeof options === 'string'
             ? { text: options }
             : (options && typeof options === 'object' ? options : {});
@@ -118,11 +140,11 @@ export class NCheckButton extends NButton {
             ...buttonOpts
         } = opts;
 
-        super(buttonOpts);
+        super.init(buttonOpts);
 
         this.addClass('n-checkbutton');
 
-        this.#checkbox = new NCheckBox({
+        this.#checkbox = NCheckBox.create({
             name,
             value,
             checked: Boolean(checked),
@@ -142,7 +164,7 @@ export class NCheckButton extends NButton {
         this.#checkbox.on('change', this.#onCheckboxChangeHandler);
 
         this.#onClickHandler = (ev) => {
-            if (this.isDestroyed || this.isDisabled() || this.isLoading()) {
+            if (this.isDisabled() || this.isLoading()) {
                 return;
             }
             if (this.#checkbox && ev?.target === this.#checkbox.element) {
@@ -209,7 +231,7 @@ export class NCheckButton extends NButton {
      * console.log(checkBtn.checked);
      *
      * @example <caption>Exemple 2 : État par défaut</caption>
-     * console.log(new NCheckButton('Test').checked); // false
+     * console.log(NCheckButton.create('Test').checked); // false
      */
     get checked() {
         return this.isChecked();
@@ -237,7 +259,7 @@ export class NCheckButton extends NButton {
      * console.log(checkBtn.indeterminate);
      *
      * @example <caption>Exemple 2 : État par défaut</caption>
-     * console.log(new NCheckButton('Test').indeterminate); // false
+     * console.log(NCheckButton.create('Test').indeterminate); // false
      */
     get indeterminate() {
         return this.isIndeterminate();
@@ -265,7 +287,7 @@ export class NCheckButton extends NButton {
      * console.log(checkBtn.name);
      *
      * @example <caption>Exemple 2 : Sans nom défini</caption>
-     * console.log(new NCheckButton('Test').name); // ''
+     * console.log(NCheckButton.create('Test').name); // ''
      */
     get name() {
         return this.#checkbox ? this.#checkbox.name : '';
@@ -331,7 +353,7 @@ export class NCheckButton extends NButton {
      * checkBtn.setCheckboxPosition('top');
      */
     setCheckboxPosition(position) {
-        if (this.isDestroyed || typeof position !== 'string') {
+        if (typeof position !== 'string') {
             return this;
         }
         const next = position.trim().toLowerCase();
@@ -375,7 +397,7 @@ export class NCheckButton extends NButton {
      * checkBtn.setChecked(false);
      */
     setChecked(checked = true) {
-        if (this.isDestroyed || !this.#checkbox || this.#checkbox.isDestroyed) {
+        if (!this.#checkbox) {
             return this;
         }
         this.#checkbox.setChecked(Boolean(checked));
@@ -396,7 +418,7 @@ export class NCheckButton extends NButton {
      * console.log(checkBtn.isChecked()); // true
      */
     isChecked() {
-        return Boolean(this.#checkbox && !this.#checkbox.isDestroyed && this.#checkbox.isChecked());
+        return Boolean(this.#checkbox && this.#checkbox.isChecked());
     }
 
     /**
@@ -427,7 +449,7 @@ export class NCheckButton extends NButton {
      * checkBtn.setIndeterminate(false);
      */
     setIndeterminate(indeterminate = true) {
-        if (this.#checkbox && !this.#checkbox.isDestroyed) {
+        if (this.#checkbox) {
             this.#checkbox.setIndeterminate(Boolean(indeterminate));
         }
         return this;
@@ -446,7 +468,7 @@ export class NCheckButton extends NButton {
      * console.log(checkBtn.isIndeterminate()); // true
      */
     isIndeterminate() {
-        return Boolean(this.#checkbox && !this.#checkbox.isDestroyed && this.#checkbox.isIndeterminate());
+        return Boolean(this.#checkbox && this.#checkbox.isIndeterminate());
     }
 
     /**
@@ -462,7 +484,7 @@ export class NCheckButton extends NButton {
      * checkBtn.setName(null);
      */
     setName(name) {
-        if (this.#checkbox && !this.#checkbox.isDestroyed) {
+        if (this.#checkbox) {
             this.#checkbox.setName(name);
         }
         return this;
@@ -481,7 +503,7 @@ export class NCheckButton extends NButton {
      * checkBtn.setValue('1').setChecked(true);
      */
     setValue(value) {
-        if (this.#checkbox && !this.#checkbox.isDestroyed) {
+        if (this.#checkbox) {
             this.#checkbox.setValue(value);
         }
         return this;
@@ -500,7 +522,7 @@ export class NCheckButton extends NButton {
      * console.log(checkBtn.getValue()); // 'ok'
      */
     getValue() {
-        return (this.#checkbox && !this.#checkbox.isDestroyed) ? this.#checkbox.getValue() : '';
+        return (this.#checkbox) ? this.#checkbox.getValue() : '';
     }
 
     // =========================================================================
@@ -590,7 +612,7 @@ export class NCheckButton extends NButton {
      */
     setDisabled(disabled = true) {
         super.setDisabled(disabled);
-        if (#checkbox in this && this.#checkbox && !this.#checkbox.isDestroyed) {
+        if (#checkbox in this && this.#checkbox) {
             this.#checkbox.setDisabled(this.isDisabled() || this.isLoading());
         }
         return this;
@@ -611,7 +633,7 @@ export class NCheckButton extends NButton {
     setLoading(loading = true) {
         super.setLoading(loading);
         if (!(#checkbox in this)) return this;
-        if (this.#checkbox && !this.#checkbox.isDestroyed) {
+        if (this.#checkbox) {
             this.#checkbox.setDisabled(this.isDisabled() || this.isLoading());
         }
         return this.#syncCheckboxPosition();
@@ -647,14 +669,13 @@ export class NCheckButton extends NButton {
      *
      * @example <caption>Exemple 2 : Vérifier la destruction</caption>
      * checkBtn.destroy();
-     * console.log(checkBtn.isDestroyed); // true
      */
     destroy() {
         if (this.#onClickHandler) {
             this.off('click', this.#onClickHandler);
             this.#onClickHandler = null;
         }
-        if (this.#checkbox && !this.#checkbox.isDestroyed && this.#onCheckboxChangeHandler) {
+        if (this.#checkbox && this.#onCheckboxChangeHandler) {
             this.#checkbox.off('change', this.#onCheckboxChangeHandler);
         }
         this.#onCheckboxChangeHandler = null;
@@ -679,7 +700,7 @@ export class NCheckButton extends NButton {
      * this.#syncCheckboxPosition();
      */
     #syncCheckboxPosition() {
-        if (this.isDestroyed || !this.#checkbox || this.#checkbox.isDestroyed) {
+        if (!this.#checkbox) {
             return this;
         }
         if (this.#checkboxPosition === 'left' || this.#checkboxPosition === 'top') {
@@ -701,12 +722,27 @@ export class NCheckButton extends NButton {
      * this.#checkbox.on('change', () => this.#syncCheckState());
      */
     #syncCheckState() {
-        if (this.isDestroyed) {
-            return;
-        }
         const checked = this.isChecked();
         this.toggleClass('n-checkbutton--checked', checked);
         this.setAttr('aria-pressed', String(checked));
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NCheckButton`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou texte du bouton.
+     * @returns {NCheckButton} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création par texte</caption>
+     * const btn = NCheckButton.create('Activer');
+     *
+     * @example <caption>Exemple 2 : Création avec options</caption>
+     * const btn = NCheckButton.create({ text: 'Option A', checked: true });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

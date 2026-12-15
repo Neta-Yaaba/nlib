@@ -8,6 +8,7 @@
 
 import { NObject } from '../../../backend/core/NObject.js';
 import { NLang } from '../../../backend/language/NLang.js';
+import { NArray } from '../../../backend/utils/NArray.js';
 
 /**
  * @class NTag
@@ -18,7 +19,7 @@ import { NLang } from '../../../backend/language/NLang.js';
  * @see NLang
  *
  * @example <caption>Exemple 1 : Créer une balise div avec classes, style et contenu</caption>
- * const box = new NTag({
+ * const box = NTag.create({
  *     tagName: 'div',
  *     id: 'card-1',
  *     classes: ['card', 'shadow'],
@@ -222,9 +223,25 @@ export class NTag extends NObject {
     // =========================================================================
 
     /**
-     * Crée une nouvelle instance de `NTag` et initialise son élément DOM si `document` est disponible.
+     * Crée une nouvelle instance de `NTag`.
      *
      * @constructor
+     *
+     * @example <caption>Exemple 1 : Création par objet de configuration</caption>
+     * const p = NTag.create({ tagName: 'p', text: 'Paragraphe', classes: ['lead'] });
+     *
+     * @example <caption>Exemple 2 : Création rapide par nom de balise</caption>
+     * const span = NTag.create('span').setText('Badge');
+     */
+    constructor() {
+        super();
+    }
+
+    /**
+     * Initialise la balise HTML et applique les options de configuration.
+     *
+     * @method init
+     * @protected
      * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
      * @param {string} [options.tagName='div'] - Nom de la balise HTML à créer.
      * @param {string} [options.id] - Identifiant DOM (`id`).
@@ -239,19 +256,24 @@ export class NTag extends NObject {
      * @param {string} [options.html] - Contenu HTML initial (`innerHTML`).
      * @param {Array<NTag|Node|string>} [options.children] - Enfants initiaux à ajouter.
      * @param {Object<string, Function>} [options.events] - Écouteurs d'événements initiaux.
+     * @returns {void}
      *
-     * @example <caption>Exemple 1 : Instanciation par objet de configuration</caption>
-     * const p = new NTag({ tagName: 'p', text: 'Paragraphe', classes: ['lead'] });
+     * @example <caption>Exemple 1 : Surcharge dans une sous-classe</caption>
+     * class CustomTag extends NTag {
+     *     init(options = {}) {
+     *         super.init(options);
+     *         this.addClass('custom-tag');
+     *     }
+     * }
      *
-     * @example <caption>Exemple 2 : Instanciation rapide par nom de balise</caption>
-     * const span = new NTag('span').setText('Badge');
+     * @example <caption>Exemple 2 : Création via create() avec options</caption>
+     * const p = NTag.create({ tagName: 'p', text: 'Bonjour' });
      */
-    constructor(options = {}) {
+    init(options = {}) {
+        super.init(options);
         const opts = typeof options === 'string'
             ? { tagName: options }
             : (options && typeof options === 'object' ? options : {});
-
-        super();
 
         const rawTag = typeof opts.tagName === 'string' && opts.tagName.trim()
             ? opts.tagName.trim().toLowerCase()
@@ -332,11 +354,11 @@ export class NTag extends NObject {
      * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le nom de balise</caption>
-     * const tag = new NTag('section');
+     * const tag = NTag.create('section');
      * console.log(tag.tagName); // 'section'
      *
      * @example <caption>Exemple 2 : Balise par défaut</caption>
-     * console.log(new NTag().tagName); // 'div'
+     * console.log(NTag.create().tagName); // 'div'
      */
     get tagName() {
         return this.#tagName;
@@ -347,7 +369,7 @@ export class NTag extends NObject {
      * @returns {Element|null}
      *
      * @example <caption>Exemple 1 : Accéder au nœud DOM natif</caption>
-     * const tag = new NTag('div');
+     * const tag = NTag.create('div');
      * console.log(tag.element?.nodeName); // 'DIV'
      *
      * @example <caption>Exemple 2 : Insérer dans un conteneur natif</caption>
@@ -362,7 +384,7 @@ export class NTag extends NObject {
      * @returns {Element|null}
      *
      * @example <caption>Exemple 1 : Accès rapide via el</caption>
-     * const tag = new NTag('span');
+     * const tag = NTag.create('span');
      * console.log(tag.el === tag.element); // true
      *
      * @example <caption>Exemple 2 : Lecture d'une propriété DOM</caption>
@@ -377,13 +399,13 @@ export class NTag extends NObject {
      * @returns {NTag|null}
      *
      * @example <caption>Exemple 1 : Vérifier le parent après append()</caption>
-     * const parent = new NTag('ul');
-     * const child = new NTag('li');
+     * const parent = NTag.create('ul');
+     * const child = NTag.create('li');
      * parent.append(child);
      * console.log(child.parent === parent); // true
      *
      * @example <caption>Exemple 2 : Balise racine sans parent</caption>
-     * console.log(new NTag().parent); // null
+     * console.log(NTag.create().parent); // null
      */
     get parent() {
         return this.#element?.parentElement?._ntag ?? null;
@@ -394,7 +416,7 @@ export class NTag extends NObject {
      * @returns {import('../NWindow.js').NWindow|null}
      *
      * @example <caption>Exemple 1 : Accéder à la fenêtre applicative depuis un composant</caption>
-     * const btn = new NTag('button');
+     * const btn = NTag.create('button');
      * btn.getWindow()?.navigate('/profile');
      *
      * @example <caption>Exemple 2 : Afficher un message toast depuis un élément</caption>
@@ -408,11 +430,37 @@ export class NTag extends NObject {
     }
 
     /**
+     * Délègue l'exécution séquentielle d'une liste de requêtes à `getWindow().fetchData()`.
+     *
+     * @async
+     * @param {Array<{resultKey: string, params?: *, action?: string, validate?: (results: Object) => *}>} [requests=[]] - Liste des requêtes à exécuter.
+     * @returns {Promise<Object>} Objet regroupant les résultats indexés par `resultKey`.
+     *
+     * @example <caption>Exemple 1 : Exécuter une requête depuis une balise</caption>
+     * const data = await tag.fetchData([
+     *     { resultKey: 'user', params: { type: 'getUser', id: 1 } }
+     * ]);
+     *
+     * @example <caption>Exemple 2 : Chaîner deux requêtes avec validation</caption>
+     * const res = await tag.fetchData([
+     *     { resultKey: 'user', params: { type: 'getUser' } },
+     *     { resultKey: 'orders', validate: (r) => (r.user ? { type: 'getOrders', id: r.user.id } : null) }
+     * ]);
+     */
+    async fetchData(requests = []) {
+        const win = this.getWindow();
+        if (!win || typeof win.fetchData !== 'function') {
+            return {};
+        }
+        return win.fetchData(requests);
+    }
+
+    /**
      * Retourne les instances `NTag` enfants directes résolues depuis `#element.children`.
      * @returns {NTag[]}
      *
      * @example <caption>Exemple 1 : Compter les enfants</caption>
-     * const list = new NTag('ul').append(new NTag('li'), new NTag('li'));
+     * const list = NTag.create('ul').append(NTag.create('li'), NTag.create('li'));
      * console.log(list.children.length); // 2
      *
      * @example <caption>Exemple 2 : Parcourir les enfants</caption>
@@ -432,15 +480,51 @@ export class NTag extends NObject {
     }
 
     /**
+     * Parcourt les enfants directs de la balise avec une fonction de rappel.
+     *
+     * @param {(child: NTag, index: number, children: NTag[]) => (boolean|void)} callback - Fonction exécutée pour chaque enfant.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Parcourir tous les enfants</caption>
+     * list.forEach((child, index) => console.log(index, child.tagName));
+     *
+     * @example <caption>Exemple 2 : Interrompre le parcours</caption>
+     * list.forEach((child) => (child.id === 'stop' ? false : undefined));
+     */
+    forEach(callback) {
+        NArray.forEach(this.children, callback);
+        return this;
+    }
+
+    /**
+     * Parcourt les enfants directs de la balise avec une fonction de rappel asynchrone.
+     *
+     * @param {(child: NTag, index: number, children: NTag[]) => Promise<boolean|void>|boolean|void} callback - Fonction asynchrone exécutée pour chaque enfant.
+     * @returns {Promise<this>} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Parcourir les enfants de façon asynchrone</caption>
+     * await list.forEachAsync(async (child) => {
+     *     await child.show();
+     * });
+     *
+     * @example <caption>Exemple 2 : Interrompre le parcours asynchrone</caption>
+     * await list.forEachAsync(async (child) => (child.id === 'stop' ? false : undefined));
+     */
+    async forEachAsync(callback) {
+        await NArray.forEachAsync(this.children, callback);
+        return this;
+    }
+
+    /**
      * Retourne l'attribut `id` de la balise.
      * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire l'identifiant</caption>
-     * const box = new NTag({ id: 'header' });
+     * const box = NTag.create({ id: 'header' });
      * console.log(box.id); // 'header'
      *
      * @example <caption>Exemple 2 : Balise sans id</caption>
-     * console.log(new NTag().id); // ''
+     * console.log(NTag.create().id); // ''
      */
     get id() {
         return this.#element?.id || '';
@@ -451,7 +535,7 @@ export class NTag extends NObject {
      * @param {string} value - Nouvel identifiant.
      *
      * @example <caption>Exemple 1 : Définir l'id</caption>
-     * const box = new NTag();
+     * const box = NTag.create();
      * box.id = 'main-panel';
      *
      * @example <caption>Exemple 2 : Modifier l'id dynamiquement</caption>
@@ -468,11 +552,11 @@ export class NTag extends NObject {
      * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le texte</caption>
-     * const p = new NTag({ tagName: 'p', text: 'Salut' });
+     * const p = NTag.create({ tagName: 'p', text: 'Salut' });
      * console.log(p.text); // 'Salut'
      *
      * @example <caption>Exemple 2 : Texte vide par défaut</caption>
-     * console.log(new NTag('p').text); // ''
+     * console.log(NTag.create('p').text); // ''
      */
     get text() {
         return this.#element?.textContent ?? '';
@@ -483,7 +567,7 @@ export class NTag extends NObject {
      * @param {string} value - Texte à afficher.
      *
      * @example <caption>Exemple 1 : Définir le texte via setter</caption>
-     * const p = new NTag('p');
+     * const p = NTag.create('p');
      * p.text = 'Nouveau contenu';
      *
      * @example <caption>Exemple 2 : Effacer le texte</caption>
@@ -498,11 +582,11 @@ export class NTag extends NObject {
      * @returns {string}
      *
      * @example <caption>Exemple 1 : Lire le HTML interne</caption>
-     * const div = new NTag({ html: '<b>Gras</b>' });
+     * const div = NTag.create({ html: '<b>Gras</b>' });
      * console.log(div.html); // '<b>Gras</b>'
      *
      * @example <caption>Exemple 2 : Balise vide</caption>
-     * console.log(new NTag().html); // ''
+     * console.log(NTag.create().html); // ''
      */
     get html() {
         return this.#element?.innerHTML ?? '';
@@ -513,7 +597,7 @@ export class NTag extends NObject {
      * @param {string} value - Chaîne HTML.
      *
      * @example <caption>Exemple 1 : Injecter du HTML</caption>
-     * const div = new NTag();
+     * const div = NTag.create();
      * div.html = '<span>Texte</span>';
      *
      * @example <caption>Exemple 2 : Vider le HTML</caption>
@@ -535,7 +619,7 @@ export class NTag extends NObject {
      * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Définir un attribut textuel</caption>
-     * const input = new NTag('input').setAttr('type', 'email').setAttr('placeholder', 'Email');
+     * const input = NTag.create('input').setAttr('type', 'email').setAttr('placeholder', 'Email');
      *
      * @example <caption>Exemple 2 : Gérer un attribut booléen</caption>
      * input.setAttr('disabled', true);
@@ -568,10 +652,10 @@ export class NTag extends NObject {
      * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Appliquer plusieurs attributs sur un lien</caption>
-     * const link = new NTag('a').setAttrs({ href: 'https://nlib.dev', target: '_blank', rel: 'noopener' });
+     * const link = NTag.create('a').setAttrs({ href: 'https://nlib.dev', target: '_blank', rel: 'noopener' });
      *
      * @example <caption>Exemple 2 : Attributs d'accessibilité ARIA</caption>
-     * new NTag('button').setAttrs({ 'aria-label': 'Fermer', role: 'button' });
+     * NTag.create('button').setAttrs({ 'aria-label': 'Fermer', role: 'button' });
      */
     setAttrs(attrs = {}) {
         if (!attrs || typeof attrs !== 'object') {
@@ -590,7 +674,7 @@ export class NTag extends NObject {
      * @returns {string|null}
      *
      * @example <caption>Exemple 1 : Lire un attribut existant</caption>
-     * const a = new NTag({ tagName: 'a', attrs: { href: '/accueil' } });
+     * const a = NTag.create({ tagName: 'a', attrs: { href: '/accueil' } });
      * console.log(a.getAttr('href')); // '/accueil'
      *
      * @example <caption>Exemple 2 : Attribut absent</caption>
@@ -610,7 +694,7 @@ export class NTag extends NObject {
      * @returns {boolean}
      *
      * @example <caption>Exemple 1 : Vérifier disabled</caption>
-     * const btn = new NTag('button').setAttr('disabled', true);
+     * const btn = NTag.create('button').setAttr('disabled', true);
      * console.log(btn.hasAttr('disabled')); // true
      *
      * @example <caption>Exemple 2 : Vérifier un attribut absent</caption>
@@ -703,7 +787,7 @@ export class NTag extends NObject {
      * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Stocker un identifiant métier</caption>
-     * const row = new NTag('tr').setData('rowId', 42);
+     * const row = NTag.create('tr').setData('rowId', 42);
      *
      * @example <caption>Exemple 2 : Supprimer une entrée dataset</caption>
      * row.setData('rowId', null);
@@ -730,7 +814,7 @@ export class NTag extends NObject {
      * @returns {string|undefined}
      *
      * @example <caption>Exemple 1 : Lire data-row-id</caption>
-     * const row = new NTag('tr').setData('rowId', '42');
+     * const row = NTag.create('tr').setData('rowId', '42');
      * console.log(row.getData('rowId')); // '42'
      *
      * @example <caption>Exemple 2 : Clé absente</caption>
@@ -754,7 +838,7 @@ export class NTag extends NObject {
      * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Ajouter plusieurs classes</caption>
-     * const card = new NTag().addClass('card', 'card-primary');
+     * const card = NTag.create().addClass('card', 'card-primary');
      *
      * @example <caption>Exemple 2 : Ajouter via une chaîne séparée par des espaces</caption>
      * card.addClass('p-4 rounded');
@@ -831,7 +915,7 @@ export class NTag extends NObject {
      * @returns {boolean}
      *
      * @example <caption>Exemple 1 : Tester une classe présente</caption>
-     * const tag = new NTag({ classes: ['btn'] });
+     * const tag = NTag.create({ classes: ['btn'] });
      * console.log(tag.hasClass('btn')); // true
      *
      * @example <caption>Exemple 2 : Tester une classe absente</caption>
@@ -966,7 +1050,7 @@ export class NTag extends NObject {
      * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Définir un texte</caption>
-     * const title = new NTag('h1').setText('Bienvenue');
+     * const title = NTag.create('h1').setText('Bienvenue');
      *
      * @example <caption>Exemple 2 : Remplacer le contenu sans détruire les anciens enfants</caption>
      * container.setText('Vide', false);
@@ -983,7 +1067,7 @@ export class NTag extends NObject {
             this.#element.textContent = (text === null || text === undefined) ? '' : String(text);
             for (const child of prevChildren) {
                 child.#syncSubtreeMountState();
-                if (shouldDestroy && !child.isDestroyed) {
+                if (shouldDestroy) {
                     child.destroy();
                 }
             }
@@ -999,7 +1083,7 @@ export class NTag extends NObject {
      * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Définir du HTML</caption>
-     * const box = new NTag().setHtml('<strong>Important</strong>');
+     * const box = NTag.create().setHtml('<strong>Important</strong>');
      *
      * @example <caption>Exemple 2 : Remplacer le HTML en conservant les anciennes instances</caption>
      * box.setHtml('<p>Nouveau</p>', false);
@@ -1016,7 +1100,7 @@ export class NTag extends NObject {
             this.#element.innerHTML = (html === null || html === undefined) ? '' : String(html);
             for (const child of prevChildren) {
                 child.#syncSubtreeMountState();
-                if (shouldDestroy && !child.isDestroyed) {
+                if (shouldDestroy) {
                     child.destroy();
                 }
             }
@@ -1033,15 +1117,12 @@ export class NTag extends NObject {
      * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Définir un texte traduisible avec paramètres</caption>
-     * const title = new NTag('h1').setTextId('welcome', { name: 'Madi' });
+     * const title = NTag.create('h1').setTextId('welcome', { name: 'Madi' });
      *
      * @example <caption>Exemple 2 : Dissocier la clé de traduction</caption>
      * title.setTextId(null);
      */
     setTextId(textId, params = null) {
-        if (this.isDestroyed) {
-            return this;
-        }
         const isValid = Array.isArray(textId)
             ? textId.length > 0
             : (typeof textId === 'string' && textId.trim().length > 0);
@@ -1062,11 +1143,11 @@ export class NTag extends NObject {
      * @returns {string|string[]|null}
      *
      * @example <caption>Exemple 1 : Lire la clé de traduction</caption>
-     * const tag = new NTag('span').setTextId('actions.save');
+     * const tag = NTag.create('span').setTextId('actions.save');
      * console.log(tag.getTextId()); // 'actions.save'
      *
      * @example <caption>Exemple 2 : Balise sans clé de traduction</caption>
-     * console.log(new NTag('span').getTextId()); // null
+     * console.log(NTag.create('span').getTextId()); // null
      */
     getTextId() {
         return this.#textId;
@@ -1077,11 +1158,11 @@ export class NTag extends NObject {
      * @returns {Object<string, any>|null}
      *
      * @example <caption>Exemple 1 : Lire les paramètres de traduction</caption>
-     * const tag = new NTag('p').setTextId('welcome', { name: 'Madi' });
+     * const tag = NTag.create('p').setTextId('welcome', { name: 'Madi' });
      * console.log(tag.getTextParams()); // { name: 'Madi' }
      *
      * @example <caption>Exemple 2 : Balise sans paramètres</caption>
-     * console.log(new NTag('span').getTextParams()); // null
+     * console.log(NTag.create('span').getTextParams()); // null
      */
     getTextParams() {
         return this.#textParams ? { ...this.#textParams } : null;
@@ -1104,7 +1185,7 @@ export class NTag extends NObject {
      * input.setAttrTextId('title', null);
      */
     setAttrTextId(name, textId, params = null) {
-        if (this.isDestroyed || typeof name !== 'string' || !name.trim()) {
+        if (typeof name !== 'string' || !name.trim()) {
             return this;
         }
         const attrName = name.trim();
@@ -1189,7 +1270,7 @@ export class NTag extends NObject {
      * console.log(img.getAlt());
      *
      * @example <caption>Exemple 2 : Attribut absent</caption>
-     * console.log(new NTag('img').getAlt()); // null
+     * console.log(NTag.create('img').getAlt()); // null
      */
     getAlt() {
         return this.getAttr('alt');
@@ -1219,7 +1300,7 @@ export class NTag extends NObject {
      * console.log(btn.getTitle());
      *
      * @example <caption>Exemple 2 : Attribut absent</caption>
-     * console.log(new NTag('button').getTitle()); // null
+     * console.log(NTag.create('button').getTitle()); // null
      */
     getTitle() {
         return this.getAttr('title');
@@ -1249,7 +1330,7 @@ export class NTag extends NObject {
      * console.log(input.getPlaceholder());
      *
      * @example <caption>Exemple 2 : Attribut absent</caption>
-     * console.log(new NTag('input').getPlaceholder()); // null
+     * console.log(NTag.create('input').getPlaceholder()); // null
      */
     getPlaceholder() {
         return this.getAttr('placeholder');
@@ -1280,7 +1361,7 @@ export class NTag extends NObject {
      * console.log(img.getAltTextId()); // 'images.logo'
      *
      * @example <caption>Exemple 2 : Attribut alt non traduit</caption>
-     * console.log(new NTag('img').getAltTextId()); // null
+     * console.log(NTag.create('img').getAltTextId()); // null
      */
     getAltTextId() {
         return this.getAttrTextId('alt');
@@ -1311,7 +1392,7 @@ export class NTag extends NObject {
      * console.log(btn.getTitleTextId()); // 'actions.save_hint'
      *
      * @example <caption>Exemple 2 : Attribut title non traduit</caption>
-     * console.log(new NTag('button').getTitleTextId()); // null
+     * console.log(NTag.create('button').getTitleTextId()); // null
      */
     getTitleTextId() {
         return this.getAttrTextId('title');
@@ -1342,7 +1423,7 @@ export class NTag extends NObject {
      * console.log(input.getPlaceholderTextId()); // 'form.email_placeholder'
      *
      * @example <caption>Exemple 2 : Attribut placeholder non traduit</caption>
-     * console.log(new NTag('input').getPlaceholderTextId()); // null
+     * console.log(NTag.create('input').getPlaceholderTextId()); // null
      */
     getPlaceholderTextId() {
         return this.getAttrTextId('placeholder');
@@ -1355,7 +1436,7 @@ export class NTag extends NObject {
      * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Mise à jour automatique via setTextId() et setAttrTextId()</caption>
-     * const btn = new NTag('button').setTextId('actions.save').setAttrTextId('title', 'actions.save_hint');
+     * const btn = NTag.create('button').setTextId('actions.save').setAttrTextId('title', 'actions.save_hint');
      * btn.applyLanguage();
      *
      * @example <caption>Exemple 2 : Redéfinir applyLanguage dans une sous-classe</caption>
@@ -1366,9 +1447,6 @@ export class NTag extends NObject {
      * }
      */
     applyLanguage() {
-        if (this.isDestroyed) {
-            return this;
-        }
         const hasText = this.#textId !== null;
         const hasAttrs = Boolean(this.#attrTextIds && this.#attrTextIds.size > 0);
         if (!hasText && !hasAttrs) {
@@ -1450,7 +1528,7 @@ export class NTag extends NObject {
      * console.log(card.getTheme()); // null
      */
     setTheme(theme) {
-        if (this.isDestroyed || !this.#element) {
+        if (!this.#element) {
             return this;
         }
         if (theme === null || theme === undefined || theme === '') {
@@ -1471,7 +1549,7 @@ export class NTag extends NObject {
             this.#stopSystemThemeListener();
             this.setAttr('data-n-theme', NTag.#resolveSystemTheme());
             const sub = NTag.#attachMediaThemeListener((mode) => {
-                if (!this.isDestroyed && this.#element) {
+                if (this.#element) {
                     this.setAttr('data-n-theme', mode);
                 }
             });
@@ -1494,11 +1572,11 @@ export class NTag extends NObject {
      * @returns {'light'|'dark'|null} Thème actif sur l'élément ou `null`.
      *
      * @example <caption>Exemple 1 : Lire le thème appliqué</caption>
-     * const card = new NTag({ theme: 'dark' });
+     * const card = NTag.create({ theme: 'dark' });
      * console.log(card.getTheme()); // 'dark'
      *
      * @example <caption>Exemple 2 : Élément sans thème explicite</caption>
-     * console.log(new NTag().getTheme()); // null
+     * console.log(NTag.create().getTheme()); // null
      */
     getTheme() {
         return this.getAttr('data-n-theme');
@@ -1521,7 +1599,7 @@ export class NTag extends NObject {
      * console.log(panel.getStyleName()); // null
      */
     setStyleName(styleName) {
-        if (this.isDestroyed || !this.#element) {
+        if (!this.#element) {
             return this;
         }
         if (styleName === null || styleName === undefined || styleName === '') {
@@ -1546,11 +1624,11 @@ export class NTag extends NObject {
      * @returns {string|null} Nom du style actif sur l'élément ou `null`.
      *
      * @example <caption>Exemple 1 : Lire le style appliqué</caption>
-     * const box = new NTag({ styleName: 'solid' });
+     * const box = NTag.create({ styleName: 'solid' });
      * console.log(box.getStyleName()); // 'solid'
      *
      * @example <caption>Exemple 2 : Élément sans style explicite</caption>
-     * console.log(new NTag().getStyleName()); // null
+     * console.log(NTag.create().getStyleName()); // null
      */
     getStyleName() {
         return this.getAttr('data-n-style');
@@ -1653,7 +1731,7 @@ export class NTag extends NObject {
      * @returns {boolean} `true` si visible, sinon `false`.
      *
      * @example <caption>Exemple 1 : Vérifier après hide() et show()</caption>
-     * const tag = new NTag('div');
+     * const tag = NTag.create('div');
      * tag.hide();
      * console.log(tag.isVisible()); // false
      * tag.show();
@@ -1690,7 +1768,7 @@ export class NTag extends NObject {
      * @returns {boolean} `true` si l'élément est visible et intersecte le viewport, sinon `false`.
      *
      * @example <caption>Exemple 1 : Élément monté dans le viewport</caption>
-     * const box = new NTag({ style: { width: '100px', height: '40px' } }).mount(document.body);
+     * const box = NTag.create({ style: { width: '100px', height: '40px' } }).mount(document.body);
      * console.log(box.isVisibleInScreen()); // true
      *
      * @example <caption>Exemple 2 : Élément masqué ou hors écran</caption>
@@ -1720,7 +1798,7 @@ export class NTag extends NObject {
      * @returns {boolean} `true` si rattaché au DOM, sinon `false`.
      *
      * @example <caption>Exemple 1 : Vérifier avant et après mount()</caption>
-     * const box = new NTag('div');
+     * const box = NTag.create('div');
      * console.log(box.isConnected()); // false
      * box.mount(document.body);
      * console.log(box.isConnected()); // true
@@ -1804,13 +1882,11 @@ export class NTag extends NObject {
      * box.requestAnimationFrame(() => console.log(box.getBounds()));
      */
     requestAnimationFrame(callback) {
-        if (this.isDestroyed || typeof callback !== 'function') {
+        if (typeof callback !== 'function') {
             return null;
         }
         const run = (ts) => {
-            if (!this.isDestroyed) {
-                callback.call(this, ts, this);
-            }
+            callback.call(this, ts, this);
         };
         if (typeof globalThis !== 'undefined' && typeof globalThis.requestAnimationFrame === 'function') {
             return globalThis.requestAnimationFrame(run);
@@ -1828,11 +1904,11 @@ export class NTag extends NObject {
      * @returns {number}
      *
      * @example <caption>Exemple 1 : Lire la position d'un enfant dans une liste</caption>
-     * const ul = new NTag('ul').append(new NTag('li'), new NTag('li'));
+     * const ul = NTag.create('ul').append(NTag.create('li'), NTag.create('li'));
      * console.log(ul.children[1].getIndex()); // 1
      *
      * @example <caption>Exemple 2 : Balise sans parent</caption>
-     * console.log(new NTag('div').getIndex()); // -1
+     * console.log(NTag.create('div').getIndex()); // -1
      */
     getIndex() {
         const parentEl = this.#element?.parentElement;
@@ -1875,7 +1951,7 @@ export class NTag extends NObject {
      * console.log(ul.getChildCount()); // 3
      *
      * @example <caption>Exemple 2 : Balise vide</caption>
-     * console.log(new NTag('div').getChildCount()); // 0
+     * console.log(NTag.create('div').getChildCount()); // 0
      */
     getChildCount() {
         return this.#element?.children?.length ?? 0;
@@ -1949,6 +2025,42 @@ export class NTag extends NObject {
     }
 
     /**
+     * Parcourt les enfants directs de la balise avec une fonction de rappel.
+     *
+     * @param {(child: NTag, index: number, children: NTag[]) => (boolean|void)} callback - Fonction exécutée pour chaque enfant.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Parcourir tous les enfants</caption>
+     * list.forEach((child, index) => console.log(index, child.tagName));
+     *
+     * @example <caption>Exemple 2 : Interrompre le parcours</caption>
+     * list.forEach((child) => (child.id === 'stop' ? false : undefined));
+     */
+    forEach(callback) {
+        NArray.forEach(this.children, callback);
+        return this;
+    }
+
+    /**
+     * Parcourt les enfants directs de la balise avec une fonction de rappel asynchrone.
+     *
+     * @param {(child: NTag, index: number, children: NTag[]) => Promise<boolean|void>|boolean|void} callback - Fonction asynchrone exécutée pour chaque enfant.
+     * @returns {Promise<this>} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Parcourir les enfants de façon asynchrone</caption>
+     * await list.forEachAsync(async (child) => {
+     *     await child.show();
+     * });
+     *
+     * @example <caption>Exemple 2 : Interrompre le parcours asynchrone</caption>
+     * await list.forEachAsync(async (child) => (child.id === 'stop' ? false : undefined));
+     */
+    async forEachAsync(callback) {
+        await NArray.forEachAsync(this.children, callback);
+        return this;
+    }
+
+    /**
      * Ajoute un ou plusieurs enfants (`NTag`, `Node` DOM ou texte) à une position donnée
      * (index numérique ou balise `NTag` / `Node` de référence avant laquelle insérer).
      *
@@ -1957,15 +2069,15 @@ export class NTag extends NObject {
      * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Insérer un ou plusieurs enfants à un index précis</caption>
-     * const ul = new NTag('ul').append(new NTag('li').setText('A'), new NTag('li').setText('D'));
-     * ul.addTag([new NTag('li').setText('B'), new NTag('li').setText('C')], 1);
+     * const ul = NTag.create('ul').append(NTag.create('li').setText('A'), NTag.create('li').setText('D'));
+     * ul.addTag([NTag.create('li').setText('B'), NTag.create('li').setText('C')], 1);
      *
      * @example <caption>Exemple 2 : Insérer avant une balise NTag existante</caption>
      * const target = ul.children[1];
-     * ul.addTag(new NTag('li').setText('Avant B'), target);
+     * ul.addTag(NTag.create('li').setText('Avant B'), target);
      */
     addTag(tags, position = null) {
-        if (this.isDestroyed || !this.#element || tags === null || tags === undefined) {
+        if (!this.#element || tags === null || tags === undefined) {
             return this;
         }
 
@@ -1990,12 +2102,12 @@ export class NTag extends NObject {
             let domNode = null;
             let itemTag = null;
             if (item instanceof NTag) {
-                if (item.isDestroyed || !item.#element) continue;
+                if (!item.#element) continue;
                 domNode = item.#element;
                 itemTag = item;
             } else if (typeof Node !== 'undefined' && item instanceof Node) {
                 domNode = item;
-                if (item._ntag instanceof NTag && !item._ntag.isDestroyed) {
+                if (item._ntag instanceof NTag) {
                     itemTag = item._ntag;
                 }
             } else if (typeof document !== 'undefined' && typeof document.createTextNode === 'function') {
@@ -2022,17 +2134,17 @@ export class NTag extends NObject {
      * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Ajouter des balises enfants NTag</caption>
-     * const ul = new NTag('ul').append(new NTag({ tagName: 'li', text: 'Item 1' }));
+     * const ul = NTag.create('ul').append(NTag.create({ tagName: 'li', text: 'Item 1' }));
      *
      * @example <caption>Exemple 2 : Mélanger NTag et texte</caption>
-     * const p = new NTag('p').append('Total : ', new NTag({ tagName: 'strong', text: '100' }));
+     * const p = NTag.create('p').append('Total : ', NTag.create({ tagName: 'strong', text: '100' }));
      */
     append(...nodes) {
-        if (this.isDestroyed || !this.#element) return this;
+        if (!this.#element) return this;
         for (const node of nodes) {
             if (node === null || node === undefined || node === this) continue;
             if (node instanceof NTag) {
-                if (!node.isDestroyed && node.#element) {
+                if (node.#element) {
                     this.#element.appendChild(node.#element);
                     node.#syncSubtreeMountState();
                 }
@@ -2056,18 +2168,18 @@ export class NTag extends NObject {
      * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Ajouter un élément en tête de liste</caption>
-     * list.prepend(new NTag({ tagName: 'li', text: 'Premier' }));
+     * list.prepend(NTag.create({ tagName: 'li', text: 'Premier' }));
      *
      * @example <caption>Exemple 2 : Insérer du texte en début de paragraphe</caption>
      * p.prepend('Note : ');
      */
     prepend(...nodes) {
-        if (this.isDestroyed || !this.#element) return this;
+        if (!this.#element) return this;
         for (let i = nodes.length - 1; i >= 0; i--) {
             const node = nodes[i];
             if (node === null || node === undefined || node === this) continue;
             if (node instanceof NTag) {
-                if (!node.isDestroyed && node.#element) {
+                if (node.#element) {
                     this.#element.prepend(node.#element);
                     node.#syncSubtreeMountState();
                 }
@@ -2130,7 +2242,7 @@ export class NTag extends NObject {
         }
         for (const child of prevChildren) {
             child.#syncSubtreeMountState();
-            if (shouldDestroy && !child.isDestroyed) {
+            if (shouldDestroy) {
                 child.destroy();
             }
         }
@@ -2150,7 +2262,6 @@ export class NTag extends NObject {
      * child.mount(containerTag);
      */
     mount(target) {
-        if (this.isDestroyed) return this;
         if (target instanceof NTag) {
             target.append(this);
             return this;
@@ -2298,7 +2409,7 @@ export class NTag extends NObject {
      * btn.on('validated', (data) => console.log(data));
      */
     on(event, callback) {
-        if (this.isDestroyed || typeof callback !== 'function') {
+        if (typeof callback !== 'function') {
             return this;
         }
         super.on(event, callback);
@@ -2358,13 +2469,12 @@ export class NTag extends NObject {
      *
      * @example <caption>Exemple 1 : Détruire une balise et ses enfants</caption>
      * container.destroy();
-     * console.log(container.isDestroyed); // true
      *
      * @example <caption>Exemple 2 : Nettoyer avant fermeture</caption>
-     * if (!modal.isDestroyed) modal.destroy();
+     * modal.destroy();
      */
     destroy() {
-        if (this.isDestroyed || this.#destroying) {
+        if (this.#destroying) {
             return;
         }
         this.#destroying = true;
@@ -2375,9 +2485,7 @@ export class NTag extends NObject {
             this.#stopSystemThemeListener();
 
             for (const child of children) {
-                if (!child.isDestroyed) {
-                    child.destroy();
-                }
+                child.destroy();
             }
 
             if (this.#element) {
@@ -2407,7 +2515,7 @@ export class NTag extends NObject {
 
     /**
      * Attache un écouteur DOM unique sur `#element` (ou `ResizeObserver` / geste `longclick`)
-     * qui relaie l'événement vers `this.event.emit()`.
+     * qui relaie l'événement vers `this.emit()`.
      * @private
      *
      * @example <caption>Exemple 1 : Relais interne d'un clic DOM</caption>
@@ -2417,7 +2525,7 @@ export class NTag extends NObject {
      * this.#attachDomBridge('resize');
      */
     #attachDomBridge(eventName) {
-        if (this.isDestroyed || !this.#element || typeof eventName !== 'string') return;
+        if (!this.#element || typeof eventName !== 'string') return;
         const name = eventName.trim();
         if (!name || name === 'beforeDestroy' || name === 'destroy' || name === 'mount' || name === 'unmount') return;
 
@@ -2463,7 +2571,6 @@ export class NTag extends NObject {
                     fired: false,
                     usePointer,
                     onDown: (ev) => {
-                        if (this.isDestroyed) return;
                         if (typeof ev.button === 'number' && ev.button !== 0 && (!ev.pointerType || ev.pointerType === 'mouse')) {
                             return;
                         }
@@ -2474,9 +2581,9 @@ export class NTag extends NObject {
                         state.startY = coords.y;
                         state.timer = setTimeout(() => {
                             state.timer = null;
-                            if (this.isDestroyed || state.fired) return;
+                            if (state.fired) return;
                             state.fired = true;
-                            this.event.emit('longclick', {
+                            this.emit('longclick', {
                                 originalEvent: ev,
                                 target: this
                             });
@@ -2539,9 +2646,7 @@ export class NTag extends NObject {
         if (this.#domBridge.has(name)) return;
 
         const bridge = (domEvent) => {
-            if (!this.isDestroyed) {
-                this.event.emit(name, domEvent);
-            }
+            this.emit(name, domEvent);
         };
         this.#domBridge.set(name, bridge);
         this.#element.addEventListener(name, bridge);
@@ -2650,7 +2755,7 @@ export class NTag extends NObject {
      * this.#detachAllDomBridges();
      *
      * @example <caption>Exemple 2 : Nettoyer tous les ponts dans destroy()</caption>
-     * if (!this.isDestroyed) this.#detachAllDomBridges();
+     * this.#detachAllDomBridges();
      */
     #detachAllDomBridges() {
         if (this.#resizeObserved) {
@@ -2724,8 +2829,8 @@ export class NTag extends NObject {
             NTag.#resizeObserver = new ResizeObserver((entries) => {
                 for (const entry of entries) {
                     const tag = entry?.target?._ntag;
-                    if (tag && !tag.isDestroyed && tag.listenerCount('resize') > 0) {
-                        tag.event.emit('resize', {
+                    if (tag && tag.listenerCount('resize') > 0) {
+                        tag.emit('resize', {
                             entry,
                             rect: tag.getRect(),
                             target: tag
@@ -2753,13 +2858,13 @@ export class NTag extends NObject {
             NTag.#visibilityObserver = new IntersectionObserver((entries) => {
                 for (const entry of entries) {
                     const tag = entry?.target?._ntag;
-                    if (!tag || tag.isDestroyed || tag.listenerCount('visibility') === 0) {
+                    if (!tag || tag.listenerCount('visibility') === 0) {
                         continue;
                     }
                     const visible = Boolean(entry.isIntersecting && tag.isVisible());
                     if (visible !== tag.#lastVisibleInScreen) {
                         tag.#lastVisibleInScreen = visible;
-                        tag.event.emit('visibility', {
+                        tag.emit('visibility', {
                             visible,
                             isIntersecting: entry.isIntersecting,
                             entry,
@@ -2857,6 +2962,24 @@ export class NTag extends NObject {
         } else if (typeof mql.removeListener === 'function') {
             mql.removeListener(handler);
         }
+    }
+
+    /**
+     * Crée et initialise une nouvelle instance de `NTag`.
+     *
+     * @static
+     * @method create
+     * @param {Object|string} [options={}] - Options de configuration ou nom de balise HTML.
+     * @returns {NTag} Nouvelle instance créée et initialisée.
+     *
+     * @example <caption>Exemple 1 : Création par nom de balise</caption>
+     * const tag = NTag.create('section');
+     *
+     * @example <caption>Exemple 2 : Création avec options</caption>
+     * const btn = NTag.create({ tagName: 'button', text: 'Valider' });
+     */
+    static create(options = {}) {
+        return super.create(options);
     }
 }
 

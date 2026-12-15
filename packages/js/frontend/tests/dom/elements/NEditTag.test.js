@@ -4,7 +4,7 @@ import { NLang } from '../../../../backend/index.js';
 
 describe('NEditTag (dom/elements/NEditTag.js)', () => {
     it('hérite de NTag, configure contenteditable, data-placeholder et value', () => {
-        const ed = new NEditTag({
+        const ed = NEditTag.create({
             tagName: 'span',
             placeholder: 'Saisir...',
             spellcheck: false,
@@ -65,7 +65,7 @@ describe('NEditTag (dom/elements/NEditTag.js)', () => {
             }
         });
 
-        const ed = new NEditTag().setPlaceholderTextId('editorHint');
+        const ed = NEditTag.create().setPlaceholderTextId('editorHint');
         assert.equal(ed.getPlaceholderTextId(), 'editorHint');
         assert.equal(ed.getPlaceholder(), 'Écrire un message...');
         assert.equal(ed.hasClass('n-lang'), true);

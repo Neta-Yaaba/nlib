@@ -11,17 +11,16 @@ import {
     NConfig,
     NSys,
     NStr,
+    NArray,
     NJson,
-    NUtil,
-    NIndexedDB,
     NServiceWorker,
     NLang,
     NStorage,
     NWorker,
-    NSql,
     NEnv,
     NService
 } from '../../backend/index.js';
+import NJournal from '../../backend/log/NJournal.js';
 import { NTag } from './elements/NTag.js';
 
 /**
@@ -33,7 +32,7 @@ import { NTag } from './elements/NTag.js';
  * @see NFrame
  *
  * @example <caption>Exemple 1 : Initialiser NWindow et enregistrer une frame</caption>
- * const app = new NWindow({
+ * const app = NWindow.create({
  *     theme: 'auto',
  *     styleName: 'glass'
  * });
@@ -45,6 +44,9 @@ import { NTag } from './elements/NTag.js';
  * if (win) {
  *     win.back();
  * }
+ *
+ * @example <caption>Exemple 3 : Changer la langue et réappliquer les traductions</caption>
+ * await NWindow.instance()?.setLanguage('en');
  */
 export class NWindow extends NObject {
 
@@ -136,110 +138,102 @@ export class NWindow extends NObject {
      */
     #nativeReadySent = false;
 
+    #journalId = 0;
+
     // =========================================================================
     // Constructeur
     // =========================================================================
 
     /**
-     * Crée une instance de `NWindow`, applique `n-window` sur `document.body`,
-     * monte le conteneur (`div.n-window__container`) et attache les écouteurs de cycle de vie.
+     * Crée une instance de `NWindow` et initialise le conteneur applicatif.
      *
      * @param {object} [options={}] - Options de configuration de la fenêtre.
-     * @param {string} [options.id] - Identifiant DOM optionnel du conteneur.
-     * @param {string|string[]} [options.classes] - Classes CSS additionnelles du conteneur.
-     * @param {Object<string, any>} [options.attrs] - Attributs HTML additionnels du conteneur.
-     * @param {string} [options.theme] - Thème appliqué à la fenêtre (`light`, `dark`, `auto`, `system`).
-     * @param {string} [options.styleName] - Style visuel appliqué à la fenêtre (`default`, `glass`).
-     * @param {Object<string, string>} [options.style] - Styles CSS inline appliqués au conteneur.
-     * @param {Array<Array|object>|Object<string, Function|Array|object>} [options.frames] - Dictionnaire `{ route: FrameClass }` ou tableau d'entrées `[routes, FrameClass, overlay?]` enregistrées au démarrage.
+     * @param {string} [options.theme='auto'] - Thème appliqué à la fenêtre (`'light'`, `'dark'`, `'auto'`, `'system'`).
+     * @param {string} [options.styleName='default'] - Style visuel appliqué à la fenêtre (`'default'`, `'solid'`, `'outline'`, `'flat'`, `'fluent'`, `'glass'`, `'material'`, `'minimal'`, `'neumorphism'`).
+     * @param {Object<string, any>} [options.config] - Configuration JSON transmise à `NConfig`.
+     * @param {Object<string, any>} [options.serviceWorker] - Options transmises à `NServiceWorker.configure()`.
+     * @param {Object<string, any>} [options.worker] - Options transmises à `NWorker.init()`.
+     * @param {Object<string, any>} [options.language] - Options de langue transmises au worker.
+     * @param {Object<string, any>} [options.service] - Options transmises à `NService.start()`.
      *
      * @example <caption>Exemple 1 : Création standard</caption>
-     * const win = new NWindow({ theme: 'light', styleName: 'default' });
+     * const win = NWindow.create({ theme: 'light', styleName: 'default' });
      *
-     * @example <caption>Exemple 2 : Création avec thème sombre et frames</caption>
-     * const win = new NWindow({ theme: 'dark', styleName: 'glass' });
+     * @example <caption>Exemple 2 : Configuration complète avec tous les modules</caption>
+     * const app = NWindow.create({
+     *     theme: 'auto',
+     *     styleName: 'glass',
+     *     config: {
+     *         baseUrl: 'https://api.example.com',
+     *         name: 'MonApp',
+     *         version: 1,
+     *         logDir: 'logs',
+     *         uploadDir: 'uploads',
+     *         uploadUrl: 'https://cdn.example.com/uploads'
+     *     },
+     *     serviceWorker: {
+     *         entryPoint: '/sw.js',
+     *         precache: ['/index.html', '/app.js']
+     *     },
+     *     worker: {
+     *         url: '/worker.js',
+     *         type: 'module'
+     *     },
+     *     language: {
+     *         language: 'fr',
+     *         availableLanguages: ['fr', 'en'],
+     *         defaults: { save: 'Save' },
+     *         languages: { fr: { save: 'Enregistrer' } }
+     *     },
+     *     service: {
+     *         url: 'https://api.example.com/events',
+     *         driver: 'sse'
+     *     }
+     * });
      */
-    constructor(options = {}) {
+    constructor() {
+        super();
+    }
+
+    /**
+     * Crée ou retourne l'instance unique de `NWindow`.
+     *
+     * @param {object} [options={}] - Options de configuration de la fenêtre.
+     * @returns {NWindow} Instance unique initialisée.
+     *
+     * @example <caption>Exemple 1 : Création standard</caption>
+     * const win = NWindow.create({ theme: 'light' });
+     *
+     * @example <caption>Exemple 2 : Création avec style personnalisé</caption>
+     * const win = NWindow.create({ theme: 'auto', styleName: 'glass' });
+     */
+    static create(options = {}) {
         if (typeof document !== 'undefined' && document.body?._nwindow) {
             return document.body._nwindow;
         }
-        NConfig.configure(NJson.getObject(options, 'config', null));
-
-        const opts = options && typeof options === 'object' ? options : {};
-        if (opts.theme) {
-            NWindow.setGlobalTheme(opts.theme);
-        } else {
-            NWindow.setGlobalTheme('auto');
-        }
-        if (opts.styleName) {
-            NWindow.setGlobalStyle(opts.styleName);
-        } else {
-            NWindow.setGlobalStyle("default");
-        }
-
-        super(null);
-        Object.defineProperty(document.body, '_nwindow', {
-            value: this,
-            configurable: true,
-            writable: false
-        });
-
-        document.body.classList.add('n-window');
-        this.#container = new NTag({
-            tagName: 'div',
-            classes: ['n-window__container']
-        });
-        document.body.appendChild(this.#container.element);
-
-        if (Array.isArray(opts.frames)) {
-            for (const entry of opts.frames) {
-                if (Array.isArray(entry)) {
-                    this.registerFrame(entry[0], entry[1], entry[2]);
-                } else if (entry && typeof entry === 'object') {
-                    this.registerFrame(entry.routes ?? entry.route ?? entry.url, entry.FrameClass || entry.frame, entry);
-                }
-            }
-        } else if (opts.frames && typeof opts.frames === 'object') {
-            for (const [route, entry] of Object.entries(opts.frames)) {
-                if (typeof entry === 'function') {
-                    this.registerFrame(route, entry);
-                } else if (Array.isArray(entry)) {
-                    this.registerFrame(route, entry[0], entry[1]);
-                } else if (entry && typeof entry === 'object') {
-                    this.registerFrame(entry.routes ?? entry.route ?? route, entry.FrameClass || entry.frame, entry);
-                }
-            }
-        }
-
+        const instance = super.create(options);
         const currentUrl = NSys.getBrowserUrl();
-        const welcomeLink = this.getWelcomeUrl();
+        const welcomeLink = instance.getWelcomeUrl();
         if (welcomeLink && currentUrl.includes(welcomeLink)) {
-            this.setInitialUrl(this.getHomeUrl() || '');
+            instance.setInitialUrl(instance.getHomeUrl() || '');
         } else {
-            this.setInitialUrl(currentUrl);
+            instance.setInitialUrl(currentUrl);
         }
 
-        const initialParams = this.linkToParams(this.#initialUrl);
+        const initialParams = instance.linkToParams(instance.getInitialUrl());
         if (initialParams) {
             initialParams.isFirst = true;
-            const resolved = this.resolveFrame(initialParams);
+            const resolved = instance.resolveFrame(initialParams);
             if (resolved?.overlay) {
-                this.setInitialUrl('');
+                instance.setInitialUrl('');
             }
         }
-
-        this.#bindBrowserEvents();
-        this.#bindPullToRefresh();
-        this.#readyPromise = this.#configure(options);
-
-        queueMicrotask(() => {
-            this.init();
-            if (this.getWelcomeUrl()) {
-                this.navigate(this.getWelcomeUrl());
-            } else {
-                this.openInitialLink(this.getHomeUrl());
-            }
-        });
+        if (instance.getWelcomeUrl()) {
+            instance.navigate(instance.getWelcomeUrl());
+        } else {
+            instance.openInitialLink(instance.getHomeUrl());
+        }
+        return instance;
     }
 
     /**
@@ -258,27 +252,86 @@ export class NWindow extends NObject {
     }
 
     /**
-     * Point d'extension protégé appelé au lancement de l'interface.
+     * Initialise le conteneur applicatif, les modules et le routage de la fenêtre.
      *
      * @protected
+     * @param {object} [options={}] - Options de configuration de la fenêtre.
      * @returns {void}
      *
      * @example <caption>Exemple 1 : Redéfinir init() dans une sous-classe</caption>
      * class AppWindow extends NWindow {
-     *     init() { console.log('Fenêtre prête'); }
+     *     init(options = {}) {
+     *         super.init(options);
+     *         console.log('Fenêtre prête');
+     *     }
      * }
      *
      * @example <caption>Exemple 2 : Appeler super.init()</caption>
      * class CustomWindow extends NWindow {
-     *     init() { super.init(); }
+     *     init(options = {}) {
+     *         super.init(options);
+     *     }
      * }
      */
-    init() {
+    init(options = {}) {
+        super.init(options);
 
+        NConfig.configure(NJson.getObject(options, 'config', null));
+
+        const opts = options && typeof options === 'object' ? options : {};
+        if (opts.theme) {
+            NWindow.setGlobalTheme(opts.theme);
+        } else {
+            NWindow.setGlobalTheme('auto');
+        }
+        if (opts.styleName) {
+            NWindow.setGlobalStyle(opts.styleName);
+        } else {
+            NWindow.setGlobalStyle("default");
+        }
+
+        this.#container = NTag.create({
+            tagName: 'div',
+            classes: ['n-window__container']
+        });
+
+        if (typeof document !== 'undefined' && document.body) {
+            Object.defineProperty(document.body, '_nwindow', {
+                value: this,
+                configurable: true,
+                writable: false
+            });
+            document.body.classList.add('n-window');
+            document.body.appendChild(this.#container.element);
+        }
+
+        this.#bindBrowserEvents();
+        this.#bindPullToRefresh();
+        const opt = NJson.getObject(options, 'language', null);
+        if (opt) {
+            const langOpt = { ...opt };
+            const available = langOpt.availableLanguages !== undefined ? langOpt.availableLanguages : langOpt.availables;
+            if (available !== undefined) {
+                NLang.setAvailableLanguages(available);
+            }
+            if (NStr.equals(NStr.toLower(NStr.trim(langOpt.language)), 'auto')) {
+                const resolved = NLang.resolveAvailableLanguage(NEnv.language, langOpt.languages);
+                if (resolved) {
+                    langOpt.language = resolved;
+                } else {
+                    delete langOpt.language;
+                }
+            }
+            if (!langOpt.language) {
+                langOpt.language = NStorage.getString('language', null);
+            }
+            NLang.init(langOpt);
+        }
+        this.#readyPromise = this.#configure(options);
     }
 
     /**
-     * Initialise les services configurés en arrière-plan (service worker, worker, IndexedDB, langue, SQL, services).
+     * Initialise les services configurés en arrière-plan.
      *
      * @param {object|null} [options=null] - Options passées au constructeur.
      * @returns {Promise<void>}
@@ -297,60 +350,34 @@ export class NWindow extends NObject {
                 NServiceWorker.configure(opt);
             }
 
-            // Lancer NWorker.init() immédiatement pour que NWorker.request() mette en attente dès le démarrage
+            opt = NJson.getObject(options, 'language', null);
+
+            // Lancer NWorker.init() immédiatement pour que NWorker.requestWorker() mette en attente dès le démarrage
             const workerOpt = NJson.getObject(options, 'worker', null);
-            const workerPromise = workerOpt ? NWorker.init(workerOpt) : null;
-
-            const idb = new NIndexedDB();
-            await idb.open();
-
-            opt = NConfig.getObject('language', null);
-            if (opt) {
-                const langOpt = { ...opt };
-                const available = langOpt.availableLanguages !== undefined ? langOpt.availableLanguages : langOpt.availables;
-                if (available !== undefined) {
-                    NLang.setAvailableLanguages(available);
-                }
-                if (NStr.equals(NStr.toLower(NStr.trim(langOpt.language)), 'auto')) {
-                    const resolved = NLang.resolveAvailableLanguage(NEnv.language, langOpt.languages);
-                    if (resolved) {
-                        langOpt.language = resolved;
-                    } else {
-                        delete langOpt.language;
-                    }
-                }
-                await NLang.init(langOpt);
-            }
-            const savedLang = NStr.trim(NStorage.getString('language'));
-            const appliedSaved = !NStr.isEmpty(savedLang)
-                ? await this.setLanguage(savedLang)
-                : false;
-            if (!appliedSaved && opt) {
-                await this.applyLanguage();
+            const workerPromise = workerOpt ? NWorker.init({ ...workerOpt, language: opt }) : null;
+            if (workerPromise) {
+                await workerPromise;
             }
 
-            const workerIsInit = workerPromise ? await workerPromise : false;
-
-            opt = NConfig.getObject('sql', null);
-            if (opt && !workerIsInit) {
-                await NSql.init();
-            }
-
+            this.#journalId = await NJournal.getLatestId();
             opt = NJson.getObject(options, 'service', null);
             if (NEnv.isBrowser && opt) {
                 await NService.start(opt);
+                const onServiceChange = () => {
+                    this.#syncJournal();
+                };
+                NService.on('change', onServiceChange);
+                this.#cleanups.push(() => NService.off('change', onServiceChange));
             }
         } catch (err) {
             // La configuration en arrière-plan ne doit pas bloquer l'interface
         }
 
-        if (!this.isDestroyed) {
-            this.emit('ready', { target: this });
-        }
+        this.emit('ready', { target: this });
     }
 
     /**
-     * Retourne le conteneur `NTag` (`div.n-window__container`) hébergeant les frames.
+     * Retourne le conteneur principal hébergeant les frames.
      *
      * @returns {NTag|null} Conteneur `NTag` ou `null`.
      *
@@ -365,7 +392,7 @@ export class NWindow extends NObject {
     }
 
     /**
-     * Retourne l'élément DOM du conteneur (`div.n-window__container`).
+     * Retourne l'élément DOM du conteneur principal.
      *
      * @returns {HTMLElement|null} Élément DOM du conteneur ou `null`.
      *
@@ -379,12 +406,27 @@ export class NWindow extends NObject {
         return this.#container?.element ?? null;
     }
 
+    /**
+     * Retourne le dernier identifiant de journal synchronisé.
+     *
+     * @returns {number} Identifiant du journal.
+     *
+     * @example <caption>Exemple 1 : Lire l'identifiant courant du journal</caption>
+     * console.log(win.journalId);
+     *
+     * @example <caption>Exemple 2 : Utiliser l'identifiant pour une requête</caption>
+     * const id = NWindow.instance()?.journalId ?? 0;
+     */
+    get journalId() {
+        return this.#journalId;
+    }
+
     // =========================================================================
     // Accesseur statique
     // =========================================================================
 
     /**
-     * Retourne l'instance unique `NWindow` attachée à `document.body`.
+     * Retourne l'instance unique `NWindow` de la page.
      *
      * @returns {NWindow|null} Instance `NWindow` ou `null` si aucune n'est initialisée.
      *
@@ -407,7 +449,7 @@ export class NWindow extends NObject {
     // =========================================================================
 
     /**
-     * Retourne l'URL de base configurée dans `NConfig` (clé `'baseUrl'`), ou `window.location.origin` par défaut.
+     * Retourne l'URL de base de l'application.
      *
      * @returns {string} URL de base.
      *
@@ -435,6 +477,42 @@ export class NWindow extends NObject {
      */
     getFrames() {
         return [...this.#frames];
+    }
+
+    /**
+     * Parcourt les frames gérées par la fenêtre avec une fonction de rappel.
+     *
+     * @param {(frame: import('./components/frames/NFrame.js').NFrame, index: number, frames: Array<import('./components/frames/NFrame.js').NFrame>) => (boolean|void)} callback - Fonction exécutée pour chaque frame.
+     * @returns {this} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Parcourir toutes les frames</caption>
+     * win.forEach((frame, index) => console.log(index, frame.getTitle()));
+     *
+     * @example <caption>Exemple 2 : Interrompre le parcours</caption>
+     * win.forEach((frame) => (frame.getUrl().endsWith('/home') ? false : undefined));
+     */
+    forEach(callback) {
+        NArray.forEach(this.getFrames(), callback);
+        return this;
+    }
+
+    /**
+     * Parcourt les frames gérées par la fenêtre avec une fonction de rappel asynchrone.
+     *
+     * @param {(frame: import('./components/frames/NFrame.js').NFrame, index: number, frames: Array<import('./components/frames/NFrame.js').NFrame>) => Promise<boolean|void>|boolean|void} callback - Fonction asynchrone exécutée pour chaque frame.
+     * @returns {Promise<this>} L'instance courante pour chaînage.
+     *
+     * @example <caption>Exemple 1 : Parcourir les frames de façon asynchrone</caption>
+     * await win.forEachAsync(async (frame) => {
+     *     await frame.refresh();
+     * });
+     *
+     * @example <caption>Exemple 2 : Interrompre le parcours asynchrone</caption>
+     * await win.forEachAsync(async (frame) => (frame.getUrl().endsWith('/home') ? false : undefined));
+     */
+    async forEachAsync(callback) {
+        await NArray.forEachAsync(this.getFrames(), callback);
+        return this;
     }
 
     /**
@@ -485,9 +563,9 @@ export class NWindow extends NObject {
     }
 
     /**
-     * Exécute la navigation initiale vers `#initialUrl`, ou bascule vers `defaultLink` (ou `getHomeUrl()`).
+     * Exécute la navigation initiale de la fenêtre.
      *
-     * @param {string|null} [defaultLink=null] - Lien de repli utilisé si `#initialUrl` est vide ou échoue.
+     * @param {string|null} [defaultLink=null] - Lien de repli par défaut.
      * @returns {import('./components/frames/NFrame.js').NFrame|null} Frame activée ou `null`.
      *
      * @example <caption>Exemple 1 : Démarrer la navigation avec repli sur getHomeUrl()</caption>
@@ -914,16 +992,13 @@ export class NWindow extends NObject {
      * this.#notifyNativeFirstFrameReady(welcomeFrame, '/welcome');
      */
     async #notifyNativeFirstFrameReady(frame, url) {
-        if (!NEnv.isWebView || this.isDestroyed) {
+        if (!NEnv.isWebView) {
             return;
         }
 
         try {
             if (typeof requestAnimationFrame === 'function') {
                 await new Promise((resolve) => requestAnimationFrame(() => resolve()));
-            }
-            if (this.isDestroyed) {
-                return;
             }
 
             await NSys.invokeNative('pageLoaded');
@@ -984,7 +1059,7 @@ export class NWindow extends NObject {
             }
         }
 
-        if (defaultLink) {
+        if (defaultLink && !NStr.equals(defaultLink, current.getUrl())) {
             const b = this.navigate({ link: defaultLink, isBack: true }) !== null;
             if (!b) {
                 NSys.browserBack();
@@ -1172,41 +1247,36 @@ export class NWindow extends NObject {
     // =========================================================================
 
     /**
-     * Réapplique de manière asynchrone la langue courante (`NLang`) à l'ensemble des composants `.n-lang` du DOM,
-     * en rendant la main au thread principal par lots afin d'éviter tout blocage de l'interface.
+     * Réapplique la langue courante (`NLang`) aux composants `.n-lang` du DOM de manière non bloquante.
      *
-     * @async
-     * @param {number} [batchSize=50] - Nombre d'éléments traités avant une pause vers la boucle d'événements.
-     * @returns {Promise<this>} L'instance courante une fois la mise à jour terminée.
+     * @returns {this} L'instance courante pour chaînage.
      *
      * @example <caption>Exemple 1 : Mettre à jour l'interface après changement de langue</caption>
      * NLang.setLanguage('en');
-     * await win.applyLanguage();
+     * win.applyLanguage();
      *
-     * @example <caption>Exemple 2 : Configurer la taille de lot puis défiler</caption>
-     * await win.applyLanguage(100);
-     * win.scrollTo(0, 0);
+     * @example <caption>Exemple 2 : Chaîner avec le défilement</caption>
+     * win.applyLanguage().scrollTo(0, 0);
      */
-    async applyLanguage(batchSize = 50) {
-        if (this.isDestroyed || typeof document === 'undefined') {
+    applyLanguage() {
+        if (typeof document === 'undefined') {
             return this;
         }
-        const nodes = document.querySelectorAll('.n-lang');
-        const chunk = typeof batchSize === 'number' && batchSize > 0 ? Math.floor(batchSize) : 50;
-        let processed = 0;
-
-        for (const el of nodes) {
-            if (this.isDestroyed) {
-                break;
-            }
-            if (el._ntag && typeof el._ntag.applyLanguage === 'function') {
-                el._ntag.applyLanguage();
-            }
-            processed += 1;
-            if (processed % chunk === 0 && processed < nodes.length) {
-                await NUtil.sleep(0);
-            }
-        }
+        const nodes = Array.from(document.querySelectorAll('.n-lang'));
+        const sleep = () => new Promise((resolve) => setTimeout(resolve, 0));
+        const applyAsync = async () => {
+            let processed = 0;
+            await NArray.forEachAsync(nodes, async (el) => {
+                if (el._ntag && typeof el._ntag.applyLanguage === 'function') {
+                    el._ntag.applyLanguage();
+                }
+                processed += 1;
+                if (processed % 50 === 0 && processed < nodes.length) {
+                    await sleep();
+                }
+            });
+        };
+        applyAsync();
         return this;
     }
 
@@ -1225,7 +1295,7 @@ export class NWindow extends NObject {
      * const ok = await win.setLanguage('es', '/locales/es.json');
      */
     async setLanguage(lang, url = null) {
-        if (this.isDestroyed || !NStr.isString(lang) || NStr.isEmpty(NStr.trim(lang))) {
+        if (!NStr.isString(lang) || NStr.isEmpty(NStr.trim(lang))) {
             return false;
         }
         let code = NStr.trim(lang);
@@ -1245,11 +1315,11 @@ export class NWindow extends NObject {
                 ? providedUrl
                 : `${baseUrl}/lang/${code}.json`;
 
-            const res = await NWorker.request('loadFile', { url: targetUrl, responseType: 'json' });
+            const res = await NWorker.requestWorker('loadFile', { url: targetUrl, responseType: 'json' });
             const payload = res?.success ? res.result : null;
             loadedDictionary = payload?.ok && NJson.isPlainObject(payload.data) ? payload.data : null;
 
-            if (loadedDictionary && !NUtil.isEmpty(loadedDictionary)) {
+            if (loadedDictionary && !NJson.isEmpty(loadedDictionary)) {
                 NLang.addLanguage(code, loadedDictionary);
             }
         }
@@ -1264,46 +1334,128 @@ export class NWindow extends NObject {
         if (typeof document !== 'undefined' && document.documentElement) {
             document.documentElement.setAttribute('lang', activeLang);
         }
-        if (loadedDictionary && !NUtil.isEmpty(loadedDictionary)) {
-            await NWorker.request('addLanguage', { code: activeLang, dictionary: loadedDictionary });
+        if (loadedDictionary && !NJson.isEmpty(loadedDictionary)) {
+            await NWorker.requestWorker('addLanguage', { code: activeLang, dictionary: loadedDictionary });
         }
-        await this.applyLanguage();
+        this.applyLanguage();
         this.emit('language:change', { language: activeLang, target: this });
         return true;
     }
 
     /**
-     * Traite une requête inverse envoyée par le Web Worker via `NWorker.requestMain()`.
-     * Gère par défaut `'invokeNative'` et `'requestApp'` via `NSys.invokeNative()`.
+     * Traite une requête envoyée à la fenêtre via `NWorker.requestMain('window', ...)`.
      *
      * @async
-     * @method requestMain
-     * @param {string} action - Nom de l'action demandée par le Worker.
-     * @param {Object} [params={}] - Paramètres transmis par le Worker.
+     * @method onRequest
+     * @param {string} action - Nom de l'action demandée.
+     * @param {Object} [params={}] - Paramètres transmis à l'action.
      * @param {Function|null} [onUpdate=null] - Callback de progression optionnel.
-     * @returns {Promise<any>} Résultat retourné au Worker.
+     * @returns {Promise<any>} Résultat retourné à l'appelant.
      *
      * @example <caption>Exemple 1 : Surcharge dans une sous-classe de NWindow</caption>
      * class AppWindow extends NWindow {
-     *     async requestMain(action, params, onUpdate) {
+     *     async onRequest(action, params, onUpdate) {
      *         if (action === 'getTheme') return { theme: 'dark' };
-     *         return super.requestMain(action, params, onUpdate);
+     *         return super.onRequest(action, params, onUpdate);
      *     }
      * }
      *
-     * @example <caption>Exemple 2 : Appel direct d'une action native</caption>
-     * const res = await win.requestMain('invokeNative', { action: 'ping' });
+     * @example <caption>Exemple 2 : Appel direct sur l'instance</caption>
+     * const res = await win.onRequest('getTheme');
      */
-    async requestMain(action, params = {}, onUpdate = null) {
-        if (action === 'invokeNative' || action === 'requestApp') {
-            return NSys.invokeNative(params);
+    async onRequest(action, params = {}, onUpdate = null) {
+        if (action === 'recordJournal') {
+            this.#syncJournal();
+            return true;
         }
         return {
             success: false,
             code: 'MAIN_ACTION_NOT_HANDLED',
             error: 'MAIN_ACTION_NOT_HANDLED',
-            message: `Action "${action}" non gérée par NWindow.requestMain().`
+            message: `Action "${action}" non gérée par NWindow.onRequest().`
         };
+    }
+
+    /**
+     * Synchronise les entrées du journal serveur depuis le dernier identifiant connu.
+     *
+     * @returns {Promise<{ journal: Array|null, id: number, target: NWindow }|null>} Données du journal reçues ou `null`.
+     * @private
+     *
+     * @example <caption>Exemple 1 : Synchroniser le journal</caption>
+     * await this.#syncJournal();
+     *
+     * @example <caption>Exemple 2 : Synchroniser sur changement de service</caption>
+     * NService.on('change', () => this.#syncJournal());
+     */
+    async #syncJournal() {
+        const data = await NWorker.requestWorker('request', {
+            type: 'getJournal',
+            id: this.#journalId
+        });
+        this.#journalId = NJson.getInt(data, ['result', 'latestId'], this.#journalId);
+        const payload = {
+            journal: NJson.getArray(data, ['result', 'data'], null),
+            id: this.#journalId,
+            target: this
+        };
+        this.emit('newJournal', payload);
+        return payload;
+    }
+
+    /**
+     * Exécute séquentiellement une liste de requêtes vers `NWorker.requestWorker()` en permettant une validation avant chaque appel.
+     *
+     * @async
+     * @param {Array<{resultKey: string, params?: *, action?: string, validate?: (results: Object) => *}>} requests - Liste des requêtes à exécuter.
+     * @returns {Promise<Object>} Objet regroupant les résultats indexés par `resultKey`.
+     *
+     * @example <caption>Exemple 1 : Chaîner deux requêtes avec validation</caption>
+     * const data = await win.fetchData([
+     *     { resultKey: 'user', params: { type: 'getUser', id: 1 } },
+     *     {
+     *         resultKey: 'orders',
+     *         validate: (results) => (results.user ? { type: 'getOrders', userId: results.user.id } : null)
+     *     }
+     * ]);
+     *
+     * @example <caption>Exemple 2 : Utiliser une action personnalisée du worker</caption>
+     * const res = await win.fetchData([
+     *     { resultKey: 'config', action: 'loadFile', params: { url: '/config.json', responseType: 'json' } }
+     * ]);
+     */
+    async fetchData(requests = []) {
+        const results = {};
+        if (!Array.isArray(requests)) {
+            return results;
+        }
+        await NArray.forEachAsync(requests, async (element) => {
+            if (!NJson.isPlainObject(element)) {
+                return;
+            }
+            const resultKey = NStr.trim(NJson.getString(element, 'resultKey', ''));
+            if (NStr.isEmpty(resultKey)) {
+                return;
+            }
+            const action = NStr.trim(NJson.getString(element, 'action', 'request')) || 'request';
+            const validate = NJson.getFunction(element, 'validate', null);
+            let params = NJson.get(element, 'params', null);
+            if (validate) {
+                params = await validate(results);
+                if (!params) {
+                    return;
+                }
+            }
+            try {
+                const result = await NWorker.requestWorker(action, params);
+                if (result !== undefined && result !== null) {
+                    NJson.set(results, resultKey, result);
+                }
+            } catch (error) {
+                console.error(`Erreur lors de la requête pour ${resultKey}:`, error);
+            }
+        });
+        return results;
     }
 
     // =========================================================================
@@ -1326,7 +1478,7 @@ export class NWindow extends NObject {
      */
     on(event, callback) {
         super.on(event, callback);
-        if (!this.isDestroyed && typeof callback === 'function' && !this.#globalBridges?.has(event)) {
+        if (typeof callback === 'function' && !this.#globalBridges?.has(event)) {
             if (event === 'scroll' && typeof document !== 'undefined') {
                 const handler = (ev) => this.emit('scroll', ev);
                 document.addEventListener('scroll', handler, { passive: true });
@@ -1394,9 +1546,7 @@ export class NWindow extends NObject {
      * win.destroy();
      *
      * @example <caption>Exemple 2 : Nettoyer lors du démontage de l'application</caption>
-     * if (!win.isDestroyed) {
-     *     win.destroy();
-     * }
+     * win.destroy();
      */
     destroy() {
         for (const cleanup of this.#cleanups) {
@@ -1581,7 +1731,7 @@ export class NWindow extends NObject {
 
         const ensureIndicator = () => {
             if (!this.#pullIndicatorTag) {
-                this.#pullIndicatorTag = new NTag({
+                this.#pullIndicatorTag = NTag.create({
                     tagName: 'div',
                     className: 'n-window__pull',
                     attrs: { 'aria-hidden': 'true' }
@@ -1685,9 +1835,7 @@ export class NWindow extends NObject {
                 Promise.resolve(this.#currentFrame.onPullToRefresh())
                     .catch(() => { })
                     .finally(() => {
-                        if (!this.isDestroyed) {
-                            resetIndicator();
-                        }
+                        resetIndicator();
                     });
             } else {
                 resetIndicator();
