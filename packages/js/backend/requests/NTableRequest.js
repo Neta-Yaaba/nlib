@@ -14,6 +14,7 @@ import { NConfig } from "../config/NConfig.js";
 import { NEnv } from "../environment/NEnv.js";
 import { NFile } from "../filesystem/NFile.js";
 import { NJournal } from "../log/NJournal.js";
+import { NLog } from "../log/NLog.js";
 import { NArray } from "../utils/NArray.js";
 import { NJson } from "../utils/NJson.js";
 import { NNumber } from "../utils/NNumber.js";
@@ -312,6 +313,10 @@ export class NTableRequest extends NActionRequest {
                     }, this.table, id));
                 }
                 result = res;
+            } else if (!res) {
+                NLog.error('NTableRequest.get : échec de récupération distante.', {
+                    table: this.table
+                });
             }
             if (requestCode) {
                 this.emit(requestCode, { row: result });
@@ -401,6 +406,10 @@ export class NTableRequest extends NActionRequest {
                 result = {};
                 NJson.set(result, 'dataList', NJson.getArray(res, ['data', 'dataList']));
                 NJson.set(result, "isUpdated", true);
+            } else if (!res) {
+                NLog.error('NTableRequest.gets : échec de récupération de la liste distante.', {
+                    table: this.table
+                });
             }
         }
         else if (sql) {
@@ -411,9 +420,10 @@ export class NTableRequest extends NActionRequest {
             else {
                 res = await this.sqlDb().select(sql, params);
             }
-            if (NJson.has(res, 'data')) {
+            const dataList = NArray.isArray(res) ? res : (NJson.has(res, 'data') ? NJson.getObject(res, 'data') : null);
+            if (dataList !== null) {
                 result = {};
-                NJson.set(result, 'dataList', NJson.getObject(res, 'data'));
+                NJson.set(result, 'dataList', dataList);
                 if (isLocal) {
                     NJson.set(result, "isUpdated", true);
                 }
@@ -459,7 +469,7 @@ export class NTableRequest extends NActionRequest {
      * @async
      * @method insert
      * @param {Object} req - Paramètres de l'insertion.
-     * @returns {Promise<Object|null>} Enregistrement inséré ou réponse obtenue.
+     * @returns {Promise<Object|null>} Enregistrement inséré ou `null`.
      *
      * @example <caption>Exemple 1 : Insérer une ligne localement</caption>
      * const row = await tableReq.insert({ data: { name: 'Ada' }, isLocal: true });
@@ -555,7 +565,10 @@ export class NTableRequest extends NActionRequest {
             }
         }
         else if (NEnv.isOnline || NEnv.isLocalServer()) {
-            let res = await NNetwork.postWithFiles({ body: req, files });
+            const netRes = await NNetwork.postWithFiles({ body: req, files });
+            let res = NJson.has(netRes, 'files') && NJson.has(netRes, 'data')
+                ? NJson.getObject(netRes, 'data')
+                : netRes;
             if (NJson.has(res, ['data', this.primaryKey])) {
                 res = NJson.getObject(res, 'data');
                 const id = NJson.get(res, this.primaryKey, '');
@@ -594,9 +607,11 @@ export class NTableRequest extends NActionRequest {
                     isSynchronized: true,
                     isLocal: false
                 }, this.table, id));
-            }
-            else {
-                result = res;
+            } else {
+                NLog.error('NTableRequest.insert : échec de l\'insertion distante.', {
+                    table: this.table,
+                    response: res
+                });
             }
         }
         return result;
@@ -608,7 +623,7 @@ export class NTableRequest extends NActionRequest {
      * @async
      * @method insertRow
      * @param {Object} req - Paramètres de l'insertion.
-     * @returns {Promise<Object|null>} Enregistrement inséré.
+     * @returns {Promise<Object|null>} Enregistrement inséré ou `null`.
      *
      * @example <caption>Exemple 1 : Insérer un utilisateur en local</caption>
      * const user = await tableReq.insertRow({ data: { name: 'Grace' }, isLocal: true });
@@ -626,7 +641,7 @@ export class NTableRequest extends NActionRequest {
      * @async
      * @method update
      * @param {Object} req - Paramètres de la mise à jour.
-     * @returns {Promise<Object|null>} Enregistrement mis à jour ou réponse obtenue.
+     * @returns {Promise<Object|null>} Enregistrement mis à jour ou `null`.
      *
      * @example <caption>Exemple 1 : Mettre à jour localement</caption>
      * const row = await tableReq.update({ data: { name: 'Ada' }, where: 'id = :id', params: { id: 1 }, isLocal: true });
@@ -759,7 +774,10 @@ export class NTableRequest extends NActionRequest {
                 }
             }
         } else if (NEnv.isOnline || NEnv.isLocalServer()) {
-            let res = await NNetwork.postWithFiles({ body: req, files });
+            const netRes = await NNetwork.postWithFiles({ body: req, files });
+            let res = NJson.has(netRes, 'files') && NJson.has(netRes, 'data')
+                ? NJson.getObject(netRes, 'data')
+                : netRes;
             if (NJson.has(res, ['data', this.primaryKey])) {
                 res = NJson.getObject(res, 'data');
                 const id = NJson.get(res, this.primaryKey, '');
@@ -802,7 +820,10 @@ export class NTableRequest extends NActionRequest {
                     isLocal: false
                 }, this.table, id));
             } else {
-                result = res;
+                NLog.error('NTableRequest.update : échec de la mise à jour distante.', {
+                    table: this.table,
+                    response: res
+                });
             }
         }
         return result;
@@ -814,7 +835,7 @@ export class NTableRequest extends NActionRequest {
      * @async
      * @method updateRow
      * @param {Object} req - Paramètres de la mise à jour.
-     * @returns {Promise<Object|null>} Enregistrement mis à jour.
+     * @returns {Promise<Object|null>} Enregistrement mis à jour ou `null`.
      *
      * @example <caption>Exemple 1 : Modifier une ligne locale</caption>
      * const row = await tableReq.updateRow({ data: { name: 'Linus' }, where: 'id = :id', params: { id: 2 }, isLocal: true });
@@ -832,7 +853,7 @@ export class NTableRequest extends NActionRequest {
      * @async
      * @method delete
      * @param {Object} req - Paramètres de la suppression.
-     * @returns {Promise<Object|null>} Résultat de la suppression.
+     * @returns {Promise<Object|null>} Résultat de la suppression ou `null`.
      *
      * @example <caption>Exemple 1 : Supprimer localement</caption>
      * const res = await tableReq.delete({ where: 'id = :id', params: { id: 1 }, isLocal: true });
@@ -955,7 +976,10 @@ export class NTableRequest extends NActionRequest {
                     }, this.table, id));
                 });
             } else {
-                result = res;
+                NLog.error('NTableRequest.delete : échec de la suppression distante.', {
+                    table: this.table,
+                    response: res
+                });
             }
         }
         return result;
@@ -967,7 +991,7 @@ export class NTableRequest extends NActionRequest {
      * @async
      * @method deleteRow
      * @param {Object} req - Paramètres de la suppression.
-     * @returns {Promise<Object|null>} Résultat de la suppression.
+     * @returns {Promise<Object|null>} Résultat de la suppression ou `null`.
      *
      * @example <caption>Exemple 1 : Supprimer une ligne locale</caption>
      * const res = await tableReq.deleteRow({ where: 'id = :id', params: { id: 1 }, isLocal: true });
@@ -1169,12 +1193,9 @@ export class NTableRequest extends NActionRequest {
                     if (link) {
                         const isExist = await NFile.exists(uploadDir + '/' + link);
                         if (!isExist) {
-                            const res = await NNetwork.downloadFile({ url: uploadUrl + '/' + link });
-                            if (NJson.getBoolean(res, 'status', false) && NJson.has(res, 'blob')) {
-                                const file = NJson.get(res, 'blob', null);
-                                if (file) {
-                                    await NFile.write(uploadDir + '/' + link, file);
-                                }
+                            const file = await NNetwork.downloadFile({ url: uploadUrl + '/' + link });
+                            if (file) {
+                                await NFile.write(uploadDir + '/' + link, file);
                             }
                         }
                     }

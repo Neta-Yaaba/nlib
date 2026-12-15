@@ -243,8 +243,8 @@ describe('NService (requests/NService.js)', () => {
         const prevFetch = globalThis.fetch;
 
         globalThis.fetch = async () => new Response('0');
-        NNetwork.get = async () => ({ status: true, httpStatus: 200, data: '{"lastId": 77}' });
-        NNetwork.post = async () => ({ status: true, httpStatus: 200, data: '88' });
+        NNetwork.get = async () => '{"lastId": 77}';
+        NNetwork.post = async () => '88';
 
         try {
             NService.destroy();
@@ -320,8 +320,7 @@ describe('NService (requests/NService.js)', () => {
                 lastId: '10',
                 persistLastId: false
             });
-            assert.equal(wsStart.ok, true);
-            assert.equal(wsStart.driver, 'websocket');
+            assert.equal(wsStart, true);
             assert.equal(NService.activeDriver, 'websocket');
             assert.equal(await NService.send(15), true);
             assert.equal(NService.lastId, 15);
@@ -335,8 +334,7 @@ describe('NService (requests/NService.js)', () => {
                 lastId: 20,
                 persistLastId: false
             });
-            assert.equal(sseStart.ok, true);
-            assert.equal(sseStart.driver, 'sse');
+            assert.equal(sseStart, true);
             assert.equal(NService.activeDriver, 'sse');
             await NService.stop();
         } finally {

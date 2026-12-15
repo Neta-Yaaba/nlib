@@ -62,20 +62,14 @@ describe('NNetwork (requests/NNetwork.js)', () => {
 
                 try {
                     const res = await NNetwork.post({ url: '/secure', body: { hello: 'world' }, encrypt: true, driver: 'fetch' });
-                    assert.equal(res.status, true);
-                    assert.equal(res.httpStatus, 200);
-                    assert.equal(res.code, 'OK');
-                    assert.equal(res.error, null);
-                    assert.equal('ok' in res, false);
-                    assert.deepEqual(res.data, { received: 'world' });
+                    assert.deepEqual(res, { received: 'world' });
 
                     const responseOnly = await NNetwork.request({
                         url: '/response-only',
                         method: 'GET',
                         driver: 'fetch'
                     });
-                    assert.equal(responseOnly.status, true);
-                    assert.deepEqual(responseOnly.data, { detected: true });
+                    assert.deepEqual(responseOnly, { detected: true });
                 } finally {
                     globalThis.fetch = origFetch;
                     await NNetwork.clearCryptoSession();
@@ -110,17 +104,11 @@ describe('NNetwork (requests/NNetwork.js)', () => {
             const controller = new AbortController();
             controller.abort();
             const res = await NNetwork.get({ url: 'https://api.nlib.dev/ping', signal: controller.signal });
-            assert.equal(res.status, false);
-            assert.equal(res.httpStatus, 0);
-            assert.equal(res.code, 'REQUEST_ABORTED');
-            assert.equal('ok' in res, false);
+            assert.equal(res, null);
         }
 
         const uploadInvalid = await NNetwork.uploadFile({ url: 'https://api.nlib.dev/upload', file: null });
-        assert.equal(uploadInvalid.status, false);
-        assert.equal(uploadInvalid.httpStatus, 0);
-        assert.equal(uploadInvalid.code, 'INVALID_FILE');
-        assert.equal('ok' in uploadInvalid, false);
+        assert.equal(uploadInvalid, null);
 
         assert.deepEqual(await NNetwork.getFilesInfo({ urls: 'invalid' }), []);
         assert.deepEqual(await NNetwork.downloadFiles({ urls: null }), []);
@@ -177,14 +165,9 @@ describe('NNetwork (requests/NNetwork.js)', () => {
             }
 
             const notFound = await NNetwork.get({ url: '/missing' });
-            assert.equal(notFound.status, false);
-            assert.equal(notFound.httpStatus, 404);
-            assert.equal(notFound.code, 'HTTP_404');
-            assert.equal('ok' in notFound, false);
+            assert.equal(notFound, null);
 
             const info = await NNetwork.getFileInfo({ url: '/files/rapport.pdf' });
-            assert.equal(info.status, true);
-            assert.equal(info.httpStatus, 200);
             assert.equal(info.name, 'rapport.pdf');
             assert.equal(info.size, 2048);
             assert.equal(info.acceptsRanges, true);
@@ -264,9 +247,7 @@ describe('NNetwork (requests/NNetwork.js)', () => {
                 body: { titre: 'Test' },
                 files: [file1]
             });
-            assert.equal(rejected.status, false);
-            assert.equal(rejected.step, 'data');
-            assert.equal(rejected.uploadResults.length, 0);
+            assert.equal(rejected, null);
             assert.equal(calls.length, 1);
 
             // 2. Validation réussie : envoi des fichiers avec uploadToken
@@ -277,9 +258,8 @@ describe('NNetwork (requests/NNetwork.js)', () => {
                 body: { titre: 'Test' },
                 files: [file1]
             });
-            assert.equal(okRes.status, true);
-            assert.equal(okRes.step, 'complete');
-            assert.equal(okRes.uploadResults.length, 1);
+            assert.deepEqual(okRes.data, { uploadToken: 'tok_123' });
+            assert.equal(okRes.files.length, 1);
             assert.equal(calls.length, 2);
             assert.equal(calls[0].body.get('filesMeta') !== null, true);
             assert.equal(calls[1].body.get('uploadToken'), 'tok_123');
@@ -308,8 +288,7 @@ describe('NNetwork (requests/NNetwork.js)', () => {
 
             // 1. Monobloc FormData : l'URL de requête reste '/upload', fileUrl est envoyé dans FormData
             const monoRes = await NNetwork.uploadFile({ url: '/upload', file: descriptor });
-            assert.equal(monoRes.status, true);
-            assert.equal(monoRes.fileUrl, 'blob:https://app.test/tmp-123');
+            assert.deepEqual(monoRes, { status: true, data: { ok: true } });
             assert.equal(calls[0].url, 'https://api.test.local/upload');
             assert.equal(calls[0].body.get('fileUrl'), 'blob:https://app.test/tmp-123');
             assert.equal(calls[0].body.get('fileName'), 'note.txt');
@@ -322,9 +301,7 @@ describe('NNetwork (requests/NNetwork.js)', () => {
                 chunkSize: 4,
                 chunkMode: 'binary'
             });
-            assert.equal(chunkRes.status, true);
-            assert.equal(chunkRes.isChunked, true);
-            assert.equal(chunkRes.totalChunks, 3);
+            assert.deepEqual(chunkRes, { status: true, data: { ok: true } });
             assert.equal(calls.length, 3);
             assert.equal(calls[0].url, 'https://api.test.local/upload-chunks');
             assert.equal(calls[0].headers['X-File-Url'], encodeURIComponent('blob:https://app.test/tmp-123'));
@@ -333,10 +310,8 @@ describe('NNetwork (requests/NNetwork.js)', () => {
             calls.length = 0;
             const listRes = await NNetwork.uploadFiles({ url: '/upload-batch', files: [descriptor, blob] });
             assert.equal(listRes.length, 2);
-            assert.equal(listRes[0].fileName, 'note.txt');
-            assert.equal(listRes[0].fileUrl, 'blob:https://app.test/tmp-123');
-            assert.equal(listRes[1].fileName, 'note.txt');
-            assert.equal(listRes[1].fileUrl, null);
+            assert.deepEqual(listRes[0], { status: true, data: { ok: true } });
+            assert.deepEqual(listRes[1], { status: true, data: { ok: true } });
             assert.equal(calls[0].url, 'https://api.test.local/upload-batch');
 
             calls.length = 0;
@@ -346,7 +321,8 @@ describe('NNetwork (requests/NNetwork.js)', () => {
                 body: { titre: 'Doc' },
                 files: [descriptor]
             });
-            assert.equal(postRes.status, true);
+            assert.deepEqual(postRes.data, { status: true, data: { ok: true } });
+            assert.equal(postRes.files.length, 1);
             assert.equal(calls[0].url, 'https://api.test.local/save');
             const meta = JSON.parse(calls[0].body.get('filesMeta'));
             assert.equal(meta[0].name, 'note.txt');

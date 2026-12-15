@@ -639,12 +639,11 @@ export class NInputFiles extends NInput {
 
             if (NStr.isString(entry) && !NStr.isEmpty(NStr.trim(entry))) {
                 const cleanUrl = NStr.trim(entry);
-                NWorker.requestWorker('headFile', { url: cleanUrl }).then((res) => {
+                NWorker.requestWorker('headFile', { url: cleanUrl }).then((headers) => {
                     if (loadToken !== this.#loadToken) {
                         return;
                     }
-                    if (res && res.ok) {
-                        const headers = res.headers || {};
+                    if (headers) {
                         const disposition = headers['content-disposition'] || '';
                         const match = disposition.match(/filename\*?=(?:UTF-8''|")?([^";\n]+)"?/i);
                         const fileName = (match && match[1] ? decodeURIComponent(match[1].trim()) : '')

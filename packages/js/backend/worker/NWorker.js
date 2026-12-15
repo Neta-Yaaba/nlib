@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file NWorker.js
  * @module @nlib/js-backend/worker/NWorker
  * @description Classe de gestion et de communication bidirectionnelle pour Web Workers.
@@ -422,13 +422,13 @@ export class NWorker {
      * @param {'blob'|'json'|'text'|'arrayBuffer'|'bytes'|'raw'|'head'} [params.responseType='blob'] - Format de lecture (`'head'` pour une requête `HEAD`).
      * @param {boolean} [params.headOnly=false] - Si `true`, exécute uniquement une requête `HEAD` via `NNetwork.head()`.
      * @param {Object} [params.options] - Options complémentaires transmises à `NNetwork.request()` ou `NNetwork.head()`.
-     * @returns {Promise<{ ok: boolean, status: number, statusText: string, headers?: Object, data: any, error?: string }>} Réponse réseau structurée.
+     * @returns {Promise<any>} Données chargées (ou en-têtes pour `HEAD`), ou `null` en cas d'échec.
      *
      * @example <caption>Exemple 1 : Charger un fichier JSON</caption>
-     * const res = await NWorker.requestWorker('loadFile', { url: '/api/config.json', responseType: 'json' });
+     * const data = await NWorker.requestWorker('loadFile', { url: '/api/config.json', responseType: 'json' });
      *
      * @example <caption>Exemple 2 : Charger uniquement les en-têtes (HEAD)</caption>
-     * const res = await NWorker.requestWorker('loadFile', { url: '/files/doc.pdf', headOnly: true });
+     * const headers = await NWorker.requestWorker('loadFile', { url: '/files/doc.pdf', headOnly: true });
      */
     static async #loadFileHandler(params = {}) {
         const opts = NJson.isPlainObject(params) ? params : {};
@@ -437,14 +437,7 @@ export class NWorker {
             NLog.error('NWorker [loadFile]: Le paramètre "url" est requis.', {
                 code: 'WORKER_LOAD_FILE_INVALID_URL'
             });
-            return {
-                ok: false,
-                status: 0,
-                statusText: 'INVALID_URL',
-                headers: {},
-                data: null,
-                error: 'INVALID_URL'
-            };
+            return null;
         }
 
         const rawType = NStr.isString(opts.responseType) && !NStr.isEmpty(NStr.trim(opts.responseType))
@@ -471,14 +464,7 @@ export class NWorker {
                 url,
                 responseType: opts.responseType
             });
-            return {
-                ok: false,
-                status: 0,
-                statusText: 'INVALID_RESPONSE_TYPE',
-                headers: {},
-                data: null,
-                error: 'INVALID_RESPONSE_TYPE'
-            };
+            return null;
         }
 
         const baseOpts = NJson.isPlainObject(opts.options) ? opts.options : {};
@@ -499,53 +485,37 @@ export class NWorker {
         }
 
         try {
-            const response = isHead
-                ? await NNetwork.head({ ...requestOpts, url })
-                : await NNetwork.request({ ...requestOpts, url });
-            if (!response || !response.status) {
-                NLog.error(`NWorker [loadFile]: Échec HTTP ${response?.httpStatus ?? 0} ${response?.statusText || ''} pour "${url}".`.trim(), {
+            if (isHead) {
+                const headers = await NNetwork.head({ ...requestOpts, url });
+                if (!headers) {
+                    NLog.error(`NWorker [loadFile]: Échec HEAD pour "${url}".`, {
+                        code: 'WORKER_LOAD_FILE_HEAD_ERROR',
+                        url
+                    });
+                    return null;
+                }
+                return headers;
+            }
+
+            let data = await NNetwork.request({ ...requestOpts, url });
+            if (data === null || data === undefined) {
+                NLog.error(`NWorker [loadFile]: Échec du chargement de "${url}".`, {
                     code: 'WORKER_LOAD_FILE_HTTP_ERROR',
-                    url,
-                    status: response?.httpStatus ?? 0,
-                    statusText: response?.statusText ?? ''
+                    url
                 });
+                return null;
             }
-            if (!response) {
-                return {
-                    ok: false,
-                    status: 0,
-                    statusText: 'EMPTY_RESPONSE',
-                    headers: {},
-                    data: null,
-                    error: 'EMPTY_RESPONSE'
-                };
+            if (rawType === 'bytes' && data instanceof ArrayBuffer) {
+                data = new Uint8Array(data);
             }
-            let data = response.data;
-            if (rawType === 'bytes' && response?.data instanceof ArrayBuffer) {
-                data = new Uint8Array(response.data);
-            }
-            return {
-                ok: Boolean(response.status),
-                status: response.httpStatus ?? 0,
-                statusText: response.statusText ?? '',
-                headers: response.headers ?? {},
-                data: isHead ? null : (data ?? null),
-                ...(response.error ? { error: response.error } : {})
-            };
+            return data;
         } catch (err) {
             NLog.error(`NWorker [loadFile]: Erreur lors du chargement de "${url}".`, {
                 code: 'WORKER_LOAD_FILE_ERROR',
                 url,
                 cause: err
             });
-            return {
-                ok: false,
-                status: 0,
-                statusText: err?.message ?? 'NETWORK_ERROR',
-                headers: {},
-                data: null,
-                error: err?.message ?? 'NETWORK_ERROR'
-            };
+            return null;
         }
     }
 
@@ -558,13 +528,13 @@ export class NWorker {
      * @param {Object} [params={}] - Paramètres d'enregistrement.
      * @param {string} params.code - Code de langue BCP 47 (accepte aussi `lang` ou `language`).
      * @param {Object} [params.dictionary={}] - Dictionnaire de traductions (accepte aussi `dict` ou `data`).
-     * @returns {{ ok: boolean, code: string }} Résultat contenant le statut et la langue active.
+     * @returns {boolean} `true` si la langue est enregistrée et disponible.
      *
      * @example <caption>Exemple 1 : Enregistrer et activer l'espagnol</caption>
-     * const res = await NWorker.requestWorker('addLanguage', { code: 'es', dictionary: { save: 'Guardar' } });
+     * const ok = await NWorker.requestWorker('addLanguage', { code: 'es', dictionary: { save: 'Guardar' } });
      *
      * @example <caption>Exemple 2 : Enregistrer avec la clé lang</caption>
-     * const res = await NWorker.requestWorker('addLanguage', { lang: 'en', dictionary: { save: 'Save' } });
+     * const ok = await NWorker.requestWorker('addLanguage', { lang: 'en', dictionary: { save: 'Save' } });
      */
     static #addLanguageHandler(params = {}) {
         const opts = NJson.isPlainObject(params) ? params : {};
@@ -574,10 +544,7 @@ export class NWorker {
         NLang.addLanguage(code, dictionary);
         NLang.setLanguage(code);
 
-        return {
-            ok: NLang.hasLanguage(code),
-            code: NLang.getLanguage()
-        };
+        return NLang.hasLanguage(code);
     }
 
     static {
@@ -702,17 +669,17 @@ export class NWorker {
      * @param {Object} [params={}] - Paramètres d'entrée transmis à l'action (peut contenir `params.timeout`).
      * @param {Function|null} [onUpdate=null] - Callback optionnel `(step) => void` appelé lors des progressions intermédiaires.
      * @param {number|null} [timeout=null] - Délai d'attente maximum en millisecondes (30000ms par défaut, 0 pour désactiver).
-     * @returns {Promise<{ id?: string, action: string, params: any, result: any, error?: any, success?: boolean, code?: string }>} Résultat de la requête.
+     * @returns {Promise<any>} Résultat brut retourné par l'action ou `null` en cas d'échec.
      *
      * @example <caption>Exemple 1 : Appel direct d'une action avec délai par défaut (30s)</caption>
-     * const res = await NWorker.requestWorker('sum', { list: [1, 2, 3, 4] });
-     * console.log(res.result); // 10
+     * const sum = await NWorker.requestWorker('sum', { list: [1, 2, 3, 4] });
+     * console.log(sum); // 10
      *
      * @example <caption>Exemple 2 : Appel avec timeout personnalisé et suivi de progression</caption>
      * const res = await NWorker.requestWorker(
      *     'download',
      *     { url: 'https://example.com/file' },
-     *     (step) => console.log('Progression :', step.result),
+     *     (step) => console.log('Progression :', step),
      *     15000 // 15 secondes max
      * );
      */
@@ -728,25 +695,22 @@ export class NWorker {
         const getRemainingTimeout = () => timeoutMs > 0
             ? Math.max(0, timeoutMs - (Date.now() - requestStartedAt))
             : 0;
-        const buildTimeoutResponse = (requestParams, message) => ({
-            success: false,
-            code: 'ERR_TIMEOUT',
-            error: 'WORKER_TIMEOUT',
-            id,
-            action,
-            params: requestParams,
-            result: {
-                error: 'WORKER_TIMEOUT',
-                message
-            }
-        });
+        const logTimeout = (message) => {
+            NLog.warn(`NWorker: ${message}`, {
+                code: 'ERR_TIMEOUT',
+                id,
+                action,
+                timeout: timeoutMs
+            });
+            return null;
+        };
 
         // Attendre la fin du démarrage / handshake ping si le worker est en cours d'initialisation
         if (NWorker.#initPromise) {
             if (timeoutMs > 0) {
                 const remainingTimeout = getRemainingTimeout();
                 if (remainingTimeout === 0) {
-                    return buildTimeoutResponse(params, `Délai d'attente dépassé (${timeoutMs}ms) pendant l'initialisation du worker.`);
+                    return logTimeout(`Délai d'attente dépassé (${timeoutMs}ms) pendant l'initialisation du worker.`);
                 }
 
                 let initTimer = null;
@@ -767,7 +731,7 @@ export class NWorker {
                     }
                 }
                 if (initTimedOut) {
-                    return buildTimeoutResponse(params, `Délai d'attente dépassé (${timeoutMs}ms) pendant l'initialisation du worker.`);
+                    return logTimeout(`Délai d'attente dépassé (${timeoutMs}ms) pendant l'initialisation du worker.`);
                 }
             } else {
                 await NWorker.#initPromise;
@@ -776,7 +740,7 @@ export class NWorker {
 
         const executionTimeoutMs = getRemainingTimeout();
         if (timeoutMs > 0 && executionTimeoutMs === 0) {
-            return buildTimeoutResponse(params, `Délai d'attente dépassé (${timeoutMs}ms) avant l'exécution de l'action "${action}".`);
+            return logTimeout(`Délai d'attente dépassé (${timeoutMs}ms) avant l'exécution de l'action "${action}".`);
         }
 
         // 1. Mode repli local : pas de Web Worker natif disponible
@@ -784,16 +748,10 @@ export class NWorker {
             const rawParams = NJson.isPlainObject(params)
                 ? params
                 : { value: params };
-            const cleanParams = { ...rawParams };
 
             if (hasUpdateHandler) {
                 rawParams.onUpdate = (stepResult) => {
-                    onUpdate({
-                        id,
-                        action,
-                        params: cleanParams,
-                        result: stepResult
-                    });
+                    onUpdate(stepResult);
                 };
             }
 
@@ -812,54 +770,23 @@ export class NWorker {
                     : await execPromise;
 
                 if (!execution.found) {
-                    NLog.warn(`NWorker: Action "${action}" non enregistrée ou invalide.`);
-                    return {
-                        success: false,
+                    NLog.warn(`NWorker: Action "${action}" non enregistrée ou invalide.`, {
                         code: 'WORKER_ACTION_ERROR',
-                        id,
-                        action,
-                        params: cleanParams,
-                        result: {
-                            error: 'WORKER_ACTION_ERROR',
-                            message: `Action "${action}" non enregistrée ou invalide.`
-                        }
-                    };
+                        action
+                    });
+                    return null;
                 }
 
-                return {
-                    success: true,
-                    id,
-                    action,
-                    params: cleanParams,
-                    result: execution.result
-                };
+                return execution.result;
             } catch (err) {
                 if (err?.message === 'TIMEOUT') {
-                    NLog.warn(`NWorker: Délai d'attente dépassé (${timeoutMs}ms) pour l'action locale "${action}".`, {
-                        code: 'ERR_TIMEOUT',
-                        action,
-                        timeout: timeoutMs
-                    });
-                    return buildTimeoutResponse(
-                        cleanParams,
-                        `Délai d'attente dépassé (${timeoutMs}ms) pour l'action locale "${action}".`
-                    );
+                    return logTimeout(`Délai d'attente dépassé (${timeoutMs}ms) pour l'action locale "${action}".`);
                 }
                 NLog.error(`NWorker: Erreur lors de l'exécution locale de l'action "${action}".`, {
                     code: 'WORKER_REQUEST_ERROR',
                     cause: err
                 });
-                return {
-                    success: false,
-                    code: 'WORKER_REQUEST_ERROR',
-                    id,
-                    action,
-                    params: cleanParams,
-                    result: {
-                        error: 'WORKER_REQUEST_ERROR',
-                        message: err?.message ?? String(err)
-                    }
-                };
+                return null;
             } finally {
                 if (timer) {
                     clearTimeout(timer);
@@ -869,31 +796,21 @@ export class NWorker {
 
         // 2. Vérification de l'état du Web Worker
         if (NWorker.#terminated) {
-            return {
-                success: false,
+            NLog.error('NWorker: Le worker a été arrêté.', {
                 code: 'WORKER_TERMINATED',
                 id,
-                action,
-                params,
-                result: {
-                    error: 'WORKER_TERMINATED',
-                    message: 'Le worker a été arrêté.'
-                }
-            };
+                action
+            });
+            return null;
         }
 
         if (!NWorker.isRunning) {
-            return {
-                success: false,
+            NLog.error('NWorker: Le worker n\'a pas encore confirmé son démarrage.', {
                 code: 'WORKER_NO_RUNNING',
                 id,
-                action,
-                params,
-                result: {
-                    error: 'WORKER_NO_RUNNING',
-                    message: 'Le worker n\'a pas encore confirmé son démarrage.'
-                }
-            };
+                action
+            });
+            return null;
         }
 
         // 3. Envoi via postMessage vers le Web Worker
@@ -914,16 +831,7 @@ export class NWorker {
 
             const triggerTimeout = () => {
                 NWorker.#removeRequest(id);
-                NLog.warn(`NWorker: Délai d'attente dépassé (${timeoutMs}ms) pour l'action "${action}".`, {
-                    code: 'ERR_TIMEOUT',
-                    id,
-                    action,
-                    timeout: timeoutMs
-                });
-                safeResolve(buildTimeoutResponse(
-                    params,
-                    `Délai d'attente dépassé (${timeoutMs}ms) pour l'action "${action}".`
-                ));
+                safeResolve(logTimeout(`Délai d'attente dépassé (${timeoutMs}ms) pour l'action "${action}".`));
             };
 
             if (executionTimeoutMs > 0) {
@@ -1015,17 +923,12 @@ export class NWorker {
                     clearTimeout(entry.timer);
                     entry.timer = null;
                 }
-                entry.resolve({
-                    success: false,
+                NLog.error('NWorker: Le worker a été arrêté.', {
                     code: 'WORKER_TERMINATED',
                     id,
-                    action: entry.action,
-                    params: entry.params,
-                    result: {
-                        error: 'WORKER_TERMINATED',
-                        message: 'Le worker a été arrêté.'
-                    }
+                    action: entry.action
                 });
+                entry.resolve(null);
             }
             NWorker.#requests.clear();
             NWorker.#requests = null;
@@ -1212,23 +1115,26 @@ export class NWorker {
             result: data.result
         };
 
-        if (hasError) {
-            response.code = data.error || data.result?.error || 'WORKER_ERROR';
-            if (data.error) {
-                response.error = data.error;
-            }
-        }
-
         if (data.keep === true) {
             entry.refreshTimer?.();
             if (typeof entry.onUpdate === 'function') {
-                entry.onUpdate(response);
+                entry.onUpdate(data.result ?? null);
             }
             return;
         }
 
         NWorker.#removeRequest(data.id);
-        entry.resolve(response);
+        if (hasError) {
+            NLog.error('NWorker: Erreur retournée par le worker.', {
+                code: data.error || data.result?.error || 'WORKER_ERROR',
+                id: data.id,
+                action: data.action,
+                error: data.error || data.result?.message || null
+            });
+            entry.resolve(null);
+            return;
+        }
+        entry.resolve(data.result ?? null);
     }
 
     // =========================================================================

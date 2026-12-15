@@ -80,11 +80,11 @@ describe('NRequest (requests/NRequest.js)', () => {
         mgr.registerAction('logs', SyncAction, { isSync: false });
 
         const report = await mgr.sync('items');
-        assert.deepEqual(report, { status: true });
+        assert.equal(report, true);
         assert.deepEqual(syncedArgs, [{ fileFields: ['avatar'] }]);
 
         const allReport = await mgr.sync();
-        assert.deepEqual(allReport, { status: true });
+        assert.equal(allReport, true);
         assert.equal(syncedArgs.length, 2);
 
         mgr.destroy();
@@ -135,13 +135,11 @@ describe('NRequest (requests/NRequest.js)', () => {
         try {
             const mgr = NRequest.create();
             const res = await mgr.execute({ type: 'getJournal' });
-            assert.equal(res.status, true);
-            assert.equal(res.count, 2);
-            assert.equal(res.latestId, 2);
+            assert.equal(Array.isArray(res), true);
+            assert.equal(res.length, 2);
             assert.equal(journalEntries.length, 2);
             assert.equal(journalEntries[1].action, 'update');
-            assert.equal(res.data[0].action, 'create');
-            assert.equal(res.onlineLatestId, 2);
+            assert.equal(res[0].action, 'create');
             assert.equal(savedOnlineId, 2);
             mgr.destroy();
         } finally {
@@ -169,11 +167,7 @@ describe('NRequest (requests/NRequest.js)', () => {
         try {
             const mgr = NRequest.create();
             const result = await mgr.getJournal();
-            assert.deepEqual(result, {
-                status: false,
-                latestId: 7,
-                onlineLatestId: 5
-            });
+            assert.deepEqual(result, []);
             mgr.destroy();
         } finally {
             NNetwork.post = orig.post;

@@ -675,10 +675,7 @@ export class NPanel extends NTag {
         const actionName = NStr.isString(rawParams.actionName) && !NStr.isEmpty(rawParams.actionName)
             ? rawParams.actionName
             : String(rawParams.Type);
-        const workerRes = await NWorker.requestWorker(actionName, rawParams);
-        const response = (workerRes && NJson.isPlainObject(workerRes.result) && (NJson.has(workerRes.result, 'dataList') || NJson.has(workerRes.result, 'UPDATED')))
-            ? workerRes.result
-            : workerRes;
+        const response = await NWorker.requestWorker(actionName, rawParams);
 
         if (response && response.UPDATED) {
             this.setUpdated(true);

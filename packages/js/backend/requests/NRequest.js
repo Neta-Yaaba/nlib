@@ -13,7 +13,9 @@
 
 import { NObject } from '../core/NObject.js';
 import { NJournal } from '../log/NJournal.js';
+import { NLog } from '../log/NLog.js';
 import { NJson } from '../utils/NJson.js';
+import { NArray } from '../utils/NArray.js';
 import { NStr } from '../utils/NStr.js';
 import { NNetwork } from './NNetwork.js';
 import { NActionRequest } from './NActionRequest.js';
@@ -292,6 +294,7 @@ export class NRequest extends NObject {
         if (action) {
             const actionRequest = this.getAction(action);
             if (!actionRequest) {
+                NLog.warn('NRequest.execute : action introuvable.', { action });
                 return null;
             }
             return await actionRequest.execute(req);
@@ -302,6 +305,7 @@ export class NRequest extends NObject {
         else if (NStr.equals(type, 'sync')) {
             return await this.sync(NJson.getString(req, 'action', ''));
         }
+        NLog.warn('NRequest.execute : type de requête non reconnu.', { type });
         return null;
     }
 
@@ -311,14 +315,14 @@ export class NRequest extends NObject {
      * @async
      * @method getJournal
      * @param {Object} [req={}] - Paramètres de la requête.
-     * @returns {Promise<{ status: boolean, data?: Array<Object>, latestId: number|null, onlineLatestId: number|null, count?: number }>} Résultat de récupération et d'enregistrement local.
+     * @returns {Promise<Array<Object>>} Entrées du journal enregistrées localement.
      *
      * @example <caption>Exemple 1 : Récupérer le journal depuis le serveur</caption>
-     * const res = await manager.getJournal();
-     * console.log(res.status, res.count, res.latestId);
+     * const entries = await manager.getJournal();
+     * console.log(entries.length);
      *
      * @example <caption>Exemple 2 : Appel via execute() avec getJournal</caption>
-     * const res = await manager.execute({ type: 'getJournal' });
+     * const entries = await manager.execute({ type: 'getJournal' });
      */
     async getJournal(req = {}) {
         let latestId = await NJournal.getLatestId();
@@ -326,9 +330,17 @@ export class NRequest extends NObject {
         let onlineLatestId = await NJournal.getOnlineLastId();
         while (true) {
             const res = await NNetwork.post({ body: { type: 'getJournal', id: onlineLatestId } });
+            if (!res) {
+                NLog.error('NRequest.getJournal : échec de récupération du journal distant.', {
+                    onlineLatestId
+                });
+                break;
+            }
 
-            const payload = NJson.getArray(res, 'data', null);
-            if (!NJson.getBoolean(res, 'status', false) || !payload) {
+            const payload = NArray.isArray(res)
+                ? res
+                : (NJson.getBoolean(res, 'status', true) ? NJson.getArray(res, 'data', null) : null);
+            if (!payload) {
                 break;
             }
 
@@ -358,23 +370,10 @@ export class NRequest extends NObject {
         }
 
         const data = await NJournal.getAll(oldLastId);
-
-        if (data.length === 0) {
-            return {
-                status: false,
-                latestId,
-                onlineLatestId,
-            };
-        } else {
+        if (data.length > 0) {
             this.sync();
-            return {
-                status: true,
-                data: data,
-                latestId,
-                onlineLatestId,
-                count: data.length
-            };
         }
+        return data;
     }
 
     /**
@@ -383,14 +382,14 @@ export class NRequest extends NObject {
      * @async
      * @method sync
      * @param {string|null} [action=null] - Nom de l'action à synchroniser, ou `null` pour toutes.
-     * @returns {Promise<{ status: boolean }>} Résultat de l'opération de synchronisation.
+     * @returns {Promise<boolean>} `true` si la synchronisation s'est exécutée.
      *
      * @example <caption>Exemple 1 : Synchroniser toutes les actions actives</caption>
-     * const report = await manager.sync();
-     * console.log(report.status);
+     * const ok = await manager.sync();
+     * console.log(ok);
      *
      * @example <caption>Exemple 2 : Synchroniser une action spécifique</caption>
-     * const res = await manager.sync('clients');
+     * const ok = await manager.sync('clients');
      */
     async sync(action = null) {
         if (action) {
@@ -401,21 +400,22 @@ export class NRequest extends NObject {
                     await instance.sync({
                         fileFields: NJson.getArray(v.options, 'fileFields', null)
                     });
+                    return true;
                 }
             }
-        } else {
-            await NJson.forEachAsync(this.#actionRegistry, async (v, a) => {
-                if (NJson.getBoolean(v.options, 'isSync', false)) {
-                    const instance = this.getAction(a);
-                    if (instance) {
-                        await instance.sync({
-                            fileFields: NJson.getArray(v.options, 'fileFields', null)
-                        });
-                    }
-                }
-            });
+            return false;
         }
-        return { status: true };
+        await NJson.forEachAsync(this.#actionRegistry, async (v, a) => {
+            if (NJson.getBoolean(v.options, 'isSync', false)) {
+                const instance = this.getAction(a);
+                if (instance) {
+                    await instance.sync({
+                        fileFields: NJson.getArray(v.options, 'fileFields', null)
+                    });
+                }
+            }
+        });
+        return true;
     }
 
     /**

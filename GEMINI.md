@@ -5,6 +5,7 @@
 - Ne lève aucune exception (`throw`).
 - Chaque classe doit contenir au minimum trois exemples `@example` dans sa JSDoc.
 - Chaque méthode doit contenir au minimum deux exemples `@example` dans sa JSDoc.
+- Chaque exemple doit contenir une valeur de retour.
 
 # Règles CSS NLib
 

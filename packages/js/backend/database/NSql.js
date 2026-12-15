@@ -1754,18 +1754,16 @@ export class NSql extends NObject {
             return null;
         }
         try {
-            const res = await NNetwork.get({ url: targetUrl, responseType });
-            if (!NJson.getBoolean(res, 'status', false)) {
-                const status = NJson.getInt(res, 'httpStatus', 0);
-                NLog.error(`NSql.open : Échec HTTP ${status} lors du chargement de "${targetUrl}".`, {
+            const data = await NNetwork.get({ url: targetUrl, responseType });
+            if (data === null || data === undefined) {
+                NLog.error(`NSql.open : Échec lors du chargement de "${targetUrl}".`, {
                     code: logCode,
                     url: targetUrl,
-                    status,
                     database: this.#name
                 });
                 return null;
             }
-            return NJson.get(res, 'data', null);
+            return data;
         } catch (err) {
             NLog.error(`NSql.open : Erreur lors du chargement de "${targetUrl}".`, {
                 code: logCode,

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @file NService.js
  * @module @nlib/js-backend/requests/NService
  * @description Service statique de synchronisation d'identifiant d'événement entier (`lastId`).
@@ -14,6 +14,7 @@
  */
 
 import { NEvent } from '../core/NEvent.js';
+import { NLog } from '../log/NLog.js';
 import { NIDB } from '../database/NIDB.js';
 import { NEnv } from '../environment/NEnv.js';
 import { NNetwork } from './NNetwork.js';
@@ -534,15 +535,15 @@ export class NService {
      * @async
      * @method start
      * @param {Object|string} [options={}] - Options de configuration (objet ou JSON).
-     * @returns {Promise<{ ok: boolean, driver: 'websocket'|'sse'|'polling'|null, lastId: number }>} Résultat de connexion.
+     * @returns {Promise<boolean>} `true` si un moteur a démarré, sinon `false`.
      *
      * @example <caption>Exemple 1 : Démarrer avec les options courantes</caption>
-     * const res = await NService.start({ url: 'https://api.monapp.com/events' });
-     * console.log(res.ok, res.driver, res.lastId);
+     * const ok = await NService.start({ url: 'https://api.monapp.com/events' });
+     * console.log(ok, NService.activeDriver, NService.lastId);
      *
      * @example <caption>Exemple 2 : Démarrer en forçant le polling</caption>
-     * const res2 = await NService.start({ url: 'https://api.monapp.com/poll', driver: 'polling' });
-     * console.log(res2.driver); // 'polling'
+     * const ok2 = await NService.start({ url: 'https://api.monapp.com/poll', driver: 'polling' });
+     * console.log(ok2, NService.activeDriver); // true 'polling'
      */
     static async start(options = {}) {
         NService.configure(options);
@@ -559,21 +560,17 @@ export class NService {
             if (started) {
                 NService.#activeDriver = candidate;
                 NService.event.emit('connected', { driver: candidate, lastId: NService.#lastId });
-                return {
-                    ok: true,
-                    driver: candidate,
-                    lastId: NService.#lastId
-                };
+                return true;
             }
         }
 
         NService.#isRunning = false;
         NService.#activeDriver = null;
-        return {
-            ok: false,
-            driver: null,
-            lastId: NService.#lastId
-        };
+        NLog.error('NService.start : aucun moteur de transport n\'a pu démarrer.', {
+            url: NService.#url,
+            preferredDriver: NService.#preferredDriver
+        });
+        return false;
     }
 
     /**
@@ -658,16 +655,23 @@ export class NService {
                     responseType: 'text'
                 });
 
-                if (!response || !response.status) {
+                if (response === null || response === undefined) {
+                    NLog.error('NService.send : échec de transmission HTTP.', {
+                        url: targetUrl,
+                        id: intId
+                    });
                     return false;
                 }
 
-                const returnedId = NService.#extractIntFromPayload(response.data);
+                const returnedId = NService.#extractIntFromPayload(response);
                 if (returnedId !== null) {
                     await NService.#handleIncomingId(returnedId);
                 }
                 return true;
-            } catch {
+            } catch (err) {
+                NLog.error('NService.send : erreur lors de la transmission.', {
+                    error: err?.message || String(err)
+                });
                 return false;
             }
         }
@@ -709,17 +713,23 @@ export class NService {
                 responseType: 'text'
             });
 
-            if (!response || !response.status) {
+            if (response === null || response === undefined) {
+                NLog.error('NService.refreshId : échec de récupération HTTP.', {
+                    url: pollUrl
+                });
                 return null;
             }
 
-            const incomingId = NService.#extractIntFromPayload(response.data);
+            const incomingId = NService.#extractIntFromPayload(response);
             if (incomingId !== null) {
                 await NService.#handleIncomingId(incomingId);
                 return NService.#lastId;
             }
             return null;
-        } catch {
+        } catch (err) {
+            NLog.error('NService.refreshId : erreur lors de l\'actualisation.', {
+                error: err?.message || String(err)
+            });
             NService.event.emit('error', { driver: 'polling', lastId: NService.#lastId });
             return null;
         }

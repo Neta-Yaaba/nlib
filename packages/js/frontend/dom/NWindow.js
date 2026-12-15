@@ -1316,8 +1316,7 @@ export class NWindow extends NObject {
                 : `${baseUrl}/lang/${code}.json`;
 
             const res = await NWorker.requestWorker('loadFile', { url: targetUrl, responseType: 'json' });
-            const payload = res?.success ? res.result : null;
-            loadedDictionary = payload?.ok && NJson.isPlainObject(payload.data) ? payload.data : null;
+            loadedDictionary = NJson.isPlainObject(res) ? res : null;
 
             if (loadedDictionary && !NJson.isEmpty(loadedDictionary)) {
                 NLang.addLanguage(code, loadedDictionary);
@@ -1389,13 +1388,17 @@ export class NWindow extends NObject {
      * NService.on('change', () => this.#syncJournal());
      */
     async #syncJournal() {
-        const data = await NWorker.requestWorker('request', {
+        const journal = await NWorker.requestWorker('request', {
             type: 'getJournal',
             id: this.#journalId
         });
-        this.#journalId = NJson.getInt(data, ['result', 'latestId'], this.#journalId);
+        const entries = Array.isArray(journal) ? journal : NJson.getArray(journal, 'data', null);
+        if (entries && entries.length > 0) {
+            const last = entries[entries.length - 1];
+            this.#journalId = NJson.getInt(last, 'id', this.#journalId);
+        }
         const payload = {
-            journal: NJson.getArray(data, ['result', 'data'], null),
+            journal: entries,
             id: this.#journalId,
             target: this
         };

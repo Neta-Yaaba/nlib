@@ -262,34 +262,59 @@ export class NNetwork {
      * @param {string|CryptoKey} [params.serverPublicKey] - Clé publique PEM du serveur pour cette requête.
      * @param {Function} [params.onUploadProgress] - Callback de progression d'upload `{ loaded, total, percent }`.
      * @param {Function} [params.onDownloadProgress] - Callback de progression de download `{ loaded, total, percent }`.
-     * @returns {Promise<{ status: boolean, httpStatus: number, statusText: string, headers: Object<string, string>, data: any, code: string, error: string|null }>}
+     * @returns {Promise<any>} Données brutes de la réponse ou `null` en cas d'échec.
      *
      * @example <caption>Exemple 1 : Requête POST avec corps JSON</caption>
-     * const res = await NNetwork.request({
+     * const data = await NNetwork.request({
      *     url: 'https://api.example.com/users',
      *     method: 'POST',
      *     body: { username: 'alice', role: 'admin' },
      *     responseType: 'json'
      * });
-     * console.log(res.status, res.data);
+     * console.log(data);
      *
      * @example <caption>Exemple 2 : Requête chiffrée de bout-en-bout (encrypt: true)</caption>
-     * const res = await NNetwork.request({
+     * const data = await NNetwork.request({
      *     url: 'https://api.example.com/api',
      *     method: 'POST',
      *     body: { action: 'SAVE_PROFILE', data: { pin: '1234' } },
      *     encrypt: true
      * });
-     * console.log('Réponse déchiffrée :', res.data);
+     * console.log('Réponse déchiffrée :', data);
      *
      * @example <caption>Exemple 3 : Requête avec pilote natif OS pour contourner le CORS</caption>
-     * const res = await NNetwork.request({
+     * const data = await NNetwork.request({
      *     url: 'https://api.external.com/profile',
      *     driver: 'native',
      *     responseType: 'json'
      * });
      */
     static async request(params = {}) {
+        const res = await NNetwork.#requestRaw(params);
+        if (!res || !res.status) {
+            NLog.error('NNetwork.request : échec de la requête HTTP.', {
+                url: NJson.getString(params, 'url', ''),
+                method: NJson.getString(params, 'method', 'GET'),
+                httpStatus: res?.httpStatus ?? 0,
+                code: res?.code ?? 'ERR_NETWORK',
+                error: res?.error ?? null
+            });
+            return null;
+        }
+        return res.data;
+    }
+
+    /**
+     * Exécute une requête HTTP interne et retourne l'enveloppe réseau complète.
+     *
+     * @async
+     * @static
+     * @private
+     * @method #requestRaw
+     * @param {Object} [params={}] - Paramètres de la requête.
+     * @returns {Promise<{ status: boolean, httpStatus: number, statusText: string, headers: Object<string, string>, data: any, code: string, error: string|null }>}
+     */
+    static async #requestRaw(params = {}) {
         const opts = NNetwork.#isObject(params) ? params : {};
         const url = NJson.getString(opts, 'url', '');
         const queryParams = NJson.getObject(opts, 'params', null) || NJson.getObject(opts, 'query', null);
@@ -437,15 +462,15 @@ export class NNetwork {
      * @static
      * @method get
      * @param {Object} [params={}] - Paramètres de la requête (`url`, `headers`, `responseType`, `params`, `timeout`, etc.).
-     * @returns {Promise<{ status: boolean, httpStatus: number, statusText: string, headers: Object<string, string>, data: any, code: string, error: string|null }>}
+     * @returns {Promise<any>} Données brutes de la réponse ou `null`.
      *
      * @example <caption>Exemple 1 : Requête GET basique</caption>
-     * const res = await NNetwork.get({ url: 'https://jsonplaceholder.typicode.com/todos/1' });
-     * console.log(res.data.title);
+     * const data = await NNetwork.get({ url: 'https://jsonplaceholder.typicode.com/todos/1' });
+     * console.log(data?.title);
      *
      * @example <caption>Exemple 2 : Requête GET avec format de réponse texte</caption>
-     * const res = await NNetwork.get({ url: '/status.txt', responseType: 'text' });
-     * console.log('Statut :', res.data);
+     * const text = await NNetwork.get({ url: '/status.txt', responseType: 'text' });
+     * console.log('Statut :', text);
      */
     static async get(params = {}) {
         const opts = NNetwork.#isObject(params) ? params : {};
@@ -459,15 +484,15 @@ export class NNetwork {
      * @static
      * @method post
      * @param {Object} [params={}] - Paramètres de la requête (`url`, `body`, `headers`, etc.).
-     * @returns {Promise<{ status: boolean, httpStatus: number, statusText: string, headers: Object<string, string>, data: any, code: string, error: string|null }>}
+     * @returns {Promise<any>} Données brutes de la réponse ou `null`.
      *
      * @example <caption>Exemple 1 : Requête POST avec objet JSON</caption>
-     * const res = await NNetwork.post({ url: '/api/auth/login', body: { email: 'user@test.com', pass: 'secret' } });
+     * const data = await NNetwork.post({ url: '/api/auth/login', body: { email: 'user@test.com', pass: 'secret' } });
      *
      * @example <caption>Exemple 2 : Requête POST avec FormData</caption>
      * const fd = new FormData();
      * fd.append('message', 'Bonjour');
-     * const res = await NNetwork.post({ url: '/api/messages', body: fd });
+     * const data = await NNetwork.post({ url: '/api/messages', body: fd });
      */
     static async post(params = {}) {
         const opts = NNetwork.#isObject(params) ? { ...params } : {};
@@ -550,13 +575,13 @@ export class NNetwork {
      * @static
      * @method put
      * @param {Object} [params={}] - Paramètres de la requête (`url`, `body`, `headers`, etc.).
-     * @returns {Promise<{ status: boolean, httpStatus: number, statusText: string, headers: Object<string, string>, data: any, code: string, error: string|null }>}
+     * @returns {Promise<any>} Données brutes de la réponse ou `null`.
      *
      * @example <caption>Exemple 1 : Mettre à jour une ressource complète</caption>
-     * const res = await NNetwork.put({ url: '/api/products/42', body: { name: 'Nouveau Produit', price: 99 } });
+     * const data = await NNetwork.put({ url: '/api/products/42', body: { name: 'Nouveau Produit', price: 99 } });
      *
      * @example <caption>Exemple 2 : Requête PUT avec driver forcé</caption>
-     * const res = await NNetwork.put({ url: '/api/config', body: { active: true }, driver: 'fetch' });
+     * const data = await NNetwork.put({ url: '/api/config', body: { active: true }, driver: 'fetch' });
      */
     static async put(params = {}) {
         const opts = NNetwork.#isObject(params) ? params : {};
@@ -570,13 +595,13 @@ export class NNetwork {
      * @static
      * @method patch
      * @param {Object} [params={}] - Paramètres de la requête (`url`, `body`, `headers`, etc.).
-     * @returns {Promise<{ status: boolean, httpStatus: number, statusText: string, headers: Object<string, string>, data: any, code: string, error: string|null }>}
+     * @returns {Promise<any>} Données brutes de la réponse ou `null`.
      *
      * @example <caption>Exemple 1 : Modifier un seul champ d'un utilisateur</caption>
-     * const res = await NNetwork.patch({ url: '/api/users/12', body: { status: 'verified' } });
+     * const data = await NNetwork.patch({ url: '/api/users/12', body: { status: 'verified' } });
      *
      * @example <caption>Exemple 2 : Requête PATCH avec timeout</caption>
-     * const res = await NNetwork.patch({ url: '/api/items/1', body: { qty: 5 }, timeout: 5000 });
+     * const data = await NNetwork.patch({ url: '/api/items/1', body: { qty: 5 }, timeout: 5000 });
      */
     static async patch(params = {}) {
         const opts = NNetwork.#isObject(params) ? params : {};
@@ -590,14 +615,14 @@ export class NNetwork {
      * @static
      * @method delete
      * @param {Object} [params={}] - Paramètres de la requête (`url`, `headers`, etc.).
-     * @returns {Promise<{ status: boolean, httpStatus: number, statusText: string, headers: Object<string, string>, data: any, code: string, error: string|null }>}
+     * @returns {Promise<any>} Données brutes de la réponse ou `null`.
      *
      * @example <caption>Exemple 1 : Supprimer une entité</caption>
-     * const res = await NNetwork.delete({ url: '/api/users/99' });
-     * console.log(res.status ? 'Supprimé' : 'Erreur');
+     * const data = await NNetwork.delete({ url: '/api/users/99' });
+     * console.log(data ? 'Supprimé' : 'Erreur');
      *
      * @example <caption>Exemple 2 : Requête DELETE avec headers personnalisés</caption>
-     * const res = await NNetwork.delete({ url: '/api/cache', headers: { 'X-Purge-All': 'true' } });
+     * const data = await NNetwork.delete({ url: '/api/cache', headers: { 'X-Purge-All': 'true' } });
      */
     static async delete(params = {}) {
         const opts = NNetwork.#isObject(params) ? params : {};
@@ -611,28 +636,29 @@ export class NNetwork {
      * @static
      * @method head
      * @param {Object} [params={}] - Paramètres de la requête (`url`, `headers`, etc.).
-     * @returns {Promise<{ status: boolean, httpStatus: number, statusText: string, headers: Object<string, string>, data: null, code: string, error: string|null }>}
+     * @returns {Promise<Object<string, string>|null>} En-têtes HTTP ou `null` en cas d'échec.
      *
      * @example <caption>Exemple 1 : Vérifier l'existence d'une ressource</caption>
-     * const res = await NNetwork.head({ url: 'https://example.com/asset.png' });
-     * console.log('Existe :', res.status, 'Type :', res.headers['content-type']);
+     * const headers = await NNetwork.head({ url: 'https://example.com/asset.png' });
+     * console.log('Type :', headers?.['content-type']);
      *
      * @example <caption>Exemple 2 : Lire la date de dernière modification</caption>
-     * const res = await NNetwork.head({ url: '/api/feed' });
-     * console.log('Modifié le :', res.headers['last-modified']);
+     * const headers = await NNetwork.head({ url: '/api/feed' });
+     * console.log('Modifié le :', headers?.['last-modified']);
      */
     static async head(params = {}) {
         const opts = NNetwork.#isObject(params) ? params : {};
-        const res = await NNetwork.request({ ...opts, method: 'HEAD', responseType: 'raw' });
-        return NNetwork.#buildResponse({
-            status: res.status,
-            httpStatus: res.httpStatus,
-            statusText: res.statusText,
-            headers: res.headers,
-            data: null,
-            code: res.code,
-            error: res.error
-        });
+        const res = await NNetwork.#requestRaw({ ...opts, method: 'HEAD', responseType: 'raw' });
+        if (!res || !res.status) {
+            NLog.error('NNetwork.head : échec de la requête HEAD.', {
+                url: NJson.getString(opts, 'url', ''),
+                httpStatus: res?.httpStatus ?? 0,
+                code: res?.code ?? 'ERR_NETWORK',
+                error: res?.error ?? null
+            });
+            return null;
+        }
+        return res.headers || {};
     }
 
     // =========================================================================
@@ -677,12 +703,13 @@ export class NNetwork {
                 const targetUrl = NNetwork.baseUrl ? `${NNetwork.baseUrl}/` : '/';
 
                 // 2. Appel réseau en POST sur baseUrl avec type: 'NNETWORK_AUTHENTIFICATION'
-                const result = await NNetwork.post({
+                const result = await NNetwork.#requestRaw({
                     url: targetUrl,
-                    body: {
+                    method: 'POST',
+                    body: NNetwork.#jsonToFormData({
                         type: 'NNETWORK_AUTHENTIFICATION',
                         client_public_key: clientPublicKeyPem
-                    },
+                    }),
                     responseType: 'text',
                     encrypt: false
                 });
@@ -749,21 +776,30 @@ export class NNetwork {
      * @static
      * @method getFileInfo
      * @param {Object} [params={}] - Paramètres de la requête (`url`, `headers`, `timeout`, etc.).
-     * @returns {Promise<{ status: boolean, httpStatus: number, url: string, name: string, size: number, type: string, acceptsRanges: boolean, lastModified: string|null, etag: string|null, headers: Object<string, string>, code: string, error: string|null }>}
+     * @returns {Promise<{ url: string, name: string, size: number, type: string, acceptsRanges: boolean, lastModified: string|null, etag: string|null, headers: Object<string, string> }|null>}
      *
      * @example <caption>Exemple 1 : Obtenir les informations d'une archive distante</caption>
      * const info = await NNetwork.getFileInfo({ url: 'https://example.com/downloads/setup.exe' });
-     * console.log(`Nom: ${info.name}, Taille: ${info.size} octets, Support Range: ${info.acceptsRanges}`);
+     * console.log(`Nom: ${info?.name}, Taille: ${info?.size} octets`);
      *
      * @example <caption>Exemple 2 : Déterminer si un fichier dépasse le seuil de 1 Mo</caption>
      * const info = await NNetwork.getFileInfo({ url: 'https://example.com/data.csv' });
-     * const isLarge = info.size > NNetwork.CHUNK_SIZE;
+     * const isLarge = (info?.size ?? 0) > NNetwork.CHUNK_SIZE;
      * console.log('Découpage par chunk requis :', isLarge);
      */
     static async getFileInfo(params = {}) {
         const opts = NNetwork.#isObject(params) ? params : {};
         const url = NJson.getString(opts, 'url', '');
-        const headRes = await NNetwork.head(opts);
+        const headRes = await NNetwork.#requestRaw({ ...opts, method: 'HEAD', responseType: 'raw' });
+        if (!headRes || !headRes.status) {
+            NLog.error('NNetwork.getFileInfo : échec de récupération des métadonnées.', {
+                url,
+                httpStatus: headRes?.httpStatus ?? 0,
+                code: headRes?.code ?? 'ERR_NETWORK',
+                error: headRes?.error ?? null
+            });
+            return null;
+        }
         const headers = headRes.headers || {};
 
         const contentLengthHeader = headers['content-length'];
@@ -780,8 +816,6 @@ export class NNetwork {
         }
 
         return {
-            status: headRes.status,
-            httpStatus: headRes.httpStatus,
             url: NNetwork.#buildUrl(url),
             name: name || 'file.bin',
             size: Number.isNaN(size) ? -1 : size,
@@ -789,9 +823,7 @@ export class NNetwork {
             acceptsRanges,
             lastModified,
             etag,
-            headers,
-            code: headRes.code,
-            error: headRes.error
+            headers
         };
     }
 
@@ -865,19 +897,19 @@ export class NNetwork {
      * @static
      * @method downloadFile
      * @param {Object} [params={}] - Paramètres de téléchargement (`url`, `chunkSize`, `forceChunks`, `onProgress`, `signal`, `headers`, etc.).
-     * @returns {Promise<{ status: boolean, httpStatus: number, blob: Blob|null, arrayBuffer: ArrayBuffer|null, name: string, size: number, type: string, isChunked: boolean, chunksCount: number, code: string, error: string|null }>}
+     * @returns {Promise<Blob|null>} Contenu téléchargé ou `null` en cas d'échec.
      *
      * @example <caption>Exemple 1 : Téléchargement simple avec suivi d'avancement</caption>
-     * const res = await NNetwork.downloadFile({
+     * const blob = await NNetwork.downloadFile({
      *     url: 'https://example.com/app.zip',
      *     onProgress: ({ percent, loaded, total }) => {
      *         console.log(`Progression : ${percent.toFixed(2)}% (${loaded}/${total} octets)`);
      *     }
      * });
-     * console.log('Téléchargé avec succès :', res.name, res.blob.size);
+     * console.log('Téléchargé avec succès :', blob?.size);
      *
      * @example <caption>Exemple 2 : Téléchargement forcé par tranches de 512 Ko</caption>
-     * const res = await NNetwork.downloadFile({
+     * const blob = await NNetwork.downloadFile({
      *     url: 'https://example.com/data.bin',
      *     chunkSize: 512 * 1024,
      *     forceChunks: true,
@@ -885,6 +917,30 @@ export class NNetwork {
      * });
      */
     static async downloadFile(params = {}) {
+        const res = await NNetwork.#downloadFileRaw(params);
+        if (!res || !res.status) {
+            NLog.error('NNetwork.downloadFile : échec du téléchargement.', {
+                url: NJson.getString(params, 'url', ''),
+                httpStatus: res?.httpStatus ?? 0,
+                code: res?.code ?? 'ERR_DOWNLOAD',
+                error: res?.error ?? null
+            });
+            return null;
+        }
+        return res.blob ?? null;
+    }
+
+    /**
+     * Exécute le téléchargement interne d'un fichier avec ses métadonnées.
+     *
+     * @async
+     * @static
+     * @private
+     * @method #downloadFileRaw
+     * @param {Object} [params={}] - Paramètres de téléchargement.
+     * @returns {Promise<Object>} Résultat interne complet du téléchargement.
+     */
+    static async #downloadFileRaw(params = {}) {
         const opts = NNetwork.#isObject(params) ? params : {};
         const url = NJson.getString(opts, 'url', '');
         const rawChunkSize = NJson.getNumber(opts, 'chunkSize', 0);
@@ -893,20 +949,10 @@ export class NNetwork {
         const forceChunks = NJson.getBoolean(opts, 'forceChunks', false);
         const onProgress = NJson.getFunction(opts, 'onProgress', null);
         const signal = opts.signal || null;
-        const headers = NJson.getObject(opts, 'headers', {});
 
         // 1. Récupérer les informations de la ressource distante
-        let info = null;
-        try {
-            info = await NNetwork.getFileInfo({
-                url,
-                headers,
-                signal,
-                timeout: opts.timeout,
-                driver: opts.driver
-            });
-        } catch {
-            // Si la requête HEAD échoue (ex: CORS strict), on bascule sur téléchargement direct
+        let info = await NNetwork.getFileInfo(opts);
+        if (!info) {
             info = {
                 url,
                 name: NNetwork.#extractFilenameFromUrl(url) || 'downloaded_file.bin',
@@ -977,7 +1023,7 @@ export class NNetwork {
                 const fileUrl = urls[index];
 
                 try {
-                    const downloadRes = await NNetwork.downloadFile({
+                    const downloadRes = await NNetwork.#downloadFileRaw({
                         ...opts,
                         url: fileUrl,
                         onProgress: (p) => {
@@ -1040,12 +1086,12 @@ export class NNetwork {
      * @static
      * @method uploadFile
      * @param {Object} [params={}] - Paramètres de téléversement (`url`, `file`, `chunkMode`, `fieldName`, `fileName`, `chunkSize`, `forceChunks`, `uploadId`, `extraData`, `headers`, `onProgress`, `signal`).
-     * @returns {Promise<{ status: boolean, httpStatus: number, data: any, uploadId?: string, isChunked?: boolean, totalChunks?: number, code: string, error: string|null }>}
+     * @returns {Promise<any>} Données brutes retournées par le serveur ou `null` en cas d'échec.
      *
      * @example <caption>Exemple 1 : Téléversement d'un fichier en mode FormData (par défaut)</caption>
      * const fileInput = document.querySelector('input[type="file"]');
      * const file = fileInput.files[0];
-     * const res = await NNetwork.uploadFile({
+     * const data = await NNetwork.uploadFile({
      *     url: 'https://api.example.com/upload',
      *     file,
      *     onProgress: ({ percent, chunkIndex, totalChunks }) => {
@@ -1054,7 +1100,7 @@ export class NNetwork {
      * });
      *
      * @example <caption>Exemple 2 : Téléversement en mode binaire brut avec headers Content-Range</caption>
-     * const res = await NNetwork.uploadFile({
+     * const data = await NNetwork.uploadFile({
      *     url: '/api/upload-stream',
      *     file,
      *     chunkMode: 'binary',
@@ -1062,6 +1108,30 @@ export class NNetwork {
      * });
      */
     static async uploadFile(params = {}) {
+        const res = await NNetwork.#uploadFileRaw(params);
+        if (!res || !res.status) {
+            NLog.error('NNetwork.uploadFile : échec du téléversement.', {
+                url: NJson.getString(params, 'url', ''),
+                httpStatus: res?.httpStatus ?? 0,
+                code: res?.code ?? 'UPLOAD_FAILED',
+                error: res?.error ?? null
+            });
+            return null;
+        }
+        return res.data ?? null;
+    }
+
+    /**
+     * Exécute le téléversement interne d'un fichier avec ses métadonnées.
+     *
+     * @async
+     * @static
+     * @private
+     * @method #uploadFileRaw
+     * @param {Object} [params={}] - Paramètres de téléversement.
+     * @returns {Promise<Object>} Résultat interne complet de l'upload.
+     */
+    static async #uploadFileRaw(params = {}) {
         const opts = NNetwork.#isObject(params) ? params : {};
         const url = NJson.getString(opts, 'url', '');
         const { file, fileUrl: entryFileUrl, fileName: entryFileName } = NNetwork.#normalizeUploadFile(opts.file);
@@ -1123,7 +1193,7 @@ export class NNetwork {
      * @static
      * @method uploadFiles
      * @param {Object} [params={}] - Paramètres d'upload (`url`, `files`, `concurrency`, `onFileProgress`, `onTotalProgress`, `signal`, etc.).
-     * @returns {Promise<Array<{ status: boolean, httpStatus: number, fileName: string, uploadId: string|null, data: any, code?: string, error: string|null }>>}
+     * @returns {Promise<Array<any>>} Liste des réponses brutes par fichier (`null` pour les éléments en échec).
      *
      * @example <caption>Exemple 1 : Téléversement de plusieurs images par formulaire</caption>
      * const files = Array.from(input.files);
@@ -1169,10 +1239,9 @@ export class NNetwork {
             while (nextIndex < files.length) {
                 const index = nextIndex++;
                 const currentFile = files[index];
-                const { fileName: resolvedName } = NNetwork.#normalizeUploadFile(currentFile);
 
                 try {
-                    const uploadRes = await NNetwork.uploadFile({
+                    const uploadRes = await NNetwork.#uploadFileRaw({
                         ...opts,
                         url,
                         file: currentFile,
@@ -1188,27 +1257,25 @@ export class NNetwork {
                         }
                     });
 
-                    results[index] = {
-                        status: uploadRes.status,
-                        httpStatus: uploadRes.httpStatus,
-                        fileName: resolvedName || `file_${index}`,
-                        fileUrl: uploadRes.fileUrl || null,
-                        uploadId: uploadRes.uploadId,
-                        data: uploadRes.data,
-                        code: uploadRes.code,
-                        error: uploadRes.error ?? null
-                    };
+                    if (!uploadRes || !uploadRes.status) {
+                        NLog.error('NNetwork.uploadFiles : échec d\'envoi d\'un fichier.', {
+                            url,
+                            index,
+                            httpStatus: uploadRes?.httpStatus ?? 0,
+                            code: uploadRes?.code ?? 'UPLOAD_FAILED',
+                            error: uploadRes?.error ?? null
+                        });
+                        results[index] = null;
+                    } else {
+                        results[index] = uploadRes.data ?? null;
+                    }
                 } catch (err) {
-                    results[index] = {
-                        status: false,
-                        httpStatus: 0,
-                        fileName: resolvedName || `file_${index}`,
-                        fileUrl: null,
-                        uploadId: null,
-                        data: null,
-                        code: 'UPLOAD_FAILED',
+                    NLog.error('NNetwork.uploadFiles : erreur inattendue lors de l\'upload.', {
+                        url,
+                        index,
                         error: err?.message || String(err)
-                    };
+                    });
+                    results[index] = null;
                 } finally {
                     completedCount++;
                     if (onTotalProgress) {
@@ -1235,7 +1302,7 @@ export class NNetwork {
      * @static
      * @method postWithFiles
      * @param {Object} [params={}] - Paramètres de la requête en deux étapes (`url`, `uploadUrl`, `body`, `files`, `extraData`, `filesMetaKey`, `includeFilesMeta`, `buildUploadData`, etc.).
-     * @returns {Promise<{ status: boolean, step: 'data'|'upload'|'complete', dataResponse: Object, uploadResults: Array, error: string|null }>}
+     * @returns {Promise<any>} Données brutes retournées (ou `{ data, files }` avec fichiers), ou `null` en cas d'échec.
      *
      * @example <caption>Exemple 1 : Valider les données puis envoyer les fichiers</caption>
      * const res = await NNetwork.postWithFiles({
@@ -1251,7 +1318,7 @@ export class NNetwork {
      *     uploadUrl: '/api/users/files',
      *     body: { nom: 'Alice' },
      *     files: [avatarFile],
-     *     buildUploadData: (dataRes) => ({ userId: dataRes.data?.id })
+     *     buildUploadData: (dataRes) => ({ userId: dataRes?.id })
      * });
      */
     static async postWithFiles(params = {}) {
@@ -1297,25 +1364,24 @@ export class NNetwork {
             'fieldName',
             'concurrency'
         ]);
-        const dataResponse = await NNetwork.post({ ...step1Opts, url, body: step1Body });
+        const dataResponse = await NNetwork.#requestRaw({
+            ...step1Opts,
+            url,
+            method: 'POST',
+            body: NNetwork.#jsonToFormData(step1Body)
+        });
         if (!dataResponse || !dataResponse.status) {
-            return {
-                status: false,
-                step: 'data',
-                dataResponse,
-                uploadResults: [],
-                error: dataResponse?.error || null
-            };
+            NLog.error('NNetwork.postWithFiles : échec de la validation des données.', {
+                url,
+                httpStatus: dataResponse?.httpStatus ?? 0,
+                code: dataResponse?.code ?? 'ERR_NETWORK',
+                error: dataResponse?.error ?? null
+            });
+            return null;
         }
 
         if (filesList.length === 0) {
-            return {
-                status: true,
-                step: 'complete',
-                dataResponse,
-                uploadResults: [],
-                error: null
-            };
+            return dataResponse.data ?? null;
         }
 
         const extraData = NJson.omit(NJson.getObject(opts, 'extraData', {}), []);
@@ -1329,7 +1395,7 @@ export class NNetwork {
         }
         const buildUploadData = NJson.getFunction(opts, 'buildUploadData', null);
         if (buildUploadData) {
-            const customData = buildUploadData(dataResponse);
+            const customData = buildUploadData(dataResponse.data);
             if (NNetwork.#isObject(customData)) {
                 Object.assign(extraData, customData);
             }
@@ -1343,13 +1409,18 @@ export class NNetwork {
             extraData
         });
 
-        const failedUpload = uploadResults.find((item) => !item || !item.status);
+        const hasFailure = uploadResults.length !== filesList.length || uploadResults.some((item) => item === null);
+        if (hasFailure) {
+            NLog.error('NNetwork.postWithFiles : échec lors de l\'envoi d\'un ou plusieurs fichiers.', {
+                url: uploadUrl,
+                totalFiles: filesList.length
+            });
+            return null;
+        }
+
         return {
-            status: !failedUpload && uploadResults.length === filesList.length,
-            step: !failedUpload && uploadResults.length === filesList.length ? 'complete' : 'upload',
-            dataResponse,
-            uploadResults,
-            error: failedUpload?.error || null
+            data: dataResponse.data ?? null,
+            files: uploadResults
         };
     }
 
@@ -1921,7 +1992,7 @@ export class NNetwork {
                 'Range': `bytes=${start}-${end}`
             };
 
-            const chunkRes = await NNetwork.request({
+            const chunkRes = await NNetwork.#requestRaw({
                 ...NNetwork.#extractRequestOptions(options),
                 url,
                 method: 'GET',
@@ -2027,7 +2098,7 @@ export class NNetwork {
      * const res = await NNetwork.#downloadMonobloc(url, info, {}, (p) => console.log(p.loaded), controller.signal);
      */
     static async #downloadMonobloc(url, info, options, onProgress, signal) {
-        const res = await NNetwork.request({
+        const res = await NNetwork.#requestRaw({
             ...NNetwork.#extractRequestOptions(options),
             url,
             method: 'GET',
@@ -2182,7 +2253,7 @@ export class NNetwork {
                 requestBody = chunkSlice;
             }
 
-            const res = await NNetwork.request({
+            const res = await NNetwork.#requestRaw({
                 ...NNetwork.#extractRequestOptions(options),
                 url,
                 method: 'POST',
@@ -2311,7 +2382,7 @@ export class NNetwork {
             requestBody = file;
         }
 
-        const res = await NNetwork.request({
+        const res = await NNetwork.#requestRaw({
             ...NNetwork.#extractRequestOptions(options),
             url,
             method: 'POST',

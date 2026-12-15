@@ -1525,6 +1525,17 @@ export interface NNetworkResponse<T = any> {
     error: string | null;
 }
 
+export interface NNetworkFileInfo {
+    url: string;
+    name: string;
+    size: number;
+    type: string;
+    acceptsRanges: boolean;
+    lastModified: string | null;
+    etag: string | null;
+    headers: Record<string, string>;
+}
+
 /**
  * Client réseau HTTP/HTTPS avec chiffrement asymétrique et hybride RSA-OAEP + AES (`requests/NNetwork.js`).
  */
@@ -1537,43 +1548,30 @@ export class NNetwork {
 
     static configure(params?: NNetworkOptions): void;
 
-    static request<T = any>(params?: NNetworkRequestOptions): Promise<NNetworkResponse<T>>;
-    static get<T = any>(params?: NNetworkRequestOptions): Promise<NNetworkResponse<T>>;
-    static post<T = any>(params?: NNetworkRequestOptions): Promise<NNetworkResponse<T>>;
-    static put<T = any>(params?: NNetworkRequestOptions): Promise<NNetworkResponse<T>>;
-    static patch<T = any>(params?: NNetworkRequestOptions): Promise<NNetworkResponse<T>>;
-    static delete<T = any>(params?: NNetworkRequestOptions): Promise<NNetworkResponse<T>>;
-    static head(params?: NNetworkRequestOptions): Promise<NNetworkResponse<any>>;
+    static request<T = any>(params?: NNetworkRequestOptions): Promise<T | null>;
+    static get<T = any>(params?: NNetworkRequestOptions): Promise<T | null>;
+    static post<T = any>(params?: NNetworkRequestOptions): Promise<T | null>;
+    static put<T = any>(params?: NNetworkRequestOptions): Promise<T | null>;
+    static patch<T = any>(params?: NNetworkRequestOptions): Promise<T | null>;
+    static delete<T = any>(params?: NNetworkRequestOptions): Promise<T | null>;
+    static head(params?: NNetworkRequestOptions): Promise<Record<string, string> | null>;
 
     static requestAuthentication(params?: { force?: boolean }): Promise<any>;
     static clearCryptoSession(): Promise<void>;
 
-    static getFileInfo(params?: NNetworkRequestOptions): Promise<{
-        status: boolean;
-        httpStatus: number;
-        url: string;
-        name: string;
-        size: number;
-        type: string;
-        acceptsRanges: boolean;
-        lastModified: string | null;
-        etag: string | null;
-        headers: Record<string, string>;
-        code: string;
-        error: string | null;
-    }>;
-    static getFilesInfo(params?: NNetworkRequestOptions & { urls?: string[]; concurrency?: number }): Promise<any[]>;
-    static downloadFile(params?: NNetworkRequestOptions & { chunkSize?: number; forceChunks?: boolean }): Promise<any>;
+    static getFileInfo(params?: NNetworkRequestOptions): Promise<NNetworkFileInfo | null>;
+    static getFilesInfo(params?: NNetworkRequestOptions & { urls?: string[]; concurrency?: number }): Promise<Array<NNetworkFileInfo | null>>;
+    static downloadFile(params?: NNetworkRequestOptions & { chunkSize?: number; forceChunks?: boolean }): Promise<Blob | null>;
     static downloadFiles(params?: NNetworkRequestOptions & { urls?: string[]; concurrency?: number; onFileProgress?: Function; onTotalProgress?: Function }): Promise<any[]>;
     static uploadFile(params?: NNetworkRequestOptions & { file?: Blob | File | { url?: string; file: Blob | File; name?: string }; chunkMode?: 'formData' | 'binary'; fieldName?: string; fileName?: string; fileUrl?: string; chunkSize?: number; forceChunks?: boolean; uploadId?: string; extraData?: Record<string, any> }): Promise<any>;
     static uploadFiles(params?: NNetworkRequestOptions & { files?: Array<Blob | File | { url?: string; file: Blob | File; name?: string }>; concurrency?: number; onFileProgress?: Function; onTotalProgress?: Function }): Promise<any[]>;
-    static postWithFiles(params?: NNetworkRequestOptions & {
+    static postWithFiles<T = any>(params?: NNetworkRequestOptions & {
         uploadUrl?: string;
         files?: Array<Blob | File | { url?: string; file: Blob | File; name?: string }> | Blob | File | { url?: string; file: Blob | File; name?: string };
         extraData?: Record<string, any>;
         filesMetaKey?: string;
         includeFilesMeta?: boolean;
-        buildUploadData?: (dataResponse: NNetworkResponse<any>) => Record<string, any>;
+        buildUploadData?: (data: T) => Record<string, any>;
         concurrency?: number;
         chunkSize?: number;
         forceChunks?: boolean;
@@ -1581,18 +1579,13 @@ export class NNetwork {
         fieldName?: string;
         onFileProgress?: Function;
         onTotalProgress?: Function;
-    }): Promise<{
-        status: boolean;
-        step: 'data' | 'upload' | 'complete';
-        dataResponse: NNetworkResponse<any>;
-        uploadResults: any[];
-        error: string | null;
-    }>;
+    }): Promise<T | { data: T | null; files: any[] } | null>;
 }
 
 export interface NTableListResult<T = Record<string, any>> {
     dataList: T[];
     isUpdated?: boolean;
+    countAll?: number;
     count?: number;
     countTotalRows?: number;
 }
@@ -1686,14 +1679,6 @@ export class NActionRequest extends NObject {
 
 export interface NRequestOptions extends NObjectOptions { }
 
-export interface NRequestJournalResult {
-    status: boolean;
-    latestId: number | null;
-    onlineLatestId: number | null;
-    data?: NJournalEntry[];
-    count?: number;
-}
-
 /**
  * Registre centralisant plusieurs instances de `NActionRequest` (`requests/NRequest.js`).
  *
@@ -1732,9 +1717,9 @@ export class NRequest extends NObject {
         options: Record<string, any>;
         instance: NActionRequest | null;
     } | null | undefined;
-    execute<T = any>(req?: Record<string, any>): Promise<T | NRequestJournalResult | null>;
-    getJournal(req?: Record<string, any>): Promise<NRequestJournalResult>;
-    sync(action?: string | null): Promise<{ status: boolean }>;
+    execute<T = any>(req?: Record<string, any>): Promise<T | NJournalEntry[] | boolean | null>;
+    getJournal(req?: Record<string, any>): Promise<NJournalEntry[]>;
+    sync(action?: string | null): Promise<boolean>;
     destroy(): void;
 
     static create(options?: NRequestOptions): NRequest;
@@ -1753,12 +1738,6 @@ export interface NServiceOptions {
     reconnectDelay?: number;
 }
 
-export interface NServiceStartResult {
-    ok: boolean;
-    driver: NServiceDriver | null;
-    lastId: number;
-}
-
 export interface NServiceEventInfo {
     driver: NServiceDriver;
     lastId: number;
@@ -1772,8 +1751,8 @@ export interface NServiceEventInfo {
  * NService.on('change', (id) => console.log(id));
  *
  * @example
- * const result = await NService.start({ driver: 'polling' });
- * console.log(result.ok, result.driver);
+ * const ok = await NService.start({ driver: 'polling' });
+ * console.log(ok, NService.activeDriver);
  *
  * @example
  * await NService.send('42');
@@ -1802,7 +1781,7 @@ export class NService {
     static saveLastId(id?: number | string): Promise<boolean>;
     static resetLastId(newId?: number | string): Promise<number>;
 
-    static start(options?: NServiceOptions | string): Promise<NServiceStartResult>;
+    static start(options?: NServiceOptions | string): Promise<boolean>;
     static stop(): Promise<boolean>;
     static send(id?: number | string): Promise<boolean>;
     static refreshId(customUrl?: string): Promise<number | null>;
@@ -1848,7 +1827,7 @@ export class NWorker {
     static readonly pendingCount: number;
 
     static init(options?: NWorkerOptions): Promise<boolean>;
-    static requestWorker<T = unknown>(action: string, params?: any, onUpdate?: NWorkerUpdateCallback | null, timeout?: number | null): Promise<NWorkerResponse<T>>;
+    static requestWorker<T = unknown>(action: string, params?: any, onUpdate?: NWorkerUpdateCallback | null, timeout?: number | null): Promise<T | null>;
     static terminate(): typeof NWorker;
     static destroy(): void;
 

@@ -129,7 +129,7 @@ describe('NTableRequest (requests/NTableRequest.js)', () => {
             });
             assert.equal(list.dataList.length, 1);
             assert.equal(list.isUpdated, true);
-            assert.equal(list.count, 1);
+            assert.equal(list.countAll, 1);
             assert.equal(list.countTotalRows, 1);
 
             const deleted = await tr.execute({
@@ -199,8 +199,6 @@ describe('NTableRequest (requests/NTableRequest.js)', () => {
             const created = await tr.insert(insertInput);
             assert.equal(created.id, 10);
             assert.equal(mockSql.rows.get(10).nom, 'Bob');
-            assert.equal(insertInput.isLocal, false);
-            assert.equal(Array.isArray(insertInput.files), true);
 
             const updated = await tr.update({ type: 'updateRow', data: { id: 10, nom: 'Bob 2' }, where: 'id = :id', params: { id: 10 } });
             assert.equal(updated.nom, 'Bob 2');
@@ -255,7 +253,7 @@ describe('NTableRequest (requests/NTableRequest.js)', () => {
             writtenFiles.push({ path, blob });
             return { name: path };
         };
-        NNetwork.downloadFile = async ({ url }) => ({ status: true, blob: `blob:${url}` });
+        NNetwork.downloadFile = async ({ url }) => `blob:${url}`;
         NNetwork.post = async ({ body }) => {
             if (body?.type?.type === 'syncDatas') {
                 pageCalls++;

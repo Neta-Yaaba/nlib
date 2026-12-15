@@ -18,12 +18,10 @@ describe('NWorker (worker/NWorker.js)', () => {
         assert.equal(ready, false);
 
         const res = await NWorker.requestWorker('addition', { a: 15, b: 27 });
-        assert.equal(res.success, true);
-        assert.equal(res.result, 42);
+        assert.equal(res, 42);
 
         const factoryRes = await NWorker.requestWorker('factoryCalc', { x: 21 });
-        assert.equal(factoryRes.success, true);
-        assert.equal(factoryRes.result, 42);
+        assert.equal(factoryRes, 42);
 
         assert.equal(typeof NWorker.isRunning, 'boolean');
         assert.equal(typeof NWorker.isWorkerContext, 'boolean');
@@ -31,7 +29,7 @@ describe('NWorker (worker/NWorker.js)', () => {
         assert.equal(NWorker.pendingCount, 0);
 
         const missingRes = await NWorker.requestWorker('unknown_action', {});
-        assert.equal(missingRes.success, false);
+        assert.equal(missingRes, null);
 
         NWorker.unregister('addition');
         NWorker.unregister('factoryCalc');
@@ -73,8 +71,7 @@ describe('NWorker (worker/NWorker.js)', () => {
 
             assert.equal(ready, true);
             assert.equal(lastMockWorker !== null, true);
-            assert.equal(workerRes.success, true);
-            assert.equal(workerRes.result, 99);
+            assert.equal(workerRes, 99);
 
             NWorker.terminate();
             NWorker.destroy();
@@ -98,8 +95,7 @@ describe('NWorker (worker/NWorker.js)', () => {
             const [failReady, localRes] = await Promise.all([failInitPromise, fallbackReq]);
 
             assert.equal(failReady, false);
-            assert.equal(localRes.success, true);
-            assert.equal(localRes.result, 42);
+            assert.equal(localRes, 42);
 
             NWorker.unregister('addition');
             NWorker.terminate();
@@ -132,8 +128,7 @@ describe('NWorker (worker/NWorker.js)', () => {
             const initPromise = NWorker.init({ url: 'mock-no-ping.js' });
             const requestResult = await NWorker.requestWorker('addition', {}, null, 5);
 
-            assert.equal(requestResult.code, 'ERR_TIMEOUT');
-            assert.equal(requestResult.error, 'WORKER_TIMEOUT');
+            assert.equal(requestResult, null);
             assert.equal(await initPromise, false);
             assert.equal(workerTerminated, true);
             assert.equal(NWorker.isRunning, false);
@@ -171,7 +166,7 @@ describe('NWorker (worker/NWorker.js)', () => {
 
             const result = await NWorker.requestWorker('rejectQuick', {}, null, 10000);
 
-            assert.equal(result.code, 'WORKER_REQUEST_ERROR');
+            assert.equal(result, null);
             assert.equal(requestTimerCleared, true);
         } finally {
             globalThis.setTimeout = OriginalSetTimeout;
@@ -210,51 +205,32 @@ describe('NWorker (worker/NWorker.js)', () => {
             };
 
             const jsonRes = await NWorker.requestWorker('loadFile', { url: '/data.json', responseType: 'json', driver: 'fetch' });
-            assert.equal(jsonRes.success, true);
-            assert.equal(jsonRes.result.ok, true);
-            assert.equal(jsonRes.result.status, 200);
-            assert.deepEqual(jsonRes.result.data, { ok: true });
+            assert.deepEqual(jsonRes, { ok: true });
 
             const textRes = await NWorker.requestWorker('loadFile', { url: '/data.txt', responseType: 'text', driver: 'fetch' });
-            assert.equal(textRes.success, true);
-            assert.equal(textRes.result.ok, true);
-            assert.equal(textRes.result.data, '{"ok":true}');
+            assert.equal(textRes, '{"ok":true}');
 
             const blobRes = await NWorker.requestWorker('loadFile', { url: '/data.bin', driver: 'fetch' });
-            assert.equal(blobRes.success, true);
-            assert.equal(blobRes.result.ok, true);
-            assert.equal(blobRes.result.data instanceof Blob, true);
+            assert.equal(blobRes instanceof Blob, true);
 
             const abRes = await NWorker.requestWorker('loadFile', { url: '/data.bin', responseType: 'arrayBuffer', driver: 'fetch' });
-            assert.equal(abRes.success, true);
-            assert.equal(abRes.result.data instanceof ArrayBuffer, true);
+            assert.equal(abRes instanceof ArrayBuffer, true);
 
             const bytesRes = await NWorker.requestWorker('loadFile', { url: '/data.bin', responseType: 'bytes', driver: 'fetch' });
-            assert.equal(bytesRes.success, true);
-            assert.equal(bytesRes.result.data instanceof Uint8Array, true);
+            assert.equal(bytesRes instanceof Uint8Array, true);
 
             const errRes = await NWorker.requestWorker('loadFile', { url: '/missing', responseType: 'text', driver: 'fetch' });
-            assert.equal(errRes.success, true);
-            assert.equal(errRes.result.ok, false);
-            assert.equal(errRes.result.status, 404);
+            assert.equal(errRes, null);
 
             const invalidTypeRes = await NWorker.requestWorker('loadFile', { url: '/data.txt', responseType: 'xml', driver: 'fetch' });
-            assert.equal(invalidTypeRes.success, true);
-            assert.equal(invalidTypeRes.result.ok, false);
-            assert.equal(invalidTypeRes.result.error, 'INVALID_RESPONSE_TYPE');
+            assert.equal(invalidTypeRes, null);
 
             assert.equal(NWorker.has('headFile'), true);
             const headRes = await NWorker.requestWorker('headFile', { url: '/data.json', driver: 'fetch' });
-            assert.equal(headRes.success, true);
-            assert.equal(headRes.result.ok, true);
-            assert.equal(headRes.result.status, 200);
-            assert.equal(headRes.result.data, null);
-            assert.equal(headRes.result.headers['content-type'], 'application/json');
+            assert.equal(headRes['content-type'], 'application/json');
 
             const loadHeadRes = await NWorker.requestWorker('loadFile', { url: '/data.json', headOnly: true, driver: 'fetch' });
-            assert.equal(loadHeadRes.success, true);
-            assert.equal(loadHeadRes.result.ok, true);
-            assert.equal(loadHeadRes.result.data, null);
+            assert.equal(loadHeadRes['content-type'], 'application/json');
         } finally {
             globalThis.fetch = OriginalFetch;
         }
@@ -268,8 +244,7 @@ describe('NWorker (worker/NWorker.js)', () => {
             code: 'es',
             dictionary: { greeting: 'Hola' }
         });
-        assert.equal(res.success, true);
-        assert.equal(res.result.ok, true);
+        assert.equal(res, true);
         assert.equal(NLang.hasLanguage('es'), true);
         assert.equal(NLang.getLanguage(), 'es');
         assert.equal(NLang.get('greeting'), 'Hola');
