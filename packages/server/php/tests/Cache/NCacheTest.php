@@ -33,9 +33,12 @@ function assertSameValue(mixed $expected, mixed $actual, string $label): void
     }
 }
 
-// 1. Moteur memoire par defaut, set/get/has/remember/clearByTag
+// 1. Moteur fichier par defaut, set/get/has/remember/clearByTag
+$cacheDir = __DIR__ . DIRECTORY_SEPARATOR . 'tmp_ncache_' . uniqid('', true);
+NCache::configure(['driver' => 'file', 'cacheDir' => $cacheDir]);
 NCache::clear();
-assertSameValue('memory', NCache::driver(), 'driver() memoire par defaut');
+assertSameValue($cacheDir, NCache::getCacheDir(), 'getCacheDir() configure');
+assertSameValue('file', NCache::driver(), 'driver() file par defaut');
 
 assertTrue(NCache::set('user_1', ['id' => 1, 'name' => 'Alice'], ['tags' => ['users', 'admins']]), 'set user_1');
 assertTrue(NCache::has('user_1'), 'has user_1');
@@ -90,30 +93,9 @@ assertSameValue(200, $resp['status'] ?? null, 'matchUrl format response');
 assertTrue(NCache::deleteUrl('https://nlib.dev/api/ping'), 'deleteUrl');
 assertSameValue(null, NCache::matchUrl('https://nlib.dev/api/ping'), 'matchUrl null apres deleteUrl');
 
-// 4. Eviction LRU en memoire
+// 4. Nettoyage et reinitialisation
 NCache::clear();
-NCache::configure(['maxMemoryEntries' => 2]);
-NCache::set('k1', 1);
-NCache::set('k2', 2);
-NCache::set('k3', 3);
-assertTrue(!NCache::has('k1'), 'LRU evince k1');
-assertTrue(NCache::has('k2'), 'LRU conserve k2');
-assertTrue(NCache::has('k3'), 'LRU conserve k3');
-NCache::configure(['maxMemoryEntries' => 500]);
-
-// 5. Moteur fichier ('file')
-$cacheDir = __DIR__ . DIRECTORY_SEPARATOR . 'tmp_ncache_' . uniqid('', true);
-NCache::configure(['driver' => 'file', 'cacheDir' => $cacheDir]);
-assertSameValue('file', NCache::driver(), 'driver() file');
-
-assertTrue(NCache::set('file_key', ['hello' => 'world'], ['tags' => ['disk']]), 'set file');
-assertSameValue(['hello' => 'world'], NCache::get('file_key'), 'get file');
-assertTrue(in_array('file_key', NCache::keys(), true), 'keys file');
-assertSameValue(1, NCache::clearByTag('disk'), 'clearByTag file');
-assertTrue(!NCache::has('file_key'), 'has false apres clearByTag file');
-
-NCache::clear();
-NCache::configure(['driver' => 'memory', 'cacheDir' => null]);
+NCache::configure(['driver' => null, 'cacheDir' => null]);
 @rmdir($cacheDir);
 
 echo "[OK] NCacheTest\n";

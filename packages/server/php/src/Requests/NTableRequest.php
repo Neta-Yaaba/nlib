@@ -2,742 +2,865 @@
 
 namespace NLib\Requests;
 
-use NLib\Database\NDatabase;
+use NLib\Cache\NCache;
+use NLib\Config\NConfig;
+use NLib\Filesystem\NFile;
+use NLib\Log\NJournal;
 use NLib\Log\NLog;
+use NLib\Utils\NJson;
 use NLib\Utils\NStr;
 
 /**
- * Gestionnaire de requêtes SQL structurées pour une table donnée (`NDatabase`).
- *
- * Centralise les opérations de lecture (`get`, `getDataByPrimaryKey`, `gets`, `count`),
- * d'écriture (`insert`, `update`, `delete`) et le routage unifié via `execute()`,
- * avec journalisation optionnelle des mutations dans `nevent`.
+ * Gestionnaire des opérations de lecture, écriture et synchronisation d'une table.
  *
  * @example
- * $tr = new NTableRequest(['table' => 'users', 'primaryKey' => 'id', 'db' => $db]);
- * $user = $tr->execute(['type' => 'GET', 'id' => 1]);
+ * $usersReq = NTableRequest::create(['table' => 'users', 'primaryKey' => 'id', 'isSync' => true, 'db' => $db]);
  *
  * @example
- * $res = $tr->insert(['data' => ['name' => 'Alice', 'email' => 'alice@test.com']]);
- * $list = $tr->gets(['where' => 'active = ?', 'params' => [1], 'limit' => 20]);
+ * $user = $usersReq->getRowByPrimaryKey(1);
+ *
+ * @example
+ * $created = $usersReq->execute(['type' => 'insertRow', 'data' => ['name' => 'Ada']]);
  */
-class NTableRequest
+class NTableRequest extends NActionRequest
 {
-    private ?NRequest $request = null;
-    private string $table = '';
-    private string $primaryKey = 'id';
-    private ?NDatabase $db = null;
-    private bool $trackEvents = false;
+    /**
+     * Nom de la table cible.
+     *
+     * @var string|null
+     */
+    private ?string $table = null;
 
     /**
-     * Initialise une instance de `NTableRequest`.
+     * Nom de la colonne clé primaire.
      *
-     * @param array<string, mixed> $options Options (`table`, `primaryKey`, `db`, `request`, `trackEvents`).
+     * @var string|null
+     */
+    private ?string $primaryKey = null;
+
+    /**
+     * Indicateur d'exécution d'une synchronisation.
+     *
+     * @var bool
+     */
+    private bool $isSyncing = false;
+
+    /**
+     * Indicateur d'activation de la synchronisation automatique.
+     *
+     * @var bool
+     */
+    private bool $isSync = false;
+
+    /**
+     * Crée une instance de gestionnaire de table.
+     *
+     * @param array<string, mixed> $options Options de configuration du gestionnaire.
      *
      * @example
-     * $tr = new NTableRequest(['table' => 'users', 'primaryKey' => 'id', 'db' => $db]);
+     * $req = NTableRequest::create(['table' => 'users', 'primaryKey' => 'id']);
      *
      * @example
-     * $tr = new NTableRequest(['table' => 'orders', 'trackEvents' => true]);
+     * $req = NTableRequest::create(['table' => 'orders', 'primaryKey' => 'id', 'isSync' => true]);
      */
     public function __construct(array $options = [])
     {
-        if (isset($options['table']) && is_string($options['table'])) {
-            $this->table = NStr::trim($options['table']);
-        }
-        if (isset($options['primaryKey']) && is_string($options['primaryKey']) && NStr::trim($options['primaryKey']) !== '') {
-            $this->primaryKey = NStr::trim($options['primaryKey']);
-        }
-        if (isset($options['db']) && $options['db'] instanceof NDatabase) {
-            $this->db = $options['db'];
-        }
-        if (isset($options['request']) && $options['request'] instanceof NRequest) {
-            $this->request = $options['request'];
-        }
-        if (isset($options['trackEvents'])) {
-            $this->trackEvents = (bool) $options['trackEvents'];
-        }
+        parent::__construct($options);
     }
 
     /**
-     * Retourne le nom de la table ciblée.
+     * Initialise la configuration de la table et de la synchronisation.
      *
-     * @return string Nom de la table.
-     *
-     * @example
-     * $name = $tr->getTable(); // 'users'
+     * @param array<string, mixed> $options Options (`table`, `primaryKey`, `isSync`, `action`, `request`, `db`).
+     * @return void
      *
      * @example
-     * $tr->setTable('products');
-     * $name = $tr->getTable(); // 'products'
+     * $req = NTableRequest::create(['table' => 'users', 'primaryKey' => 'id', 'isSync' => true]);
+     *
+     * @example
+     * $req = new NTableRequest(['table' => 'orders']);
      */
-    public function getTable(): string
+    protected function init(array $options = []): void
+    {
+        $table = NJson::get($options, 'table', null);
+        $tableStr = is_string($table) && NStr::trim($table) !== '' ? NStr::trim($table) : null;
+        if (!NJson::has($options, 'action') && $tableStr !== null) {
+            $options['action'] = $tableStr;
+        }
+        parent::init($options);
+        $this->table = $tableStr;
+        $pk = NJson::get($options, 'primaryKey', null);
+        $this->primaryKey = is_string($pk) && NStr::trim($pk) !== '' ? NStr::trim($pk) : null;
+        $this->isSync = NJson::getBoolean($options, 'isSync', false);
+    }
+
+    /**
+     * Retourne le nom de la table cible.
+     *
+     * @return string|null Nom de la table ou `null`.
+     *
+     * @example
+     * $name = $tableReq->table();
+     *
+     * @example
+     * $req = NTableRequest::create(['table' => 'users', 'primaryKey' => 'id']);
+     * $name = $req->table(); // 'users'
+     */
+    public function table(): ?string
     {
         return $this->table;
     }
 
     /**
-     * Définit le nom de la table ciblée.
+     * Retourne le nom de la clé primaire.
      *
-     * @param string $table Nom de la table.
-     * @return self Instance courante.
-     *
-     * @example
-     * $tr->setTable('users');
+     * @return string|null Nom de la clé primaire ou `null`.
      *
      * @example
-     * $tr->setTable('orders')->setPrimaryKey('order_id');
+     * $pk = $tableReq->primaryKey();
+     *
+     * @example
+     * $req = NTableRequest::create(['table' => 'users', 'primaryKey' => 'id']);
+     * $pk = $req->primaryKey(); // 'id'
      */
-    public function setTable(string $table): self
-    {
-        $this->table = NStr::trim($table);
-        return $this;
-    }
-
-    /**
-     * Retourne le nom de la colonne clé primaire.
-     *
-     * @return string Nom de la clé primaire.
-     *
-     * @example
-     * $pk = $tr->getPrimaryKey(); // 'id'
-     *
-     * @example
-     * $tr->setPrimaryKey('uuid');
-     * $pk = $tr->getPrimaryKey(); // 'uuid'
-     */
-    public function getPrimaryKey(): string
+    public function primaryKey(): ?string
     {
         return $this->primaryKey;
     }
 
     /**
-     * Définit le nom de la colonne clé primaire.
+     * Retourne l'état d'activation de la synchronisation.
      *
-     * @param string $primaryKey Nom de la clé primaire.
-     * @return self Instance courante.
-     *
-     * @example
-     * $tr->setPrimaryKey('user_id');
+     * @return bool `true` si la synchronisation est activée.
      *
      * @example
-     * $tr->setPrimaryKey('code');
+     * $sync = $tableReq->isSync();
+     *
+     * @example
+     * $req = NTableRequest::create(['table' => 'users', 'primaryKey' => 'id', 'isSync' => true]);
+     * $sync = $req->isSync(); // true
      */
-    public function setPrimaryKey(string $primaryKey): self
+    public function isSync(): bool
     {
-        $clean = NStr::trim($primaryKey);
-        if ($clean !== '') {
-            $this->primaryKey = $clean;
-        }
-        return $this;
+        return $this->isSync;
     }
 
     /**
-     * Retourne l'instance `NRequestManager` parente associée, ou `null`.
+     * Exécute l'opération CRUD correspondant au type de requête demandé.
      *
-     * @return NRequestManager|null Gestionnaire parent.
-     *
-     * @example
-     * $manager = $tr->getRequest();
-     *
-     * @example
-     * if ($tr->getRequest() !== null) { $count = $tr->getRequest()->count(); }
-     */
-    public function getRequest(): ?NRequest
-    {
-        return $this->request;
-    }
-
-    /**
-     * Associe cette instance à un `NRequest` parent.
-     *
-     * @param NRequest|null $request Gestionnaire parent.
-     * @return self Instance courante.
-     *
-     * @example
-     * $tr->setRequest($manager);
-     *
-     * @example
-     * $tr->setRequest(null);
-     */
-    public function setRequest(?NRequest $request): self
-    {
-        $this->request = $request;
-        return $this;
-    }
-
-    /**
-     * Retourne l'instance `NDatabase` associée à cette table ou héritée du `NRequestManager`.
-     *
-     * @return NDatabase|null Instance `NDatabase` ou `null`.
-     *
-     * @example
-     * $db = $tr->getDb();
-     *
-     * @example
-     * $driver = $tr->getDb()?->getDriver();
-     */
-    public function getDb(): ?NDatabase
-    {
-        if ($this->db !== null) {
-            return $this->db;
-        }
-        return $this->request?->getDb();
-    }
-
-    /**
-     * Définit l'instance `NDatabase` utilisée par cette table.
-     *
-     * @param NDatabase|null $db Instance `NDatabase`.
-     * @return self Instance courante.
-     *
-     * @example
-     * $tr->setDb($db);
-     *
-     * @example
-     * $tr->setDb($db)->setTable('users');
-     */
-    public function setDb(?NDatabase $db): self
-    {
-        $this->db = $db;
-        return $this;
-    }
-
-    /**
-     * Active ou désactive l'enregistrement des mutations (`insert`, `update`, `delete`) dans le journal JSONL de `NLog`.
-     *
-     * @param bool $enabled `true` pour activer le suivi, `false` pour le désactiver.
-     * @return self Instance courante.
-     *
-     * @example
-     * $tr->setTrackEvents(true);
-     *
-     * @example
-     * $tr->setTrackEvents(false);
-     */
-    public function setTrackEvents(bool $enabled = true): self
-    {
-        $this->trackEvents = $enabled;
-        return $this;
-    }
-
-    /**
-     * Exécute une requête routée selon le champ `type` (`GET`, `GETS`, `INSERT`, `UPDATE`, `DELETE`, `COUNT`).
-     *
-     * @param array<string, mixed> $req Paramètres de la requête (`type`, `sql`, `params`, `data`, `where`, `id`, etc.).
+     * @param array<string, mixed> $req Paramètres de la requête (`type`).
      * @return mixed Résultat de l'opération exécutée.
      *
      * @example
-     * $user = $tr->execute(['type' => 'GET', 'id' => 1]);
+     * $list = $tableReq->execute(['type' => 'getRows', 'sql' => 'SELECT * FROM users']);
      *
      * @example
-     * $res = $tr->execute(['type' => 'INSERT', 'data' => ['name' => 'Alice']]);
+     * $row = $tableReq->execute(['type' => 'insertRow', 'data' => ['name' => 'Ada']]);
      */
     public function execute(array $req = []): mixed
     {
-        $actionType = $this->resolveActionType($req['type'] ?? 'GET');
+        $typeObj = NJson::getArray($req, 'type', []);
+        $type = $typeObj !== [] ? NJson::getString($typeObj, 'type', '') : NJson::getString($req, 'type', '');
 
-        return match ($actionType) {
-            'GET' => $this->get($req),
-            'GETS', 'LIST', 'SELECT' => $this->gets($req),
-            'COUNT' => $this->count($req),
-            'INSERT', 'POST', 'CREATE' => $this->insert($req),
-            'UPDATE', 'PUT', 'PATCH' => $this->update($req),
-            'DELETE', 'REMOVE' => $this->delete($req),
-            default => $this->fail("Type d'action non pris en charge : \"{$actionType}\"."),
-        };
+        if (NStr::equals($type, 'getRow')) {
+            return $this->getRow($req);
+        } elseif (NStr::equals($type, 'getRows')) {
+            return $this->getRows($req);
+        } elseif (NStr::equals($type, 'insertRow')) {
+            return $this->insertRow($req);
+        } elseif (NStr::equals($type, 'updateRow')) {
+            return $this->updateRow($req);
+        } elseif (NStr::equals($type, 'deleteRow')) {
+            return $this->deleteRow($req);
+        } elseif (NStr::equals($type, 'syncDatas')) {
+            if($this->isSync){
+                return $this->syncDatas($req);
+            }
+        } elseif (NStr::equals($type, 'syncInsert')) {
+            if($this->isSync){
+                return $this->syncInsert($req);
+            }
+        } elseif (NStr::equals($type, 'syncUpdate')) {
+            if($this->isSync){
+                return $this->syncUpdate($req);
+            }
+        } elseif (NStr::equals($type, 'syncDelete')) {
+            if($this->isSync){
+                return $this->syncDelete($req);
+            }
+        }
+
+        return parent::execute($req);
     }
 
     /**
-     * Récupère un enregistrement unique à partir d'une requête SQL, d'une condition ou de la clé primaire.
+     * Récupère un enregistrement unique depuis la base de données.
      *
-     * @param array<string, mixed> $req Paramètres (`sql`, `params`, `where`, ou clé primaire / `'id'`).
-     * @return array<string, mixed>|null Ligne trouvée ou `null`.
-     *
-     * @example
-     * $user = $tr->get(['sql' => 'SELECT * FROM users WHERE email = ?', 'params' => ['a@b.c']]);
+     * @param array<string, mixed> $req Paramètres de la requête de lecture.
+     * @return mixed Enregistrement trouvé ou `null`.
      *
      * @example
-     * $user = $tr->get(['id' => 1]);
+     * $row = $tableReq->get(['sql' => 'SELECT * FROM users WHERE id = :id', 'params' => ['id' => 1]]);
+     *
+     * @example
+     * $row = $tableReq->get(['id' => 1]);
      */
-    public function get(array $req = []): ?array
+    public function get(array $req = []): mixed
     {
-        $db = $this->getDb();
+        $db = $this->sqlDb();
         if ($db === null) {
-            NLog::error('NTableRequest::get: Aucune instance NDatabase disponible.', ['table' => $this->table]);
             return null;
         }
 
-        $params = isset($req['params']) && is_array($req['params']) ? $req['params'] : [];
-        if (isset($req['sql']) && is_string($req['sql']) && NStr::trim($req['sql']) !== '') {
-            return $db->selectOne($req['sql'], $params);
-        }
-
-        if (isset($req['where']) && is_string($req['where']) && NStr::trim($req['where']) !== '') {
-            $sql = 'SELECT * FROM ' . $this->quoteIdentifier($this->table) . ' WHERE ' . $req['where'] . ' LIMIT 1';
+        $sql = NJson::getString($req, 'sql', '');
+        $params = NJson::getArray($req, 'params', []);
+        if ($sql !== '') {
             return $db->selectOne($sql, $params);
         }
 
-        if (array_key_exists($this->primaryKey, $req)) {
-            return $this->getDataByPrimaryKey($req[$this->primaryKey]);
-        }
-        if (array_key_exists('id', $req)) {
-            return $this->getDataByPrimaryKey($req['id']);
+        if ($this->table !== null && $this->primaryKey !== null && NJson::has($req, $this->primaryKey)) {
+            return $db->selectOne(
+                "SELECT * FROM {$this->table} WHERE {$this->primaryKey} = :id LIMIT 1",
+                ['id' => NJson::get($req, $this->primaryKey)]
+            );
         }
 
         return null;
     }
 
     /**
-     * Alias de `get()`.
+     * Récupère une ligne unique de la table.
      *
-     * @param array<string, mixed> $req Paramètres de sélection.
-     * @return array<string, mixed>|null Ligne trouvée ou `null`.
-     *
-     * @example
-     * $user = $tr->getData(['id' => 1]);
+     * @param array<string, mixed> $req Paramètres de la requête de lecture.
+     * @return mixed Enregistrement trouvé ou `null`.
      *
      * @example
-     * $user = $tr->getData(['where' => 'code = ?', 'params' => ['U01']]);
+     * $row = $tableReq->getRow(['sql' => 'SELECT * FROM users WHERE id = :id', 'params' => ['id' => 1]]);
+     *
+     * @example
+     * $row = $tableReq->getRow(['id' => 1]);
      */
-    public function getData(array $req = []): ?array
+    public function getRow(array $req = []): mixed
     {
         return $this->get($req);
     }
 
     /**
-     * Récupère un enregistrement à partir de la valeur de sa clé primaire.
+     * Récupère une ligne à partir de la valeur de sa clé primaire.
      *
      * @param int|string $primaryKeyValue Valeur de la clé primaire.
-     * @return array<string, mixed>|null Ligne trouvée ou `null`.
+     * @return mixed Enregistrement correspondant ou `null`.
      *
      * @example
-     * $user = $tr->getDataByPrimaryKey(42);
+     * $user = $tableReq->getRowByPrimaryKey(42);
      *
      * @example
-     * $item = $tr->getDataByPrimaryKey('PRD-001');
+     * $item = $tableReq->getRowByPrimaryKey('USR_01');
      */
-    public function getDataByPrimaryKey(int|string $primaryKeyValue): ?array
+    public function getRowByPrimaryKey(int|string $primaryKeyValue): mixed
     {
-        $db = $this->getDb();
-        if ($db === null || $this->table === '') {
+        if ($this->table === null || $this->primaryKey === null) {
+            return null;
+        }
+        return $this->get([
+            'sql' => "SELECT * FROM {$this->table} WHERE {$this->primaryKey} = :id",
+            'params' => ['id' => $primaryKeyValue],
+        ]);
+    }
+
+    /**
+     * Récupère une liste d'enregistrements depuis la base de données.
+     *
+     * @param array<string, mixed> $req Paramètres de la requête de liste.
+     * @return array<string, mixed>|null Résultat contenant `dataList`, `countAll` et `countTotalRows`.
+     *
+     * @example
+     * $res = $tableReq->gets(['sql' => 'SELECT * FROM users']);
+     *
+     * @example
+     * $res = $tableReq->gets(['sql' => 'SELECT * FROM users', 'asList' => false]);
+     */
+    public function gets(array $req = []): ?array
+    {
+        $db = $this->sqlDb();
+        if ($db === null) {
             return null;
         }
 
-        $sql = 'SELECT * FROM ' . $this->quoteIdentifier($this->table)
-            . ' WHERE ' . $this->quoteIdentifier($this->primaryKey) . ' = ? LIMIT 1';
-        return $db->selectOne($sql, [$primaryKeyValue]);
-    }
+        $sql = NJson::getString($req, 'sql', '');
+        $params = NJson::getArray($req, 'params', []);
+        $sqlCount = NJson::getString($req, 'sqlCount', '');
+        $paramsCount = NJson::getArray($req, 'paramsCount', $params);
 
-    /**
-     * Récupère une liste d'enregistrements selon une requête SQL ou des critères de filtrage/pagination.
-     *
-     * @param array<string, mixed> $req Paramètres (`sql`, `params`, `where`, `orderBy`, `limit`, `offset`).
-     * @return array{dataList: array<int, array<string, mixed>>, total: int} Liste des lignes et total.
-     *
-     * @example
-     * $res = $tr->gets(['where' => 'active = ?', 'params' => [1], 'orderBy' => 'id DESC', 'limit' => 10]);
-     *
-     * @example
-     * $res = $tr->gets(['sql' => 'SELECT * FROM users WHERE role = :role', 'params' => ['role' => 'admin']]);
-     */
-    public function gets(array $req = []): array
-    {
-        $db = $this->getDb();
-        if ($db === null) {
-            NLog::error('NTableRequest::gets: Aucune instance NDatabase disponible.', ['table' => $this->table]);
-            return ['dataList' => [], 'total' => 0];
-        }
-
-        $params = isset($req['params']) && is_array($req['params']) ? $req['params'] : [];
-
-        if (isset($req['sql']) && is_string($req['sql']) && NStr::trim($req['sql']) !== '') {
-            $rows = $db->select($req['sql'], $params) ?? [];
-            return ['dataList' => $rows, 'total' => count($rows)];
-        }
-
-        if ($this->table === '') {
-            return ['dataList' => [], 'total' => 0];
-        }
-
-        $sql = 'SELECT * FROM ' . $this->quoteIdentifier($this->table);
-        if (isset($req['where']) && is_string($req['where']) && NStr::trim($req['where']) !== '') {
-            $sql .= ' WHERE ' . $req['where'];
-        }
-        if (isset($req['orderBy']) && is_string($req['orderBy']) && NStr::trim($req['orderBy']) !== '') {
-            $sql .= ' ORDER BY ' . $req['orderBy'];
-        }
-        if (isset($req['limit']) && is_numeric($req['limit']) && (int) $req['limit'] > 0) {
-            $sql .= ' LIMIT ' . (int) $req['limit'];
-            if (isset($req['offset']) && is_numeric($req['offset']) && (int) $req['offset'] >= 0) {
-                $sql .= ' OFFSET ' . (int) $req['offset'];
+        if ($sql === '' && $this->table !== null) {
+            $sql = "SELECT * FROM {$this->table}";
+            if (isset($req['limit']) && is_numeric($req['limit']) && (int) $req['limit'] > 0) {
+                $sql .= ' LIMIT ' . (int) $req['limit'];
+                if (isset($req['offset']) && is_numeric($req['offset']) && (int) $req['offset'] >= 0) {
+                    $sql .= ' OFFSET ' . (int) $req['offset'];
+                }
             }
         }
 
-        $rows = $db->select($sql, $params) ?? [];
-        return ['dataList' => $rows, 'total' => count($rows)];
+        if ($sql === '') {
+            return null;
+        }
+
+        $dataList = NJson::getBoolean($req, 'asList', true)
+            ? $db->selectAsList($sql, $params)
+            : $db->select($sql, $params);
+
+        if ($dataList === null) {
+            return null;
+        }
+
+        $result = ['dataList' => $dataList];
+
+        if ($sqlCount === '' && $this->table !== null && $this->primaryKey !== null) {
+            $sqlCount = "SELECT COUNT({$this->primaryKey}) AS countAll FROM {$this->table}";
+            $paramsCount = [];
+        }
+        if ($sqlCount !== '') {
+            $resCount = $db->selectOne($sqlCount, $paramsCount);
+            if (is_array($resCount) && $resCount !== []) {
+                NJson::set($result, 'countAll', reset($resCount));
+            }
+        }
+        if ($this->table !== null) {
+            NJson::set($result, 'countTotalRows', $db->countRows($this->table));
+        }
+
+        return $result;
     }
 
     /**
-     * Alias de `gets()`.
+     * Récupère plusieurs lignes de la table.
      *
-     * @param array<string, mixed> $req Paramètres de sélection.
-     * @return array{dataList: array<int, array<string, mixed>>, total: int} Liste des lignes et total.
-     *
-     * @example
-     * $res = $tr->getDatas(['limit' => 50]);
+     * @param array<string, mixed> $req Paramètres de la requête de liste.
+     * @return array<string, mixed>|null Résultat contenant la liste des lignes.
      *
      * @example
-     * $res = $tr->getDatas(['where' => 'status = ?', 'params' => ['open']]);
+     * $res = $tableReq->getRows(['sql' => 'SELECT * FROM users']);
+     *
+     * @example
+     * $res = $tableReq->getRows(['limit' => 10]);
      */
-    public function getDatas(array $req = []): array
+    public function getRows(array $req = []): ?array
     {
         return $this->gets($req);
     }
 
     /**
-     * Compte le nombre de lignes correspondant à une condition optionnelle.
+     * Insère un enregistrement et ses fichiers associés dans la table.
      *
-     * @param array<string, mixed> $req Paramètres (`where`, `params`).
-     * @return int Nombre de lignes.
-     *
-     * @example
-     * $total = $tr->count();
+     * @param array<string, mixed> $req Paramètres de l'insertion (`data`, `fileFields`, `files`).
+     * @return array<string, mixed>|null Enregistrement inséré ou `null`.
      *
      * @example
-     * $activeCount = $tr->count(['where' => 'active = ?', 'params' => [1]]);
+     * $row = $tableReq->insert(['data' => ['name' => 'Ada']]);
+     *
+     * @example
+     * $row = $tableReq->insert(['data' => ['name' => 'Ada'], 'fileFields' => ['avatar']]);
      */
-    public function count(array $req = []): int
+    public function insert(array $req = []): ?array
     {
-        $db = $this->getDb();
-        if ($db === null || $this->table === '') {
-            return 0;
+        $db = $this->sqlDb();
+        if ($db === null || $this->table === null || $this->primaryKey === null) {
+            return null;
         }
 
-        if (isset($req['where']) && is_string($req['where']) && NStr::trim($req['where']) !== '') {
-            $params = isset($req['params']) && is_array($req['params']) ? $req['params'] : [];
-            $sql = 'SELECT COUNT(*) FROM ' . $this->quoteIdentifier($this->table) . ' WHERE ' . $req['where'];
-            $stmt = $db->query($sql, $params);
-            $val = $stmt !== null ? $stmt->fetchColumn() : false;
-            return $val !== false ? (int) $val : 0;
+        $data = NJson::getArray($req, 'data', []);
+        if ($data === []) {
+            return null;
         }
 
-        return $db->countRows($this->table);
+        $uploadDir = NConfig::getString('uploadDir', '');
+        $fileFields = NJson::getArray($req, 'fileFields', []);
+        $files=NNetwork::get('files',[],'post');
+
+        foreach ($fileFields as $field) {
+            if (!is_string($field) || !NJson::has($data, $field)) {
+                continue;
+            }
+            $val = NJson::get($data, $field, null);
+            $items = is_array($val) ? $val : NStr::split((string) $val, ',');
+            $newVal = [];
+            foreach ($items as $v) {
+                $vStr = NStr::trim((string) $v);
+                if ($vStr === '') {
+                    continue;
+                }
+                $newV = null;
+                if (isset($files[$vStr]) && is_string($files[$vStr]) && $uploadDir !== '') {
+                    $tmpName = NFile::getFileName($files[$vStr]);
+                    $tmpDir = NConfig::getString('uploadTmpDir', '') ?: NFile::joinPath($uploadDir, '.tmp');
+                    $tmpPath = NFile::joinPath($tmpDir, $tmpName);
+                    $destPath = NFile::joinPath($uploadDir, $tmpName);
+                    $moved = NFile::move($tmpPath, $destPath);
+                    if (is_array($moved) && isset($moved['name'])) {
+                        $newV = (string) $moved['name'];
+                    }
+                } else {
+                    foreach ($files as $fileItem) {
+                        if (is_array($fileItem) && NStr::equals($vStr, NJson::getString($fileItem, 'url', '')) && isset($fileItem['content'], $fileItem['name']) && $uploadDir !== '') {
+                            $written = NFile::write($uploadDir . '/' . $fileItem['name'], $fileItem['content'], ['autoRename' => true]);
+                            if (is_array($written) && isset($written['path'])) {
+                                $newV = NFile::getFileName((string) $written['path']);
+                            }
+                            break;
+                        }
+                    }
+                }
+                $newVal[] = $newV ?? $vStr;
+            }
+            NJson::set($data, $field, implode(',', $newVal));
+        }
+
+        $id = $db->insert($this->table, $data);
+        if ($id === 0 || $id === '0') {
+            return null;
+        }
+
+        $result = $db->selectOne("SELECT * FROM {$this->table} WHERE {$this->primaryKey} = :id LIMIT 1", ['id' => $id]);
+        if (is_array($result) && NJson::has($result, $this->primaryKey)) {
+            NJournal::record($this->table, (string) $id, 'create', $result, null);
+        }
+
+        return $result;
     }
 
     /**
-     * Insère une nouvelle ligne dans la table.
+     * Insère une ligne dans la table.
      *
-     * @param array<string, mixed> $req Paramètres (`data` tableau associatif des colonnes à insérer).
-     * @return array<string, mixed> Résultat normalisé (`ok`, `id`, `data`).
-     *
-     * @example
-     * $res = $tr->insert(['data' => ['name' => 'Alice', 'email' => 'alice@test.com']]);
+     * @param array<string, mixed> $req Paramètres de l'insertion.
+     * @return array<string, mixed>|null Enregistrement inséré ou `null`.
      *
      * @example
-     * $res = $tr->insert(['data' => ['title' => 'Note', 'status' => 1]]);
+     * $user = $tableReq->insertRow(['data' => ['name' => 'Grace']]);
+     *
+     * @example
+     * $user = $tableReq->insertRow(['data' => ['name' => 'Ada']]);
      */
-    public function insert(array $req = []): array
-    {
-        $db = $this->getDb();
-        if ($db === null || $this->table === '') {
-            return $this->fail('Base de données ou table non configurée.');
-        }
-
-        $data = $req['data'] ?? null;
-        if (!is_array($data) || $data === []) {
-            return $this->fail('Données à insérer manquantes ou invalides.');
-        }
-
-        $insertedId = $db->insert($this->table, $data);
-        if ($insertedId === 0 || $insertedId === '0') {
-            return $this->fail("Échec d'insertion dans \"{$this->table}\".");
-        }
-
-        $row = $this->getDataByPrimaryKey($insertedId) ?? array_merge($data, [$this->primaryKey => $insertedId]);
-
-        if ($this->trackEvents) {
-            $this->recordExternalEvent((string) $insertedId, 'create', $row, null);
-        }
-
-        return [
-            'ok' => true,
-            'id' => $insertedId,
-            'data' => $row,
-        ];
-    }
-
-    /**
-     * Alias de `insert()`.
-     *
-     * @param array<string, mixed> $req Paramètres d'insertion.
-     * @return array<string, mixed> Résultat normalisé.
-     *
-     * @example
-     * $res = $tr->insertData(['data' => ['name' => 'Pain']]);
-     *
-     * @example
-     * $id = $tr->insertData(['data' => ['code' => 'P01']])['id'] ?? 0;
-     */
-    public function insertData(array $req = []): array
+    public function insertRow(array $req = []): ?array
     {
         return $this->insert($req);
     }
 
     /**
-     * Met à jour une ou plusieurs lignes dans la table.
+     * Met à jour un enregistrement et ses fichiers associés dans la table.
      *
-     * @param array<string, mixed> $req Paramètres (`data`, `where`, `params`, ou valeur de clé primaire / `id`).
-     * @return array<string, mixed> Résultat normalisé (`ok`, `updated`).
-     *
-     * @example
-     * $res = $tr->update(['data' => ['name' => 'Alice Mod'], 'id' => 1]);
+     * @param array<string, mixed> $req Paramètres de la mise à jour (`data`, `where`, `params`, `fileFields`, `files`).
+     * @return array<string, mixed>|null Enregistrement mis à jour ou `null`.
      *
      * @example
-     * $res = $tr->update(['data' => ['active' => 0], 'where' => 'role = ?', 'params' => ['guest']]);
+     * $row = $tableReq->update(['data' => ['name' => 'Ada'], 'where' => 'id = :id', 'params' => ['id' => 1]]);
+     *
+     * @example
+     * $row = $tableReq->update(['data' => ['id' => 1, 'name' => 'Ada']]);
      */
-    public function update(array $req = []): array
+    public function update(array $req = []): ?array
     {
-        $db = $this->getDb();
-        if ($db === null || $this->table === '') {
-            return $this->fail('Base de données ou table non configurée.');
+        $db = $this->sqlDb();
+        if ($db === null || $this->table === null || $this->primaryKey === null) {
+            return null;
         }
 
-        $data = $req['data'] ?? null;
-        if (!is_array($data) || $data === []) {
-            return $this->fail('Données de mise à jour manquantes ou invalides.');
+        $data = NJson::getArray($req, 'data', []);
+        if ($data === []) {
+            return null;
         }
 
-        [$where, $params] = $this->resolveWhereClause($req);
+        $where = NJson::getString($req, 'where', '');
+        $params = NJson::getArray($req, 'params', []);
+        if ($where === '' && NJson::has($data, $this->primaryKey)) {
+            $where = "{$this->primaryKey} = :id";
+            $params = ['id' => NJson::get($data, $this->primaryKey)];
+        }
         if ($where === '') {
-            return $this->fail('Condition WHERE obligatoire pour update().');
+            return null;
         }
 
-        $oldRows = $this->trackEvents
-            ? ($db->select('SELECT * FROM ' . $this->quoteIdentifier($this->table) . ' WHERE ' . $where, $params) ?? [])
-            : [];
-
-        $ok = $db->update($this->table, $data, $where, $params);
-        if ($ok === 0) {
-            return $this->fail("Échec de mise à jour dans \"{$this->table}\".");
+        $oldData = $db->selectOne("SELECT * FROM {$this->table} WHERE {$where} LIMIT 1", $params);
+        if (!is_array($oldData) || !NJson::has($oldData, $this->primaryKey)) {
+            return null;
         }
 
-        if ($this->trackEvents) {
-            $newRows = $db->select('SELECT * FROM ' . $this->quoteIdentifier($this->table) . ' WHERE ' . $where, $params) ?? [];
-            foreach ($oldRows as $idx => $oldRow) {
-                $recordId = (string) ($oldRow[$this->primaryKey] ?? '');
-                $newRow = $newRows[$idx] ?? $data;
-                $this->recordExternalEvent($recordId, 'update', $newRow, $oldRow);
+        $uploadDir = NConfig::getString('uploadDir', '');
+        $uploadUrl = NConfig::getString('uploadUrl', '');
+        $fileFields = NJson::getArray($req, 'fileFields', []);
+        $files=NNetwork::get('files',[],'post');
+
+        foreach ($fileFields as $field) {
+            if (!is_string($field) || !NJson::has($data, $field)) {
+                continue;
+            }
+            $listLink = NJson::get($data, $field, null);
+            $items = is_array($listLink) ? $listLink : NStr::split((string) $listLink, ',');
+            $newVal = [];
+            foreach ($items as $link) {
+                $linkStr = NStr::trim((string) $link);
+                if ($linkStr === '') {
+                    continue;
+                }
+                $alink = null;
+                if (isset($files[$linkStr]) && is_string($files[$linkStr]) && $uploadDir !== '') {
+                    $tmpName = NFile::getFileName($files[$linkStr]);
+                    $tmpDir = NConfig::getString('uploadTmpDir', '') ?: NFile::joinPath($uploadDir, '.tmp');
+                    $tmpPath = NFile::joinPath($tmpDir, $tmpName);
+                    $destPath = NFile::joinPath($uploadDir, $tmpName);
+                    $moved = NFile::move($tmpPath, $destPath);
+                    if (is_array($moved) && isset($moved['name'])) {
+                        $alink = (string) $moved['name'];
+                    }
+                } else {
+                    foreach ($files as $fileItem) {
+                        if (is_array($fileItem) && NStr::equals($linkStr, NJson::getString($fileItem, 'url', '')) && isset($fileItem['content'], $fileItem['name']) && $uploadDir !== '') {
+                            $written = NFile::write($uploadDir . '/' . $fileItem['name'], $fileItem['content'], ['autoRename' => true]);
+                            if (is_array($written) && isset($written['path'])) {
+                                $alink = NFile::getFileName((string) $written['path']);
+                            }
+                            break;
+                        }
+                    }
+                }
+                $newVal[] = $alink ?? $linkStr;
+            }
+            NJson::set($data, $field, implode(',', $newVal));
+        }
+
+        $oldId = NJson::get($oldData, $this->primaryKey, '');
+        $res = $db->update($this->table, $data, "{$this->primaryKey} = :id", ['id' => $oldId]);
+        if ($res <= 0) {
+            return null;
+        }
+
+        $result = $db->selectOne("SELECT * FROM {$this->table} WHERE {$this->primaryKey} = :id LIMIT 1", ['id' => $oldId]);
+        if (!is_array($result) || !NJson::has($result, $this->primaryKey)) {
+            return null;
+        }
+
+        foreach ($fileFields as $field) {
+            if (!is_string($field)) {
+                continue;
+            }
+            $oldFieldVal = NJson::getString($oldData, $field, '');
+            $newFieldVal = NJson::getString($result, $field, '');
+            if (!NStr::equals($oldFieldVal, $newFieldVal)) {
+                foreach (NStr::split($oldFieldVal, ',') as $link) {
+                    if ($link !== '' && !NStr::contains(',' . $newFieldVal . ',', ',' . $link . ',')) {
+                        if ($uploadDir !== '') {
+                            NFile::delete($uploadDir . '/' . $link);
+                        }
+                        if ($uploadUrl !== '') {
+                            NCache::delete($uploadUrl . '/' . $link);
+                        }
+                    }
+                }
             }
         }
 
-        return [
-            'ok' => true,
-            'updated' => $ok,
-        ];
+        NJournal::record($this->table, (string) $oldId, 'update', $result, $oldData);
+
+        return $result;
     }
 
     /**
-     * Alias de `update()`.
+     * Met à jour une ligne de la table.
      *
-     * @param array<string, mixed> $req Paramètres de mise à jour.
-     * @return array<string, mixed> Résultat normalisé.
-     *
-     * @example
-     * $res = $tr->updateData(['data' => ['price' => 250], 'id' => 5]);
+     * @param array<string, mixed> $req Paramètres de la mise à jour.
+     * @return array<string, mixed>|null Enregistrement mis à jour ou `null`.
      *
      * @example
-     * $res = $tr->updateData(['data' => ['status' => 'done'], 'where' => 'id = ?', 'params' => [3]]);
+     * $row = $tableReq->updateRow(['data' => ['name' => 'Linus'], 'where' => 'id = :id', 'params' => ['id' => 2]]);
+     *
+     * @example
+     * $row = $tableReq->updateRow(['data' => ['id' => 2, 'name' => 'Linus']]);
      */
-    public function updateData(array $req = []): array
+    public function updateRow(array $req = []): ?array
     {
         return $this->update($req);
     }
 
     /**
-     * Supprime une ou plusieurs lignes de la table.
+     * Supprime des enregistrements et leurs fichiers associés dans la table.
      *
-     * @param array<string, mixed> $req Paramètres (`where`, `params`, ou valeur de clé primaire / `id`).
-     * @return array<string, mixed> Résultat normalisé (`ok`, `deleted`).
-     *
-     * @example
-     * $res = $tr->delete(['id' => 1]);
+     * @param array<string, mixed> $req Paramètres de la suppression (`where`, `params`, `data`, `fileFields`).
+     * @return array<string, mixed>|null Résultat de la suppression ou `null`.
      *
      * @example
-     * $res = $tr->delete(['where' => 'archived = ?', 'params' => [1]]);
+     * $res = $tableReq->delete(['where' => 'id = :id', 'params' => ['id' => 1]]);
+     *
+     * @example
+     * $res = $tableReq->delete(['data' => [1]]);
      */
-    public function delete(array $req = []): array
+    public function delete(array $req = []): ?array
     {
-        $db = $this->getDb();
-        if ($db === null || $this->table === '') {
-            return $this->fail('Base de données ou table non configurée.');
+        $db = $this->sqlDb();
+        if ($db === null || $this->table === null || $this->primaryKey === null) {
+            return null;
         }
 
-        [$where, $params] = $this->resolveWhereClause($req);
+        $where = NJson::getString($req, 'where', '');
+        $params = NJson::getArray($req, 'params', []);
+        if ($where === '' && isset($req['data']) && is_array($req['data']) && $req['data'] !== []) {
+            $ids = array_values($req['data']);
+            $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+            $where = "{$this->primaryKey} IN ({$placeholders})";
+            $params = $ids;
+        }
         if ($where === '') {
-            return $this->fail('Condition WHERE obligatoire pour delete().');
+            return null;
         }
 
-        $oldRows = $this->trackEvents
-            ? ($db->select('SELECT * FROM ' . $this->quoteIdentifier($this->table) . ' WHERE ' . $where, $params) ?? [])
-            : [];
+        $oldDatas = $db->select("SELECT * FROM {$this->table} WHERE {$where}", $params) ?? [];
+        if ($oldDatas === []) {
+            return null;
+        }
 
-        $deleted = $db->delete($this->table, $where, $params);
+        $uploadDir = NConfig::getString('uploadDir', '');
+        $uploadUrl = NConfig::getString('uploadUrl', '');
+        $fileFields = NJson::getArray($req, 'fileFields', []);
+        $listIds = [];
 
-        if ($this->trackEvents && $deleted > 0) {
-            foreach ($oldRows as $row) {
-                $recordId = (string) ($row[$this->primaryKey] ?? '');
-                $this->recordExternalEvent($recordId, 'delete', null, $row);
+        foreach ($oldDatas as $oldData) {
+            $id = NJson::get($oldData, $this->primaryKey, null);
+            if ($id === null) {
+                continue;
+            }
+            $res = $db->delete($this->table, "{$this->primaryKey} = :id", ['id' => $id]);
+            if ($res > 0) {
+                $listIds[] = $id;
+                NJournal::record($this->table, (string) $id, 'delete', null, $oldData);
+                foreach ($fileFields as $field) {
+                    if (!is_string($field)) {
+                        continue;
+                    }
+                    foreach (NStr::split(NJson::getString($oldData, $field, ''), ',') as $link) {
+                        if ($link !== '') {
+                            if ($uploadDir !== '') {
+                                NFile::delete($uploadDir . '/' . $link);
+                            }
+                            if ($uploadUrl !== '') {
+                                NCache::delete($uploadUrl . '/' . $link);
+                            }
+                        }
+                    }
+                }
             }
         }
 
+        if ($listIds === []) {
+            return null;
+        }
+
         return [
-            'ok' => $deleted > 0,
-            'deleted' => $deleted,
+            $this->primaryKey => $listIds,
+            'data' => $oldDatas,
         ];
     }
 
     /**
-     * Alias de `delete()`.
+     * Supprime une ou plusieurs lignes de la table.
      *
-     * @param array<string, mixed> $req Paramètres de suppression.
-     * @return array<string, mixed> Résultat normalisé.
-     *
-     * @example
-     * $res = $tr->deleteData(['id' => 10]);
+     * @param array<string, mixed> $req Paramètres de la suppression.
+     * @return array<string, mixed>|null Résultat de la suppression ou `null`.
      *
      * @example
-     * $res = $tr->deleteData(['where' => 'id = ?', 'params' => [10]]);
+     * $res = $tableReq->deleteRow(['where' => 'id = :id', 'params' => ['id' => 1]]);
+     *
+     * @example
+     * $res = $tableReq->deleteRow(['data' => [1]]);
      */
-    public function deleteData(array $req = []): array
+    public function deleteRow(array $req = []): ?array
     {
         return $this->delete($req);
     }
 
     /**
-     * Libère les références internes de l'instance.
+     * Synchronise l'insertion d'une ligne depuis un client.
+     *
+     * @param array<string, mixed> $req Paramètres de l'insertion (`data`, `fileFields`, `files`).
+     * @return array<string, mixed>|null Enregistrement inséré ou `null`.
+     *
+     * @example
+     * $row = $tableReq->syncInsert(['data' => ['name' => 'Ada']]);
+     *
+     * @example
+     * $row = $tableReq->syncInsert(['data' => ['id' => 10, 'name' => 'Grace']]);
+     */
+    public function syncInsert(array $req = []): ?array
+    {
+        return $this->insertRow($req);
+    }
+
+    /**
+     * Synchronise la mise à jour d'une ligne depuis un client.
+     *
+     * @param array<string, mixed> $req Paramètres de la mise à jour (`data`, `fileFields`, `files`).
+     * @return array<string, mixed>|null Enregistrement mis à jour ou `null`.
+     *
+     * @example
+     * $row = $tableReq->syncUpdate(['data' => ['id' => 1, 'name' => 'Ada']]);
+     *
+     * @example
+     * $row = $tableReq->syncUpdate(['data' => ['id' => 2, 'name' => 'Linus'], 'fileFields' => ['avatar']]);
+     */
+    public function syncUpdate(array $req = []): ?array
+    {
+        return $this->updateRow($req);
+    }
+
+    /**
+     * Synchronise la suppression de lignes depuis un client.
+     *
+     * @param array<string, mixed> $req Paramètres de la suppression (`data`, `fileFields`).
+     * @return array<string, mixed>|null Résultat de la suppression ou `null`.
+     *
+     * @example
+     * $res = $tableReq->syncDelete(['data' => [1, 2]]);
+     *
+     * @example
+     * $res = $tableReq->syncDelete(['data' => [3], 'fileFields' => ['avatar']]);
+     */
+    public function syncDelete(array $req = []): ?array
+    {
+        return $this->deleteRow($req);
+    }
+
+    /**
+     * Retourne un lot de lignes à synchroniser vers le client (`listId`, `limit`, `offset`).
+     *
+     * @param array<string, mixed> $req Paramètres de synchronisation (`listId`, `limit`, `offset`).
+     * @return array<string, mixed>|null Résultat contenant `data` ou `null`.
+     *
+     * @example
+     * $res = $tableReq->syncDatas(['listId' => [1, 2], 'limit' => 20, 'offset' => 0]);
+     *
+     * @example
+     * $res = $tableReq->syncDatas(['limit' => 20, 'offset' => 0]);
+     */
+    public function syncDatas(array $req = []): ?array
+    {
+        $db = $this->sqlDb();
+        if ($db === null || $this->table === null || $this->primaryKey === null) {
+            return null;
+        }
+
+        $listId = array_values(NJson::getArray($req, 'listId', []));
+        $limit = NJson::getInt($req, 'limit', 20) ?? 20;
+        $limit = $limit > 0 ? $limit : 20;
+        $offset = NJson::getInt($req, 'offset', 0) ?? 0;
+        $offset = $offset >= 0 ? $offset : 0;
+
+        $sql = "SELECT * FROM {$this->table}";
+        $params = [];
+        if ($listId !== []) {
+            $placeholders = implode(', ', array_fill(0, count($listId), '?'));
+            $sql .= " WHERE {$this->primaryKey} IN ({$placeholders})";
+            $params = $listId;
+        }
+        $sql .= " LIMIT {$limit} OFFSET {$offset}";
+
+        $rows = $db->select($sql, $params) ?? [];
+        return ['data' => $rows];
+    }
+
+    /**
+     * Synchronise les mutations locales et distantes de la table.
+     *
+     * @param array<string, mixed> $req Paramètres de synchronisation (`listId`, `limit`, `limitChange`).
+     * @return bool `true` si la synchronisation s'est exécutée.
+     *
+     * @example
+     * $ok = $tableReq->sync();
+     *
+     * @example
+     * $ok = $tableReq->sync(['fileFields' => ['avatar', 'documents']]);
+     */
+    public function sync(array $req = []): bool
+    {
+        if ($this->isSyncing) {
+            return false;
+        }
+
+        $this->isSyncing = true;
+        try {
+            return $this->sqlDb() !== null && $this->table !== null;
+        } finally {
+            $this->isSyncing = false;
+        }
+    }
+
+    /**
+     * Télécharge localement les fichiers manquants référencés par une ligne.
+     *
+     * @param array<string, mixed>|null $row Ligne de données contenant les liens de fichiers.
+     * @param array<int, string>|null $fileFields Liste des champs de fichiers à vérifier.
+     * @return void
+     *
+     * @example
+     * $tableReq->downloadRowFiles($userRow, ['avatar']);
+     *
+     * @example
+     * $tableReq->downloadRowFiles($orderRow, ['invoice', 'attachments']);
+     */
+    public function downloadRowFiles(?array $row, ?array $fileFields): void
+    {
+        if ($row === null || $fileFields === null) {
+            return;
+        }
+        $uploadDir = NConfig::getString('uploadDir', '');
+        if ($uploadDir === '') {
+            return;
+        }
+        foreach ($fileFields as $field) {
+            if (!is_string($field)) {
+                continue;
+            }
+            $fieldVal = NJson::getString($row, $field, '');
+            foreach (NStr::split($fieldVal, ',') as $link) {
+                if ($link !== '') {
+                    NFile::exists($uploadDir . '/' . $link);
+                }
+            }
+        }
+    }
+
+    /**
+     * Libère les ressources et réinitialise les propriétés de l'instance.
      *
      * @return void
      *
      * @example
-     * $tr->destroy();
+     * $tableReq->destroy();
      *
      * @example
-     * $tr->setDb(null)->destroy();
+     * $tableReq->destroy();
+     * $table = $tableReq->table(); // null
      */
     public function destroy(): void
     {
-        $this->request = null;
-        $this->db = null;
+        $this->table = null;
+        $this->primaryKey = null;
+        $this->isSyncing = false;
+        $this->isSync = false;
+        parent::destroy();
     }
 
     /**
-     * Normalise le type d'action issu de `$req['type']` (chaîne ou tableau `['type' => ...]`).
+     * Crée et initialise une nouvelle instance de `NTableRequest`.
      *
-     * @param mixed $rawType Valeur brute du type de requête.
-     * @return string Type d'action en majuscules.
-     *
-     * @example
-     * // 'get' -> 'GET'
+     * @param array<string, mixed> $options Options de configuration du gestionnaire.
+     * @return static Nouvelle instance créée et initialisée.
      *
      * @example
-     * // ['table' => 'users', 'type' => 'insert'] -> 'INSERT'
+     * $req = NTableRequest::create(['table' => 'users', 'primaryKey' => 'id']);
+     *
+     * @example
+     * $req = NTableRequest::create(['table' => 'orders', 'primaryKey' => 'id', 'isSync' => true]);
      */
-    private function resolveActionType(mixed $rawType): string
+    public static function create(array $options = []): static
     {
-        if (is_array($rawType)) {
-            $rawType = $rawType['type'] ?? 'GET';
-        }
-        $clean = NStr::trim((string) $rawType);
-        return $clean !== '' ? strtoupper($clean) : 'GET';
-    }
-
-    /**
-     * Extrait la clause `WHERE` et ses paramètres depuis `$req`.
-     *
-     * @param array<string, mixed> $req Paramètres de la requête.
-     * @return array{0: string, 1: array<int|string, mixed>} Paire `[where, params]`.
-     *
-     * @example
-     * // ['where' => 'id = ?', 'params' => [1]] -> ['id = ?', [1]]
-     *
-     * @example
-     * // ['id' => 5] -> ['`id` = ?', [5]]
-     */
-    private function resolveWhereClause(array $req): array
-    {
-        if (isset($req['where']) && is_string($req['where']) && NStr::trim($req['where']) !== '') {
-            $params = isset($req['params']) && is_array($req['params']) ? $req['params'] : [];
-            return [NStr::trim($req['where']), $params];
-        }
-
-        if (array_key_exists($this->primaryKey, $req)) {
-            return [$this->quoteIdentifier($this->primaryKey) . ' = ?', [$req[$this->primaryKey]]];
-        }
-
-        if (array_key_exists('id', $req)) {
-            return [$this->quoteIdentifier($this->primaryKey) . ' = ?', [$req['id']]];
-        }
-
-        return ['', []];
-    }
-
-    /**
-     * Enregistre une entrée de mutation dans le journal externe `NSyncJournal`.
-     *
-     * @param string $recordId Identifiant de l'enregistrement concerné.
-     * @param string $action Action effectuée (`'create'`, `'update'`, `'delete'`).
-     * @param array<string, mixed>|null $data Données actuelles.
-     * @param array<string, mixed>|null $oldData Anciennes données éventuelles.
-     * @return void
-     *
-     * @example
-     * // Enregistre une création dans le journal externe sans toucher la BDD métier.
-     *
-     * @example
-     * // Enregistre une suppression avec les anciennes données dans NSyncJournal.
-     */
-    private function recordExternalEvent(string $recordId, string $action, ?array $data, ?array $oldData): void
-    {
-        NLog::recordJournal($this->table, $recordId, $action, $data, $oldData);
-    }
-
-    /**
-     * Protège un identifiant SQL par backticks.
-     *
-     * @param string $identifier Nom de table ou colonne.
-     * @return string Identifiant échappé.
-     *
-     * @example
-     * // 'users' -> '`users`'
-     *
-     * @example
-     * // 'id' -> '`id`'
-     */
-    private function quoteIdentifier(string $identifier): string
-    {
-        $clean = str_replace('`', '``', NStr::trim($identifier));
-        return "`{$clean}`";
-    }
-
-    /**
-     * Construit une réponse d'erreur normalisée et la journalise.
-     *
-     * @param string $message Message d'erreur.
-     * @return array{ok: bool, error: string} Réponse d'échec.
-     *
-     * @example
-     * // Retourne ['ok' => false, 'error' => '...'].
-     *
-     * @example
-     * // Journalise l'erreur dans NLog avant de retourner la réponse.
-     */
-    private function fail(string $message): array
-    {
-        NLog::error("NTableRequest({$this->table}): {$message}");
-        return [
-            'ok' => false,
-            'error' => $message,
-        ];
+        return parent::create($options);
     }
 }

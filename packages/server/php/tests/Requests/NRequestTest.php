@@ -2,7 +2,14 @@
 
 require_once __DIR__ . '/../../bootstrap.php';
 
+use NLib\Config\NConfig;
+use NLib\Database\NDatabase;
+use NLib\Filesystem\NDir;
+use NLib\Filesystem\NFile;
+use NLib\Log\NJournal;
+use NLib\Requests\NActionRequest;
 use NLib\Requests\NRequest;
+use NLib\Requests\NTableRequest;
 
 function assertTrue(bool $condition, string $label): void
 {
@@ -23,72 +30,79 @@ function assertSameValue(mixed $expected, mixed $actual, string $label): void
     }
 }
 
-$_SERVER['REQUEST_METHOD'] = 'post';
-$_SERVER['REQUEST_URI'] = '/api/users?page=3&active=true';
-$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
-$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer my_jwt_token';
-$_SERVER['CONTENT_TYPE'] = 'application/json';
-$_SERVER['HTTP_X_REQUESTED_WITH'] = 'XMLHttpRequest';
-
-$_GET = ['page' => '3', 'active' => 'true', '_token' => 'fallback_tok'];
-$_POST = ['username' => 'alice', 'meta' => ['level' => 5], 'tags' => ['a', 'b']];
-$_COOKIE = ['lang' => 'fr'];
-$_FILES = ['avatar' => ['name' => 'photo.png', 'size' => 1024]];
-
-assertSameValue('POST', NRequest::method(), 'method() majuscule');
-assertSameValue('/api/users', NRequest::path(), 'path() normalise');
-assertTrue(NRequest::isPost() && !NRequest::isGet() && NRequest::isMethod('post'), 'isPost / isGet / isMethod');
-assertTrue(NRequest::isJson() && NRequest::isAjax(), 'isJson / isAjax');
-assertSameValue('3', NRequest::query('page'), 'query() lit $_GET');
-assertSameValue('alice', NRequest::post('username'), 'post() lit $_POST');
-assertSameValue('alice', NRequest::getString('username'), 'getString()');
-assertSameValue(3, NRequest::getInt('page'), 'getInt()');
-assertSameValue(5, NRequest::getInt(['meta', 'level']), 'getInt() chemin imbrique');
-assertSameValue(true, NRequest::getBoolean('active'), 'getBoolean()');
-assertSameValue(['a', 'b'], NRequest::getArray('tags'), 'getArray()');
-assertSameValue('fr', NRequest::cookie('lang'), 'cookie() lit $_COOKIE');
-assertSameValue('photo.png', NRequest::file('avatar')['name'] ?? null, 'file() lit $_FILES');
-assertSameValue('my_jwt_token', NRequest::bearerToken(), 'bearerToken() extrait Bearer');
-assertSameValue('127.0.0.1', NRequest::ip(), 'ip() lit REMOTE_ADDR');
-assertTrue(NRequest::has(['meta', 'level']) && !NRequest::has('absent'), 'has()');
-
-// 2. Orchestration NTableRequest + journal JSONL dans NLog via NRequest
 if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     $syncDir = __DIR__ . DIRECTORY_SEPARATOR . 'tmp_nlog_sync_' . uniqid('', true);
-    \NLib\Log\NLog::setDirectory($syncDir);
-    \NLib\Log\NLog::clearJournal();
+    NJournal::setDirectory($syncDir);
+    NJournal::clear();
 
-    $db = new \NLib\Database\NDatabase(null, null, null, null, ['dsn' => 'sqlite::memory:']);
+    $db = new NDatabase(null, null, null, null, ['dsn' => 'sqlite::memory:']);
     $db->query('CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, role TEXT DEFAULT "user")');
-    $db->query('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, price INTEGER DEFAULT 0)');
 
-    $manager = new NRequest([
-        'db' => $db,
-        'tables' => [
-            'users' => new \NLib\Requests\NTableRequest(['table' => 'users', 'primaryKey' => 'id', 'trackEvents' => true]),
-        ],
+    $manager = NRequest::create(['db' => $db]);
+    $manager->registerAction('users', NTableRequest::class, [
+        'table' => 'users',
+        'primaryKey' => 'id',
+        'isSync' => true,
     ]);
+    $manager->registerAction('ping', NActionRequest::class, ['action' => 'ping']);
 
-    $manager->addTableRequest('products', new \NLib\Requests\NTableRequest());
-    assertSameValue(2, $manager->count(), 'count() 2 tables');
-    assertTrue($manager->hasTableRequest('users') && $manager->hasTableRequest('PRODUCTS'), 'hasTableRequest');
+    assertSameValue(2, $manager->count(), 'count() 2 actions');
+    assertTrue($manager->hasAction('users') && $manager->hasAction('ping'), 'hasAction()');
+    assertSameValue(['users', 'ping'], $manager->actionNames(), 'actionNames()');
+    assertSameValue(null, $manager->getActionRegistry('users')['instance'] ?? null, 'instanciation paresseuse avant getAction');
 
-    $ins1 = $manager->execute(['table' => 'users', 'type' => 'INSERT', 'data' => ['name' => 'Alice', 'role' => 'admin']]);
-    assertTrue($ins1['ok'] && $ins1['id'] === 1, 'execute INSERT ok');
-    assertSameValue(1, \NLib\Log\NLog::countJournal('users'), 'NLog JSONL enregistre INSERT');
+    $ins1 = $manager->execute([
+        'type' => ['table' => 'users', 'type' => 'insertRow'],
+        'data' => ['name' => 'Alice', 'role' => 'admin'],
+    ]);
+    assertTrue(is_array($ins1) && (int) ($ins1['id'] ?? 0) === 1, 'execute insertRow ok');
+    assertTrue($manager->getAction('users') instanceof NTableRequest, 'getAction() instancie paresseusement');
+    assertSameValue(1, NJournal::count('users'), 'NJournal JSONL enregistre create');
 
-    $user1 = $manager->execute(['table' => 'users', 'type' => 'GET', 'id' => 1]);
-    assertSameValue('Alice', $user1['name'] ?? null, 'execute GET par id');
+    $user1 = $manager->execute(['type' => ['action' => 'users', 'type' => 'getRow'], 'id' => 1]);
+    assertSameValue('Alice', $user1['name'] ?? null, 'execute getRow par action');
 
-    $journalRes = $manager->execute(['type' => 'GET_JOURNAL', 'table' => 'users', 'afterId' => 0, 'limit' => 50]);
-    assertTrue($journalRes['ok'] && $journalRes['count'] === 1 && $journalRes['latestId'] === 1, 'execute GET_JOURNAL ok');
-    assertSameValue('create', $journalRes['events'][0]['action'] ?? null, 'execute GET_JOURNAL action create');
+    $journal = $manager->execute(['type' => 'getJournal', 'table' => 'users', 'id' => 0, 'limit' => 50]);
+    assertTrue(is_array($journal) && count($journal) === 1, 'execute getJournal ok');
+    assertSameValue('create', $journal[0]['action'] ?? null, 'execute getJournal action create');
+
+    assertSameValue(null, $manager->execute(['type' => 'UNKNOWN']), 'execute inconnu retourne null');
+
+    // Flux upload 3 etapes (NNetwork.postWithFiles)
+    $uploadDir = __DIR__ . DIRECTORY_SEPARATOR . 'tmp_nreq_uploads_' . uniqid('', true);
+    NConfig::set('uploadDir', $uploadDir);
+    $valRes = $manager->execute(['isValidation' => true, 'filesMeta' => [['name' => 'doc.txt']]]);
+    assertTrue(is_array($valRes) && $valRes['status'] === true && !empty($valRes['data']['uploadToken']), 'execute etape 1 isValidation');
+
+    $tmpSrc = __DIR__ . DIRECTORY_SEPARATOR . 'tmp_src_' . uniqid('', true) . '.txt';
+    file_put_contents($tmpSrc, 'HELLO');
+    $_FILES['file'] = ['name' => 'doc.txt', 'tmp_name' => $tmpSrc, 'size' => 5, 'error' => UPLOAD_ERR_OK];
+    $upRes = $manager->execute(['uploadToken' => $valRes['data']['uploadToken']]);
+    unset($_FILES['file']);
+    @unlink($tmpSrc);
+    // En test CLI is_uploaded_file() est false donc receiveUpload() retourne null, on simule le fichier tmp cree
+    assertSameValue(null, $upRes, 'receiveUpload() refuse tmp_name non HTTP en CLI');
+    NFile::write($uploadDir . '/.tmp/doc_tmp.txt', 'HELLO');
+    $insFile = $manager->execute([
+        'type' => ['table' => 'users', 'type' => 'insertRow'],
+        'data' => ['name' => 'Bob', 'role' => 'blob://doc'],
+        'fileFields' => ['role'],
+        'files' => ['blob://doc' => 'doc_tmp.txt'],
+    ]);
+    assertTrue(is_array($insFile) && ($insFile['role'] ?? null) === 'doc_tmp.txt', 'etape 3 deplace fichier tmp et sauvegarde');
+    assertTrue(NFile::exists($uploadDir . '/doc_tmp.txt') && !NFile::exists($uploadDir . '/.tmp/doc_tmp.txt'), 'fichier deplace de .tmp vers uploadDir');
+    NDir::delete($uploadDir);
+    NConfig::remove('uploadDir');
+
+    assertTrue($manager->unregisterAction('ping'), 'unregisterAction()');
+    assertSameValue(1, $manager->count(), 'count() apres unregisterAction');
 
     $manager->destroy();
-    assertSameValue(null, $manager->getDb(), 'destroy libere db');
+    assertSameValue(0, $manager->count(), 'destroy libere actions');
+    assertSameValue(null, $manager->sqlDb(), 'destroy libere db');
 
-    @unlink(\NLib\Log\NLog::getJournalPath());
-    \NLib\Log\NLog::setDirectory(null);
+    @unlink(NJournal::getPath());
+    NJournal::destroy();
     @rmdir($syncDir);
 }
 

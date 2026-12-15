@@ -99,14 +99,7 @@ class NLog
     private static string $logFilePrefix = 'nlib';
 
     /**
-     * Préfixe des fichiers JSONL générés pour le journal dans `$directory`.
-     *
-     * @var string
-     */
-    private static string $journalPrefix = 'nlib_journal';
-
-    /**
-     * Taille maximale en octets avant rotation d'un fichier de log ou de journal (`5 Mo` par défaut).
+     * Taille maximale en octets avant rotation d'un fichier de log (`5 Mo` par défaut).
      *
      * @var int
      */
@@ -118,13 +111,6 @@ class NLog
      * @var int
      */
     private static int $maxFiles = 30;
-
-    /**
-     * Compteur séquentiel des entrées du journal JSONL.
-     *
-     * @var int
-     */
-    private static int $journalSequence = 0;
 
     /**
      * Tampon circulaire contenant les entrées de log.
@@ -290,17 +276,17 @@ class NLog
     }
 
     /**
-     * Définit le répertoire de stockage et de rotation automatique des fichiers de logs et du journal JSONL.
+     * Définit le répertoire de stockage et de rotation automatique des fichiers de logs.
      *
      * @param string|null $directory Chemin du répertoire ou `null` pour désactiver.
-     * @param array<string, mixed> $options Options (`prefix`, `journalPrefix`, `maxFileSize`, `maxFiles`).
+     * @param array<string, mixed> $options Options (`prefix`, `maxFileSize`, `maxFiles`).
      * @return void
      *
      * @example
      * NLog::setDirectory(__DIR__ . '/logs');
      *
      * @example
-     * NLog::setDirectory(__DIR__ . '/logs', ['prefix' => 'app', 'journalPrefix' => 'app_journal', 'maxFileSize' => 1048576, 'maxFiles' => 14]);
+     * NLog::setDirectory(__DIR__ . '/logs', ['prefix' => 'app', 'maxFileSize' => 1048576, 'maxFiles' => 14]);
      */
     public static function setDirectory(?string $directory, array $options = []): void
     {
@@ -314,9 +300,6 @@ class NLog
         if (isset($options['prefix']) && is_string($options['prefix']) && NStr::trim($options['prefix']) !== '') {
             self::$logFilePrefix = NStr::trim($options['prefix']);
         }
-        if (isset($options['journalPrefix']) && is_string($options['journalPrefix']) && NStr::trim($options['journalPrefix']) !== '') {
-            self::$journalPrefix = NStr::trim($options['journalPrefix']);
-        }
         if (isset($options['maxFileSize']) && is_numeric($options['maxFileSize'])) {
             self::$maxFileSizeBytes = max(1, (int) $options['maxFileSize']);
         }
@@ -326,7 +309,7 @@ class NLog
     }
 
     /**
-     * Retourne le répertoire configuré pour les fichiers de logs et du journal, ou `null`.
+     * Retourne le répertoire configuré pour les fichiers de logs, ou `null`.
      *
      * @return string|null Chemin du répertoire ou `null`.
      *
@@ -340,233 +323,6 @@ class NLog
     public static function getDirectory(): ?string
     {
         return self::$directory;
-    }
-
-    /**
-     * Retourne le chemin complet du fichier JSONL actif du journal dans le répertoire configuré.
-     *
-     * @return string Chemin du fichier `.jsonl`.
-     *
-     * @example
-     * NLog::setDirectory(__DIR__ . '/logs');
-     * $path = NLog::getJournalPath(); // .../logs/nlib_journal.jsonl
-     *
-     * @example
-     * $exists = is_file(NLog::getJournalPath());
-     */
-    public static function getJournalPath(): string
-    {
-        $baseDir = self::$directory ?? sys_get_temp_dir();
-        return $baseDir . DIRECTORY_SEPARATOR . self::$journalPrefix . '.jsonl';
-    }
-
-    /**
-     * Enregistre un événement de mutation (`create`, `update`, `delete`) dans le journal JSONL avec rotation.
-     *
-     * @param string $table Nom de la table concernée.
-     * @param string $recordId Identifiant de l'enregistrement.
-     * @param string $action Action effectuée (`'create'`, `'update'`, `'delete'`).
-     * @param array<string, mixed>|null $data Données actuelles.
-     * @param array<string, mixed>|null $oldData Données précédentes éventuelles.
-     * @return array<string, mixed> Événement enregistré (`id`, `table`, `recordId`, `action`, `data`, `oldData`, `createdAt`).
-     *
-     * @example
-     * $ev = NLog::recordJournal('users', '1', 'create', ['id' => 1, 'name' => 'Alice']);
-     *
-     * @example
-     * $ev = NLog::recordJournal('users', '1', 'delete', null, ['id' => 1, 'name' => 'Alice']);
-     */
-    public static function recordJournal(
-        string $table,
-        string $recordId,
-        string $action,
-        ?array $data = null,
-        ?array $oldData = null
-    ): array {
-        if (self::$journalSequence === 0) {
-            self::$journalSequence = self::getLatestJournalId();
-        }
-        self::$journalSequence += 1;
-
-        $event = [
-            'id' => self::$journalSequence,
-            'table' => NStr::trim($table),
-            'recordId' => $recordId,
-            'action' => NStr::toLower(NStr::trim($action)),
-            'data' => $data,
-            'oldData' => $oldData,
-            'createdAt' => NDate::now(),
-        ];
-
-        $path = self::getJournalPath();
-        $dir = dirname($path);
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0775, true);
-        }
-        if (is_file($path) && @filesize($path) >= self::$maxFileSizeBytes) {
-            $index = 1;
-            do {
-                $rotated = $dir . DIRECTORY_SEPARATOR . self::$journalPrefix . ".{$index}.jsonl";
-                $index++;
-            } while (is_file($rotated));
-            @rename($path, $rotated);
-        }
-        self::pruneRotatedFiles($dir, self::$journalPrefix . '.', '.jsonl', self::$maxFiles, basename($path));
-        @file_put_contents($path, NJson::stringify($event) . PHP_EOL, FILE_APPEND | LOCK_EX);
-
-        return $event;
-    }
-
-    /**
-     * Retourne les événements de synchronisation JSONL enregistrés après `$afterId`.
-     *
-     * @param int $afterId Identifiant du dernier événement déjà synchronisé.
-     * @param string|null $table Filtre optionnel sur le nom de la table.
-     * @param int $limit Nombre maximal d'événements retournés.
-     * @return array<int, array<string, mixed>> Liste ordonnée des événements.
-     *
-     * @example
-     * $events = NLog::getJournalAfter(0, 'users', 100);
-     *
-     * @example
-     * $next = NLog::getJournalAfter($lastId);
-     */
-    public static function getJournalAfter(int $afterId = 0, ?string $table = null, int $limit = 100): array
-    {
-        $cleanTable = $table !== null && NStr::trim($table) !== '' ? NStr::trim($table) : null;
-        $max = $limit > 0 ? $limit : 100;
-
-        $filtered = array_values(array_filter(self::readJournal(), static function (array $ev) use ($afterId, $cleanTable): bool {
-            if ((int) ($ev['id'] ?? 0) <= $afterId) {
-                return false;
-            }
-            if ($cleanTable !== null && ($ev['table'] ?? '') !== $cleanTable) {
-                return false;
-            }
-            return true;
-        }));
-
-        return array_slice($filtered, 0, $max);
-    }
-
-    /**
-     * Retourne le dernier identifiant d'événement de synchronisation JSONL enregistré.
-     *
-     * @return int Dernier identifiant (`0` si vide).
-     *
-     * @example
-     * $lastId = NLog::getLatestJournalId();
-     *
-     * @example
-     * if (NLog::getLatestJournalId() > $cursor) { $events = NLog::getJournalAfter($cursor); }
-     */
-    public static function getLatestJournalId(): int
-    {
-        $events = self::readJournal();
-        if ($events === []) {
-            return self::$journalSequence;
-        }
-        $last = end($events);
-        return (int) ($last['id'] ?? self::$journalSequence);
-    }
-
-    /**
-     * Compte le nombre d'événements présents dans le journal JSONL de synchronisation.
-     *
-     * @param string|null $table Filtre optionnel sur le nom de la table.
-     * @return int Nombre d'événements.
-     *
-     * @example
-     * $total = NLog::countJournal();
-     *
-     * @example
-     * $userEvents = NLog::countJournal('users');
-     */
-    public static function countJournal(?string $table = null): int
-    {
-        $cleanTable = $table !== null && NStr::trim($table) !== '' ? NStr::trim($table) : null;
-        $events = self::readJournal();
-        if ($cleanTable === null) {
-            return count($events);
-        }
-        return count(array_filter($events, static fn (array $ev): bool => ($ev['table'] ?? '') === $cleanTable));
-    }
-
-    /**
-     * Vide les événements du journal JSONL de synchronisation (globalement ou pour une table).
-     *
-     * @param string|null $table Table ciblée ou `null` pour tout vider.
-     * @return void
-     *
-     * @example
-     * NLog::clearJournal('users');
-     *
-     * @example
-     * NLog::clearJournal();
-     */
-    public static function clearJournal(?string $table = null): void
-    {
-        $path = self::getJournalPath();
-        $dir = dirname($path);
-        $cleanTable = $table !== null && NStr::trim($table) !== '' ? NStr::trim($table) : null;
-        $rotatedFiles = @glob($dir . DIRECTORY_SEPARATOR . self::$journalPrefix . '.*.jsonl') ?: [];
-
-        if ($cleanTable === null) {
-            foreach ($rotatedFiles as $rf) {
-                if (is_file($rf)) {
-                    @unlink($rf);
-                }
-            }
-            if (is_file($path)) {
-                @file_put_contents($path, '', LOCK_EX);
-            }
-            self::$journalSequence = 0;
-            return;
-        }
-
-        $remaining = array_filter(
-            self::readJournal(),
-            static fn (array $ev): bool => ($ev['table'] ?? '') !== $cleanTable
-        );
-        foreach ($rotatedFiles as $rf) {
-            if (is_file($rf)) {
-                @unlink($rf);
-            }
-        }
-        $lines = array_map(static fn (array $ev): string => NJson::stringify($ev), $remaining);
-        @file_put_contents($path, $lines !== [] ? implode(PHP_EOL, $lines) . PHP_EOL : '', LOCK_EX);
-    }
-
-    /**
-     * Lit tous les événements valides depuis les fichiers JSONL du journal (rotations incluses).
-     *
-     * @return array<int, array<string, mixed>> Liste des événements.
-     */
-    private static function readJournal(): array
-    {
-        $path = self::getJournalPath();
-        $dir = dirname($path);
-        $files = @glob($dir . DIRECTORY_SEPARATOR . self::$journalPrefix . '*.jsonl');
-        if (!is_array($files) || $files === []) {
-            return [];
-        }
-        usort($files, static fn (string $a, string $b): int => (@filemtime($a) ?: 0) <=> (@filemtime($b) ?: 0));
-
-        $events = [];
-        foreach ($files as $file) {
-            $lines = @file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-            if (!is_array($lines)) {
-                continue;
-            }
-            foreach ($lines as $line) {
-                $decoded = NJson::parse($line, null);
-                if (is_array($decoded)) {
-                    $events[] = $decoded;
-                }
-            }
-        }
-        usort($events, static fn (array $a, array $b): int => ((int) ($a['id'] ?? 0)) <=> ((int) ($b['id'] ?? 0)));
-        return $events;
     }
 
     /**
@@ -1112,10 +868,8 @@ class NLog
         self::$filePath = null;
         self::$directory = null;
         self::$logFilePrefix = 'nlib';
-        self::$journalPrefix = 'nlib_journal';
         self::$maxFileSizeBytes = 5242880;
         self::$maxFiles = 30;
-        self::$journalSequence = 0;
     }
 
     /**

@@ -523,23 +523,19 @@ class NFile
      * Retourne les métadonnées détaillées d'un fichier ou répertoire.
      *
      * @param string $path Chemin du fichier ou dossier.
-     * @return array<string, mixed> Résultat normalisé (`ok`, `path`, `size`, `formattedSize`, `mimeType`, `createdAt`, `updatedAt`, etc.).
+     * @return array<string, mixed>|null Métadonnées du fichier ou `null` si absent.
      *
      * @example
      * $info = NFile::stat(__FILE__);
      *
      * @example
-     * $missing = NFile::stat('absent.txt'); // ['ok' => false, 'code' => 'ERR_FILE_NOT_FOUND', ...]
+     * $missing = NFile::stat('absent.txt'); // null
      */
-    public static function stat(string $path): array
+    public static function stat(string $path): ?array
     {
         $norm = self::normalizePath($path);
-        if ($norm === '') {
-            return self::fail('Chemin de fichier invalide ou vide.', 'ERR_FILE_INVALID_PATH');
-        }
-
-        if (!file_exists($norm)) {
-            return self::fail("Fichier introuvable : \"{$norm}\".", 'ERR_FILE_NOT_FOUND');
+        if ($norm === '' || !file_exists($norm)) {
+            return null;
         }
 
         $parts = self::splitPath($norm);
@@ -549,7 +545,7 @@ class NFile
         $mtime = @filemtime($norm);
         $ctime = @filectime($norm);
 
-        return self::ok([
+        return [
             'path' => $norm,
             'name' => $parts['name'],
             'baseName' => $parts['baseName'],
@@ -563,22 +559,22 @@ class NFile
             'isFile' => $isFile,
             'isDirectory' => $isDir,
             'driver' => 'fs',
-        ]);
+        ];
     }
 
     /**
      * Alias de `stat()`.
      *
      * @param string $path Chemin du fichier ou dossier.
-     * @return array<string, mixed> Résultat normalisé des métadonnées.
+     * @return array<string, mixed>|null Métadonnées du fichier ou `null`.
      *
      * @example
      * $info = NFile::info(__FILE__);
      *
      * @example
-     * $info = NFile::info('notes/absent.txt');
+     * $info = NFile::info('notes/absent.txt'); // null
      */
-    public static function info(string $path): array
+    public static function info(string $path): ?array
     {
         return self::stat($path);
     }
@@ -588,44 +584,65 @@ class NFile
      *
      * @param string $path Chemin du fichier cible.
      * @param mixed $data Données à écrire.
-     * @param array<string, mixed> $options Options (`createDirs` booléen, `lock` booléen).
-     * @return array<string, mixed> Résultat normalisé (`ok`, `path`, `size`, `formattedSize`).
+     * @param array<string, mixed> $options Options (`createDirs` booléen, `lock` booléen, `overwrite` booléen, `autoRename` booléen).
+     * @return array<string, mixed>|null Métadonnées du fichier écrit (`path`, `name`, `size`, `formattedSize`) ou `null`.
      *
      * @example
      * $res = NFile::write(__DIR__ . '/notes.txt', 'Bonjour NLib');
      *
      * @example
-     * $res = NFile::write(__DIR__ . '/data.json', ['a' => 1]);
+     * $res = NFile::write(__DIR__ . '/data.json', ['a' => 1], ['autoRename' => true]);
      */
-    public static function write(string $path, mixed $data, array $options = []): array
+    public static function write(string $path, mixed $data, array $options = []): ?array
     {
         $norm = self::normalizePath($path);
         if ($norm === '') {
-            return self::fail('Chemin de fichier invalide ou vide.', 'ERR_FILE_INVALID_PATH');
+            return null;
+        }
+
+        $overwrite = ($options['overwrite'] ?? true) !== false;
+        $autoRename = (bool) ($options['autoRename'] ?? false);
+        $targetPath = $norm;
+
+        if ($autoRename) {
+            if (self::exists($targetPath)) {
+                $parts = self::splitPath($norm);
+                $ext = $parts['extension'] !== '' ? '.' . $parts['extension'] : '';
+                $counter = 1;
+                $candidate = self::joinPath($parts['directory'], "{$parts['baseName']}_{$counter}{$ext}");
+                while (self::exists($candidate)) {
+                    $counter += 1;
+                    $candidate = self::joinPath($parts['directory'], "{$parts['baseName']}_{$counter}{$ext}");
+                }
+                $targetPath = $candidate;
+            }
+        } elseif (!$overwrite && self::exists($targetPath)) {
+            return null;
         }
 
         $createDirs = ($options['createDirs'] ?? true) !== false;
-        $dir = self::getDirName($norm);
+        $dir = self::getDirName($targetPath);
         if ($createDirs && $dir !== '' && !is_dir($dir)) {
             if (!@mkdir($dir, 0775, true) && !is_dir($dir)) {
-                return self::fail("Impossible de créer le dossier : \"{$dir}\".", 'ERR_FILE_MKDIR_FAILED');
+                return null;
             }
         }
 
         $bytes = self::toBytes($data);
         $flags = ($options['lock'] ?? true) !== false ? LOCK_EX : 0;
-        $written = @file_put_contents($norm, $bytes, $flags);
+        $written = @file_put_contents($targetPath, $bytes, $flags);
 
         if ($written === false) {
-            return self::fail("Impossible d'écrire dans le fichier : \"{$norm}\".", 'ERR_FILE_WRITE_FAILED');
+            return null;
         }
 
-        return self::ok([
-            'path' => $norm,
+        return [
+            'path' => $targetPath,
+            'name' => self::getFileName($targetPath),
             'size' => $written,
             'formattedSize' => NNumber::formatBytes($written),
             'driver' => 'fs',
-        ]);
+        ];
     }
 
     /**
@@ -634,7 +651,7 @@ class NFile
      * @param string $path Chemin du fichier cible.
      * @param string $text Texte à écrire.
      * @param array<string, mixed> $options Options d'écriture.
-     * @return array<string, mixed> Résultat normalisé.
+     * @return array<string, mixed>|null Métadonnées du fichier écrit ou `null`.
      *
      * @example
      * NFile::writeText(__DIR__ . '/hello.txt', 'Bonjour');
@@ -642,7 +659,7 @@ class NFile
      * @example
      * NFile::writeText(__DIR__ . '/sub/readme.md', '# Titre');
      */
-    public static function writeText(string $path, string $text, array $options = []): array
+    public static function writeText(string $path, string $text, array $options = []): ?array
     {
         return self::write($path, $text, $options);
     }
@@ -653,7 +670,7 @@ class NFile
      * @param string $path Chemin du fichier JSON.
      * @param mixed $value Valeur à sérialiser.
      * @param array<string, mixed> $options Options (`pretty` booléen par défaut `true`).
-     * @return array<string, mixed> Résultat normalisé.
+     * @return array<string, mixed>|null Métadonnées du fichier écrit ou `null`.
      *
      * @example
      * NFile::writeJson(__DIR__ . '/cfg.json', ['theme' => 'dark']);
@@ -661,7 +678,7 @@ class NFile
      * @example
      * NFile::writeJson(__DIR__ . '/compact.json', ['a' => 1], ['pretty' => false]);
      */
-    public static function writeJson(string $path, mixed $value, array $options = []): array
+    public static function writeJson(string $path, mixed $value, array $options = []): ?array
     {
         $pretty = ($options['pretty'] ?? true) !== false;
         $json = NJson::stringify($value, ['pretty' => $pretty, 'fallback' => 'null']);
@@ -693,7 +710,7 @@ class NFile
      * @param string $path Chemin du fichier cible.
      * @param string $base64OrDataUrl Contenu Base64 ou DataURL.
      * @param array<string, mixed> $options Options d'écriture.
-     * @return array<string, mixed> Résultat normalisé.
+     * @return array<string, mixed>|null Métadonnées du fichier écrit ou `null`.
      *
      * @example
      * NFile::writeBase64(__DIR__ . '/out.txt', 'TkxpYg==');
@@ -701,7 +718,7 @@ class NFile
      * @example
      * NFile::writeBase64(__DIR__ . '/hello.txt', 'data:text/plain;base64,SGVsbG8=');
      */
-    public static function writeBase64(string $path, string $base64OrDataUrl, array $options = []): array
+    public static function writeBase64(string $path, string $base64OrDataUrl, array $options = []): ?array
     {
         return self::write($path, self::fromBase64($base64OrDataUrl), $options);
     }
@@ -712,7 +729,7 @@ class NFile
      * @param string $path Chemin du fichier cible.
      * @param mixed $data Données à ajouter.
      * @param array<string, mixed> $options Options (`separator` chaîne insérée si le fichier est déjà non vide).
-     * @return array<string, mixed> Résultat normalisé.
+     * @return array<string, mixed>|null Métadonnées du fichier mis à jour ou `null`.
      *
      * @example
      * NFile::append(__DIR__ . '/log.txt', 'ligne1');
@@ -721,16 +738,16 @@ class NFile
      * @example
      * NFile::append(__DIR__ . '/events.log', 'event', ['separator' => PHP_EOL]);
      */
-    public static function append(string $path, mixed $data, array $options = []): array
+    public static function append(string $path, mixed $data, array $options = []): ?array
     {
         $norm = self::normalizePath($path);
         if ($norm === '') {
-            return self::fail('Chemin de fichier invalide ou vide.', 'ERR_FILE_INVALID_PATH');
+            return null;
         }
 
         $dir = self::getDirName($norm);
         if ($dir !== '' && !is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
-            return self::fail("Impossible de créer le dossier : \"{$dir}\".", 'ERR_FILE_MKDIR_FAILED');
+            return null;
         }
 
         $payload = self::toBytes($data);
@@ -741,64 +758,54 @@ class NFile
 
         $written = @file_put_contents($norm, $payload, FILE_APPEND | LOCK_EX);
         if ($written === false) {
-            return self::fail("Impossible d'ajouter dans le fichier : \"{$norm}\".", 'ERR_FILE_APPEND_FAILED');
+            return null;
         }
 
         $totalSize = is_file($norm) ? ((int) @filesize($norm)) : $written;
-        return self::ok([
+        return [
             'path' => $norm,
+            'name' => self::getFileName($norm),
             'size' => $totalSize,
             'formattedSize' => NNumber::formatBytes($totalSize),
             'driver' => 'fs',
-        ]);
+        ];
     }
 
     /**
-     * Lit un fichier et retourne un résultat structuré selon le format demandé.
+     * Lit un fichier et retourne directement son contenu selon le format demandé.
      *
      * @param string $path Chemin du fichier.
-     * @param array<string, mixed> $options Options (`format`: `'text'|'json'|'bytes'|'base64'|'dataUrl'`).
-     * @return array<string, mixed> Résultat normalisé (`ok`, `data`, `size`, `mimeType`).
+     * @param array<string, mixed> $options Options (`format`: `'text'|'json'|'bytes'|'base64'|'dataUrl'`, `fallback`).
+     * @return mixed Contenu formaté ou valeur de repli (`null` par défaut).
      *
      * @example
-     * $res = NFile::read(__DIR__ . '/notes.txt', ['format' => 'text']);
+     * $text = NFile::read(__DIR__ . '/notes.txt', ['format' => 'text']);
      *
      * @example
-     * $res = NFile::read(__DIR__ . '/cfg.json', ['format' => 'json']);
+     * $json = NFile::read(__DIR__ . '/cfg.json', ['format' => 'json']);
      */
-    public static function read(string $path, array $options = []): array
+    public static function read(string $path, array $options = []): mixed
     {
+        $fallback = $options['fallback'] ?? null;
         $norm = self::normalizePath($path);
-        if ($norm === '') {
-            return self::fail('Chemin de fichier invalide ou vide.', 'ERR_FILE_INVALID_PATH');
-        }
-        if (!is_file($norm)) {
-            return self::fail("Fichier introuvable : \"{$norm}\".", 'ERR_FILE_NOT_FOUND');
+        if ($norm === '' || !is_file($norm)) {
+            return $fallback;
         }
 
         $raw = @file_get_contents($norm);
         if ($raw === false) {
-            return self::fail("Impossible de lire le fichier : \"{$norm}\".", 'ERR_FILE_READ_FAILED');
+            return $fallback;
         }
 
         $mimeType = self::getMimeType($norm);
         $format = NStr::toLower((string) ($options['format'] ?? 'text'));
 
-        $formatted = match ($format) {
-            'json' => NJson::parse($raw, null),
+        return match ($format) {
+            'json' => NJson::parse($raw, $fallback),
             'base64' => base64_encode($raw),
             'dataurl' => self::toDataUrl($raw, $mimeType),
             default => $raw,
         };
-
-        return self::ok([
-            'path' => $norm,
-            'data' => $formatted,
-            'size' => strlen($raw),
-            'formattedSize' => NNumber::formatBytes(strlen($raw)),
-            'mimeType' => $mimeType,
-            'driver' => 'fs',
-        ]);
     }
 
     /**
@@ -816,8 +823,8 @@ class NFile
      */
     public static function readText(string $path, ?string $fallback = null): ?string
     {
-        $res = self::read($path, ['format' => 'text']);
-        return $res['ok'] ? (string) $res['data'] : $fallback;
+        $res = self::read($path, ['format' => 'text', 'fallback' => $fallback]);
+        return is_string($res) ? $res : $fallback;
     }
 
     /**
@@ -835,11 +842,7 @@ class NFile
      */
     public static function readJson(string $path, mixed $fallback = null): mixed
     {
-        $res = self::read($path, ['format' => 'text']);
-        if (!$res['ok']) {
-            return $fallback;
-        }
-        return NJson::parse((string) $res['data'], $fallback);
+        return self::read($path, ['format' => 'json', 'fallback' => $fallback]);
     }
 
     /**
@@ -857,8 +860,8 @@ class NFile
      */
     public static function readBytes(string $path, ?string $fallback = null): ?string
     {
-        $res = self::read($path, ['format' => 'bytes']);
-        return $res['ok'] ? (string) $res['data'] : $fallback;
+        $res = self::read($path, ['format' => 'bytes', 'fallback' => $fallback]);
+        return is_string($res) ? $res : $fallback;
     }
 
     /**
@@ -876,8 +879,8 @@ class NFile
      */
     public static function readBase64(string $path, ?string $fallback = null): ?string
     {
-        $res = self::read($path, ['format' => 'base64']);
-        return $res['ok'] ? (string) $res['data'] : $fallback;
+        $res = self::read($path, ['format' => 'base64', 'fallback' => $fallback]);
+        return is_string($res) ? $res : $fallback;
     }
 
     /**
@@ -896,51 +899,44 @@ class NFile
     public static function readDataUrl(string $path, array $options = []): ?string
     {
         $fallback = $options['fallback'] ?? null;
-        $res = self::read($path, ['format' => 'dataUrl']);
-        return $res['ok'] ? (string) $res['data'] : (is_string($fallback) ? $fallback : null);
+        $res = self::read($path, ['format' => 'dataUrl', 'fallback' => $fallback]);
+        return is_string($res) ? $res : (is_string($fallback) ? $fallback : null);
     }
 
     /**
      * Supprime un fichier.
      *
      * @param string $path Chemin du fichier à supprimer.
-     * @return array<string, mixed> Résultat normalisé.
+     * @return bool `true` si supprimé, sinon `false`.
      *
      * @example
-     * $res = NFile::delete(__DIR__ . '/temp.txt');
+     * $ok = NFile::delete(__DIR__ . '/temp.txt');
      *
      * @example
-     * $res = NFile::delete('absent.txt');
+     * $ok = NFile::delete('absent.txt'); // false
      */
-    public static function delete(string $path): array
+    public static function delete(string $path): bool
     {
         $norm = self::normalizePath($path);
-        if ($norm === '') {
-            return self::fail('Chemin de fichier invalide ou vide.', 'ERR_FILE_INVALID_PATH');
+        if ($norm === '' || !file_exists($norm)) {
+            return false;
         }
-        if (!file_exists($norm)) {
-            return self::fail("Fichier introuvable : \"{$norm}\".", 'ERR_FILE_NOT_FOUND');
-        }
-        if (!@unlink($norm)) {
-            return self::fail("Impossible de supprimer le fichier : \"{$norm}\".", 'ERR_FILE_DELETE_FAILED');
-        }
-
-        return self::ok(['path' => $norm, 'driver' => 'fs']);
+        return @unlink($norm);
     }
 
     /**
      * Alias de `delete()`.
      *
      * @param string $path Chemin du fichier à supprimer.
-     * @return array<string, mixed> Résultat normalisé.
+     * @return bool `true` si supprimé, sinon `false`.
      *
      * @example
      * NFile::remove(__DIR__ . '/temp.txt');
      *
      * @example
-     * $res = NFile::remove('cache.tmp');
+     * $ok = NFile::remove('cache.tmp');
      */
-    public static function remove(string $path): array
+    public static function remove(string $path): bool
     {
         return self::delete($path);
     }
@@ -951,7 +947,7 @@ class NFile
      * @param string $sourcePath Chemin du fichier source.
      * @param string $destinationPath Chemin de destination.
      * @param array<string, mixed> $options Options (`overwrite` booléen par défaut `true`).
-     * @return array<string, mixed> Résultat normalisé.
+     * @return array<string, mixed>|null Métadonnées du fichier copié ou `null`.
      *
      * @example
      * $res = NFile::copy(__DIR__ . '/a.txt', __DIR__ . '/b.txt');
@@ -959,36 +955,35 @@ class NFile
      * @example
      * $res = NFile::copy('a.txt', 'backup/a.txt', ['overwrite' => false]);
      */
-    public static function copy(string $sourcePath, string $destinationPath, array $options = []): array
+    public static function copy(string $sourcePath, string $destinationPath, array $options = []): ?array
     {
         $src = self::normalizePath($sourcePath);
         $dst = self::normalizePath($destinationPath);
-        if ($src === '' || $dst === '') {
-            return self::fail('Chemin source ou destination invalide.', 'ERR_FILE_INVALID_PATH');
-        }
-        if (!is_file($src)) {
-            return self::fail("Fichier source introuvable : \"{$src}\".", 'ERR_FILE_NOT_FOUND');
+        if ($src === '' || $dst === '' || !is_file($src)) {
+            return null;
         }
 
         $overwrite = ($options['overwrite'] ?? true) !== false;
         if (!$overwrite && file_exists($dst)) {
-            return self::fail("Le fichier destination existe déjà : \"{$dst}\".", 'ERR_FILE_EXISTS');
+            return null;
         }
 
         $dstDir = self::getDirName($dst);
         if ($dstDir !== '' && !is_dir($dstDir) && !@mkdir($dstDir, 0775, true) && !is_dir($dstDir)) {
-            return self::fail("Impossible de créer le dossier destination : \"{$dstDir}\".", 'ERR_FILE_MKDIR_FAILED');
+            return null;
         }
 
         if (!@copy($src, $dst)) {
-            return self::fail("Échec de copie vers \"{$dst}\".", 'ERR_FILE_COPY_FAILED');
+            return null;
         }
 
-        return self::ok([
+        return [
             'source' => $src,
             'destination' => $dst,
+            'path' => $dst,
+            'name' => self::getFileName($dst),
             'driver' => 'fs',
-        ]);
+        ];
     }
 
     /**
@@ -997,7 +992,7 @@ class NFile
      * @param string $sourcePath Chemin du fichier source.
      * @param string $destinationPath Chemin de destination.
      * @param array<string, mixed> $options Options (`overwrite` booléen par défaut `true`).
-     * @return array<string, mixed> Résultat normalisé.
+     * @return array<string, mixed>|null Métadonnées du fichier déplacé ou `null`.
      *
      * @example
      * $res = NFile::move(__DIR__ . '/draft.txt', __DIR__ . '/archive/draft.txt');
@@ -1005,36 +1000,35 @@ class NFile
      * @example
      * $res = NFile::move('tmp.log', 'logs/app.log', ['overwrite' => true]);
      */
-    public static function move(string $sourcePath, string $destinationPath, array $options = []): array
+    public static function move(string $sourcePath, string $destinationPath, array $options = []): ?array
     {
         $src = self::normalizePath($sourcePath);
         $dst = self::normalizePath($destinationPath);
-        if ($src === '' || $dst === '') {
-            return self::fail('Chemin source ou destination invalide.', 'ERR_FILE_INVALID_PATH');
-        }
-        if (!is_file($src)) {
-            return self::fail("Fichier source introuvable : \"{$src}\".", 'ERR_FILE_NOT_FOUND');
+        if ($src === '' || $dst === '' || !is_file($src)) {
+            return null;
         }
 
         $overwrite = ($options['overwrite'] ?? true) !== false;
         if (!$overwrite && file_exists($dst)) {
-            return self::fail("Le fichier destination existe déjà : \"{$dst}\".", 'ERR_FILE_EXISTS');
+            return null;
         }
 
         $dstDir = self::getDirName($dst);
         if ($dstDir !== '' && !is_dir($dstDir) && !@mkdir($dstDir, 0775, true) && !is_dir($dstDir)) {
-            return self::fail("Impossible de créer le dossier destination : \"{$dstDir}\".", 'ERR_FILE_MKDIR_FAILED');
+            return null;
         }
 
         if (!@rename($src, $dst)) {
-            return self::fail("Échec de déplacement vers \"{$dst}\".", 'ERR_FILE_MOVE_FAILED');
+            return null;
         }
 
-        return self::ok([
+        return [
             'source' => $src,
             'destination' => $dst,
+            'path' => $dst,
+            'name' => self::getFileName($dst),
             'driver' => 'fs',
-        ]);
+        ];
     }
 
     /**
@@ -1043,7 +1037,7 @@ class NFile
      * @param string $path Chemin du fichier existant.
      * @param string $newFileName Nouveau nom du fichier (sans changement de dossier).
      * @param array<string, mixed> $options Options (`overwrite` booléen par défaut `true`).
-     * @return array<string, mixed> Résultat normalisé.
+     * @return array<string, mixed>|null Métadonnées du fichier renommé ou `null`.
      *
      * @example
      * $res = NFile::rename(__DIR__ . '/log_copy.txt', 'log_ren.txt');
@@ -1051,12 +1045,12 @@ class NFile
      * @example
      * $res = NFile::rename('docs/v1.pdf', 'v2.pdf', ['overwrite' => false]);
      */
-    public static function rename(string $path, string $newFileName, array $options = []): array
+    public static function rename(string $path, string $newFileName, array $options = []): ?array
     {
         $src = self::normalizePath($path);
         $cleanName = self::getFileName($newFileName);
         if ($src === '' || $cleanName === '') {
-            return self::fail('Chemin ou nouveau nom invalide.', 'ERR_FILE_INVALID_PATH');
+            return null;
         }
 
         $dir = self::getDirName($src);
@@ -1069,35 +1063,54 @@ class NFile
      *
      * @param string $path Chemin du fichier.
      * @param string $algorithm Algorithme de hachage (`sha256`, `md5`, `sha1`, etc.).
-     * @return array<string, mixed> Résultat normalisé (`ok`, `algorithm`, `hash`).
+     * @return string|null Empreinte hexadécimale ou `null`.
      *
      * @example
-     * $res = NFile::checksum(__FILE__);
+     * $hash = NFile::checksum(__FILE__);
      *
      * @example
-     * $res = NFile::checksum(__DIR__ . '/archive.zip', 'md5');
+     * $hash = NFile::checksum(__DIR__ . '/archive.zip', 'md5');
      */
-    public static function checksum(string $path, string $algorithm = 'sha256'): array
+    public static function checksum(string $path, string $algorithm = 'sha256'): ?string
     {
         $norm = self::normalizePath($path);
-        if ($norm === '') {
-            return self::fail('Chemin de fichier invalide ou vide.', 'ERR_FILE_INVALID_PATH');
-        }
-        if (!is_file($norm)) {
-            return self::fail("Fichier introuvable : \"{$norm}\".", 'ERR_FILE_NOT_FOUND');
+        if ($norm === '' || !is_file($norm)) {
+            return null;
         }
 
         $algo = NStr::toLower(NStr::trim($algorithm));
         $hash = @hash_file($algo, $norm);
-        if ($hash === false) {
-            return self::fail("Algorithme de hachage invalide ou lecture impossible : \"{$algo}\".", 'ERR_FILE_CHECKSUM_FAILED');
+        return $hash !== false ? $hash : null;
+    }
+
+    /**
+     * Vérifie la présence d'une requête de pré-validation (`isValidation`) et retourne un jeton de téléversement.
+     *
+     * @param array<string, mixed> $options Options (`post`, `uploadToken`).
+     * @return array<string, mixed>|null Réponse `['status' => true, 'data' => ['uploadToken' => string]]` ou `null`.
+     *
+     * @example
+     * $validation = NFile::validateUpload();
+     *
+     * @example
+     * $validation = NFile::validateUpload(['post' => ['isValidation' => true]]);
+     */
+    public static function validateUpload(array $options = []): ?array
+    {
+        $post = is_array($options['post'] ?? null) ? $options['post'] : NNetwork::post();
+        if (!NJson::has($post, 'isValidation') || !NJson::getBoolean($post, 'isValidation', false)) {
+            return null;
         }
 
-        return self::ok([
-            'path' => $norm,
-            'algorithm' => $algo,
-            'hash' => $hash,
-        ]);
+        $customToken = NJson::getString($options, 'uploadToken', '');
+        $token = NStr::trim($customToken) !== '' ? NStr::trim($customToken) : NStr::random(32);
+
+        return [
+            'status' => true,
+            'data' => [
+                'uploadToken' => $token,
+            ],
+        ];
     }
 
     /**
@@ -1106,7 +1119,7 @@ class NFile
      *
      * @param string $destinationDir Répertoire de destination final.
      * @param array<string, mixed> $options Options (`fieldName`, `fileName`, `overwrite`, `uniqueName`, `maxSize`, `allowedExtensions`, `allowedMimeTypes`, `tempDir`, `files`, `post`, `server`, `rawBody`).
-     * @return array<string, mixed> Résultat normalisé (`ok`, `completed`, `isChunked`, `uploadId`, `path`, `name`, `size`, `formattedSize`, `mimeType`).
+     * @return array<string, mixed>|null Informations du fichier téléversé (`completed`, `isChunked`, `uploadId`, `path`, `name`, `size`, `formattedSize`, `mimeType`) ou `null`.
      *
      * @example
      * $res = NFile::receiveUpload(__DIR__ . '/uploads', ['allowedExtensions' => ['png', 'jpg', 'pdf'], 'maxSize' => 5242880]);
@@ -1114,14 +1127,11 @@ class NFile
      * @example
      * $res = NFile::receiveUpload(__DIR__ . '/uploads', ['fieldName' => 'avatar', 'uniqueName' => true]);
      */
-    public static function receiveUpload(string $destinationDir, array $options = []): array
+    public static function receiveUpload(string $destinationDir, array $options = []): ?array
     {
         $destDir = self::normalizePath($destinationDir);
-        if ($destDir === '') {
-            return self::fail('Répertoire de destination invalide ou vide.', 'ERR_UPLOAD_INVALID_DIR');
-        }
-        if (!self::ensureDir($destDir)) {
-            return self::fail("Impossible de créer le répertoire : \"{$destDir}\".", 'ERR_FILE_MKDIR_FAILED');
+        if ($destDir === '' || !self::ensureDir($destDir)) {
+            return null;
         }
 
         $files = is_array($options['files'] ?? null) ? $options['files'] : $_FILES;
@@ -1168,7 +1178,7 @@ class NFile
             $fileEntry = $files[$fieldName];
             $uploadErr = (int) ($fileEntry['error'] ?? UPLOAD_ERR_OK);
             if ($uploadErr !== UPLOAD_ERR_OK) {
-                return self::fail("Erreur lors du téléversement PHP (code {$uploadErr}).", 'ERR_UPLOAD_FAILED');
+                return null;
             }
 
             $uploadId = NStr::trim((string) ($post['uploadId'] ?? ''));
@@ -1201,7 +1211,7 @@ class NFile
             }
 
             if ($rawBody === '' && $uploadId === '') {
-                return self::fail('Aucun fichier ou flux téléversé détecté.', 'ERR_UPLOAD_EMPTY');
+                return null;
             }
         }
 
@@ -1211,18 +1221,18 @@ class NFile
 
         $safeName = self::sanitizeUploadFileName($rawFileName);
         if ($safeName === '') {
-            return self::fail('Nom de fichier téléversé invalide.', 'ERR_UPLOAD_INVALID_NAME');
+            return null;
         }
 
         if ($allowedExtensions !== []) {
             $ext = self::getExtension($safeName);
             if ($ext === '' || !in_array($ext, $allowedExtensions, true)) {
-                return self::fail("Extension non autorisée : \"{$ext}\".", 'ERR_UPLOAD_EXTENSION');
+                return null;
             }
         }
 
         if ($maxSize > 0 && $declaredTotalSize > $maxSize) {
-            return self::fail("Taille maximale dépassée ({$declaredTotalSize} > {$maxSize}).", 'ERR_UPLOAD_TOO_LARGE');
+            return null;
         }
 
         $finalName = $uniqueName
@@ -1231,7 +1241,7 @@ class NFile
         $targetPath = self::joinPath($destDir, $finalName);
 
         if (!$overwrite && !$uniqueName && file_exists($targetPath) && ($totalChunks <= 1 || $chunkIndex === 0)) {
-            return self::fail("Le fichier existe déjà : \"{$targetPath}\".", 'ERR_FILE_EXISTS');
+            return null;
         }
 
         if ($totalChunks > 1) {
@@ -1242,24 +1252,24 @@ class NFile
             $chunkDir = self::joinPath($baseTemp, $safeUploadId);
 
             if (!self::ensureDir($chunkDir)) {
-                return self::fail('Impossible de créer le dossier temporaire des chunks.', 'ERR_FILE_MKDIR_FAILED');
+                return null;
             }
 
             $chunkPath = self::joinPath($chunkDir, "chunk_{$chunkIndex}.part");
             if ($isFormData) {
                 $tmpName = (string) ($files[$fieldName]['tmp_name'] ?? '');
                 if ($tmpName === '' || !is_file($tmpName)) {
-                    return self::fail('Fichier temporaire de chunk introuvable.', 'ERR_UPLOAD_FAILED');
+                    return null;
                 }
                 $moved = is_uploaded_file($tmpName)
                     ? @move_uploaded_file($tmpName, $chunkPath)
                     : ($hasFilesOverride ? @copy($tmpName, $chunkPath) : false);
                 if (!$moved) {
-                    return self::fail('Impossible de stocker le chunk téléversé.', 'ERR_UPLOAD_FAILED');
+                    return null;
                 }
             } else {
                 if (@file_put_contents($chunkPath, (string) $rawBody, LOCK_EX) === false) {
-                    return self::fail('Impossible de stocker le chunk binaire.', 'ERR_UPLOAD_FAILED');
+                    return null;
                 }
             }
 
@@ -1271,36 +1281,36 @@ class NFile
             }
 
             if ($receivedCount < $totalChunks) {
-                return self::ok([
+                return [
                     'completed' => false,
                     'isChunked' => true,
                     'uploadId' => $uploadId,
                     'chunkIndex' => $chunkIndex,
                     'totalChunks' => $totalChunks,
                     'receivedChunks' => $receivedCount,
-                ]);
+                ];
             }
 
             $assembled = self::assembleUploadChunks($chunkDir, $totalChunks, $targetPath);
             self::cleanupChunkDir($chunkDir);
             if (!$assembled) {
-                return self::fail('Échec de réassemblage des chunks.', 'ERR_UPLOAD_ASSEMBLE_FAILED');
+                return null;
             }
         } else {
             if ($isFormData) {
                 $tmpName = (string) ($files[$fieldName]['tmp_name'] ?? '');
                 if ($tmpName === '' || !is_file($tmpName)) {
-                    return self::fail('Fichier temporaire introuvable.', 'ERR_UPLOAD_FAILED');
+                    return null;
                 }
                 $moved = is_uploaded_file($tmpName)
                     ? @move_uploaded_file($tmpName, $targetPath)
                     : ($hasFilesOverride ? @copy($tmpName, $targetPath) : false);
                 if (!$moved) {
-                    return self::fail('Impossible de déplacer le fichier téléversé.', 'ERR_UPLOAD_FAILED');
+                    return null;
                 }
             } else {
                 if (@file_put_contents($targetPath, (string) $rawBody, LOCK_EX) === false) {
-                    return self::fail('Impossible d\'écrire le flux binaire.', 'ERR_UPLOAD_FAILED');
+                    return null;
                 }
             }
         }
@@ -1308,16 +1318,16 @@ class NFile
         $actualSize = (int) @filesize($targetPath);
         if ($maxSize > 0 && $actualSize > $maxSize) {
             @unlink($targetPath);
-            return self::fail("Taille maximale dépassée ({$actualSize} > {$maxSize}).", 'ERR_UPLOAD_TOO_LARGE');
+            return null;
         }
 
         $mimeType = self::getMimeType($targetPath);
         if ($allowedMimeTypes !== [] && !in_array(NStr::toLower($mimeType), $allowedMimeTypes, true)) {
             @unlink($targetPath);
-            return self::fail("Type MIME non autorisé : \"{$mimeType}\".", 'ERR_UPLOAD_MIME');
+            return null;
         }
 
-        return self::ok([
+        return [
             'completed' => true,
             'isChunked' => $totalChunks > 1,
             'uploadId' => $uploadId,
@@ -1329,7 +1339,7 @@ class NFile
             'formattedSize' => NNumber::formatBytes($actualSize),
             'mimeType' => $mimeType,
             'driver' => 'fs',
-        ]);
+        ];
     }
 
     /**
@@ -1337,7 +1347,7 @@ class NFile
      *
      * @param string $destinationDir Répertoire de destination final.
      * @param array<string, mixed> $options Options de téléversement.
-     * @return array<string, mixed> Résultat normalisé.
+     * @return array<string, mixed>|null Informations du fichier téléversé ou `null`.
      *
      * @example
      * $res = NFile::upload(__DIR__ . '/uploads');
@@ -1345,7 +1355,7 @@ class NFile
      * @example
      * $res = NFile::upload(__DIR__ . '/avatars', ['fieldName' => 'avatar']);
      */
-    public static function upload(string $destinationDir, array $options = []): array
+    public static function upload(string $destinationDir, array $options = []): ?array
     {
         return self::receiveUpload($destinationDir, $options);
     }
@@ -1457,44 +1467,5 @@ class NFile
             @unlink(self::joinPath($chunkDir, $item));
         }
         @rmdir($chunkDir);
-    }
-
-    /**
-     * Construit un objet de réponse normalisé en succès.
-     *
-     * @param array<string, mixed> $payload Données complémentaires.
-     * @return array<string, mixed> Réponse avec `'ok' => true`.
-     *
-     * @example
-     * // Retourne ['ok' => true, 'path' => 'a.txt'].
-     *
-     * @example
-     * // Usage interne pour harmoniser les retours de NFile.
-     */
-    private static function ok(array $payload = []): array
-    {
-        return array_merge(['ok' => true], $payload);
-    }
-
-    /**
-     * Construit un objet de réponse normalisé en échec.
-     *
-     * @param string $error Message d'erreur.
-     * @param string $code Code d'erreur normalisé.
-     * @return array<string, mixed> Réponse avec `'ok' => false`.
-     *
-     * @example
-     * // Retourne ['ok' => false, 'code' => 'ERR_FILE_NOT_FOUND', 'error' => '...'].
-     *
-     * @example
-     * // Usage interne pour harmoniser les erreurs de NFile.
-     */
-    private static function fail(string $error, string $code = 'ERR_FILE_OPERATION'): array
-    {
-        return [
-            'ok' => false,
-            'code' => $code,
-            'error' => $error,
-        ];
     }
 }

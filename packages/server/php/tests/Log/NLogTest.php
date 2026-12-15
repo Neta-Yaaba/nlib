@@ -107,27 +107,6 @@ foreach ($rotFiles as $rf) {
 }
 @rmdir($logDir);
 
-// 6c. Journal JSONL avec rotation dans le meme dossier
-$syncDir = __DIR__ . DIRECTORY_SEPARATOR . 'nlib_sync_dir_' . uniqid('', true);
-NLog::setDirectory($syncDir, ['journalPrefix' => 'sync_journal', 'maxFileSize' => 150, 'maxFiles' => 2]);
-assertSameValue($syncDir . DIRECTORY_SEPARATOR . 'sync_journal.jsonl', NLog::getJournalPath(), 'getJournalPath dans directory');
-$ev1 = NLog::recordJournal('users', '1', 'create', ['id' => 1, 'name' => 'Alice']);
-$ev2 = NLog::recordJournal('users', '1', 'update', ['id' => 1, 'name' => 'Alice 2'], ['id' => 1, 'name' => 'Alice']);
-$ev3 = NLog::recordJournal('posts', '10', 'create', ['id' => 10, 'title' => 'Article de test']);
-assertSameValue(1, $ev1['id'], 'journal id 1');
-assertSameValue(3, NLog::getLatestJournalId(), 'getLatestJournalId');
-assertSameValue(2, NLog::countJournal('users'), 'countJournal users');
-assertSameValue(1, count(NLog::getJournalAfter(1, 'users')), 'getJournalAfter(1)');
-$journalFiles = glob($syncDir . DIRECTORY_SEPARATOR . 'sync_journal*.jsonl') ?: [];
-assertTrue(count($journalFiles) >= 1 && count($journalFiles) <= 2, 'rotation journal et retention maxFiles=2');
-NLog::clearJournal();
-assertSameValue(0, NLog::countJournal(), 'clearJournal vide');
-foreach (glob($syncDir . DIRECTORY_SEPARATOR . 'sync_journal*.jsonl') ?: [] as $jf) {
-    @unlink($jf);
-}
-NLog::setDirectory(null);
-@rmdir($syncDir);
-
 // 7. Interception centralisee captureGlobal()
 NLog::clear();
 NLog::captureGlobal(true, ['passthrough' => false, 'shutdown' => false]);

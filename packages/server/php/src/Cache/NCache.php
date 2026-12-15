@@ -7,11 +7,11 @@ use NLib\Utils\NJson;
 use NLib\Utils\NStr;
 
 /**
- * Gestionnaire statique de cache multi-moteurs (`memory`, `file`, `apcu`).
+ * Gestionnaire statique de cache multi-moteurs (`file`, `apcu`).
  *
  * Prend en charge l'expiration TTL, l'isolation par espace de nommage (`namespace`),
  * l'invalidation par étiquettes (`tags`), le patron *read-through* (`remember` / `getOrSet`),
- * l'éviction LRU en mémoire, ainsi que la mise en cache d'URLs et de fichiers.
+ * ainsi que la mise en cache d'URLs et de fichiers.
  *
  * @example
  * NCache::set('user:42', ['id' => 42, 'name' => 'Alice'], ['ttl' => 300, 'tags' => ['users']]);
@@ -20,23 +20,13 @@ use NLib\Utils\NStr;
  * @example
  * $stats = NCache::remember('dashboard:stats', 60, static fn () => ['ventes' => 150]);
  * NCache::clearByTag('users');
+ *
+ * @example
+ * NCache::configure(['driver' => 'file', 'cacheDir' => __DIR__ . '/cache']);
+ * $driver = NCache::driver();
  */
 class NCache
 {
-    /**
-     * Tampon en mémoire indexé par clé préfixée (`namespace:key`).
-     *
-     * @var array<string, array<string, mixed>>
-     */
-    private static array $memory = [];
-
-    /**
-     * Nombre maximal d'entrées conservées en mémoire (éviction LRU).
-     *
-     * @var int
-     */
-    private static int $maxMemoryEntries = 500;
-
     /**
      * Durée de vie par défaut en secondes (`0` = sans expiration).
      *
@@ -52,7 +42,7 @@ class NCache
     private static string $defaultNamespace = 'default';
 
     /**
-     * Moteur forcé (`'memory'`, `'file'`, `'apcu'`) ou `null` pour sélection automatique.
+     * Moteur forcé (`'file'`, `'apcu'`) ou `null` pour sélection automatique.
      *
      * @var string|null
      */
@@ -87,12 +77,12 @@ class NCache
     private static int $misses = 0;
 
     /**
-     * Retourne le moteur de cache actif (`'memory'`, `'file'` ou `'apcu'`).
+     * Retourne le moteur de cache actif (`'file'` ou `'apcu'`).
      *
      * @return string Nom du moteur actif.
      *
      * @example
-     * $driver = NCache::driver(); // 'memory'
+     * $driver = NCache::driver(); // 'file'
      *
      * @example
      * NCache::configure(['driver' => 'file', 'cacheDir' => __DIR__ . '/cache']);
@@ -106,13 +96,37 @@ class NCache
         if (self::$preferredDriver === 'apcu' && self::isApcuAvailable()) {
             return 'apcu';
         }
-        if (self::$preferredDriver === 'memory') {
-            return 'memory';
-        }
         if (self::$cacheDir !== null && self::isFileAvailable()) {
             return 'file';
         }
-        return 'memory';
+        if (self::isApcuAvailable()) {
+            return 'apcu';
+        }
+        return 'file';
+    }
+
+    /**
+     * Retourne le répertoire utilisé pour le cache disque.
+     *
+     * @return string|null Chemin du répertoire de cache.
+     *
+     * @example
+     * $dir = NCache::getCacheDir(); // '.../nlib_cache'
+     *
+     * @example
+     * NCache::configure(['cacheDir' => __DIR__ . '/cache']);
+     * $dir = NCache::getCacheDir(); // '.../cache'
+     */
+    public static function getCacheDir(): ?string
+    {
+        if (self::$cacheDir !== null) {
+            return self::$cacheDir;
+        }
+        $fromCfg = NConfig::getString('cacheDir', '');
+        if ($fromCfg !== '') {
+            return rtrim($fromCfg, '/\\');
+        }
+        return rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'nlib_cache';
     }
 
     /**
@@ -129,7 +143,7 @@ class NCache
      */
     public static function isFileAvailable(): bool
     {
-        $dir = self::resolveCacheDir();
+        $dir = self::getCacheDir();
         if ($dir === null || $dir === '') {
             return false;
         }
@@ -158,7 +172,7 @@ class NCache
     /**
      * Retourne les statistiques d'utilisation du cache.
      *
-     * @return array{driver: string, hits: int, misses: int, memoryCount: int} Statistiques du cache.
+     * @return array{driver: string, hits: int, misses: int} Statistiques du cache.
      *
      * @example
      * $stats = NCache::stats();
@@ -172,18 +186,17 @@ class NCache
             'driver' => self::driver(),
             'hits' => self::$hits,
             'misses' => self::$misses,
-            'memoryCount' => count(self::$memory),
         ];
     }
 
     /**
      * Configure les paramètres globaux de `NCache`.
      *
-     * @param array<string, mixed> $options Options (`defaultTtl`, `defaultNamespace`, `maxMemoryEntries`, `cacheDir`, `driver`).
+     * @param array<string, mixed> $options Options (`defaultTtl`, `defaultNamespace`, `cacheDir`, `driver`).
      * @return void
      *
      * @example
-     * NCache::configure(['defaultTtl' => 120, 'defaultNamespace' => 'app', 'maxMemoryEntries' => 200]);
+     * NCache::configure(['defaultTtl' => 120, 'defaultNamespace' => 'app']);
      *
      * @example
      * NCache::configure(['driver' => 'file', 'cacheDir' => __DIR__ . '/var/cache']);
@@ -202,16 +215,6 @@ class NCache
             }
         }
 
-        if (array_key_exists('maxMemoryEntries', $options) && is_numeric($options['maxMemoryEntries'])) {
-            $max = (int) $options['maxMemoryEntries'];
-            if ($max > 0) {
-                self::$maxMemoryEntries = $max;
-                while (count(self::$memory) > self::$maxMemoryEntries) {
-                    array_shift(self::$memory);
-                }
-            }
-        }
-
         if (array_key_exists('cacheDir', $options)) {
             if ($options['cacheDir'] === null) {
                 self::$cacheDir = null;
@@ -226,7 +229,7 @@ class NCache
                 self::$preferredDriver = null;
             } elseif (is_string($options['driver'])) {
                 $drv = NStr::toLower(NStr::trim($options['driver']));
-                if (in_array($drv, ['memory', 'file', 'apcu'], true)) {
+                if (in_array($drv, ['file', 'apcu'], true)) {
                     self::$preferredDriver = $drv;
                 }
             }
@@ -446,7 +449,7 @@ class NCache
      * NCache::remove('user_1');
      *
      * @example
-     * NCache::remove('temp_key', ['driver' => 'memory']);
+     * NCache::remove('temp_key', ['driver' => 'file']);
      */
     public static function remove(string|int $key, array $options = []): bool
     {
@@ -464,7 +467,7 @@ class NCache
      * $removed = NCache::clearByTag('users');
      *
      * @example
-     * $removed = NCache::clearByTag('admins', ['driver' => 'memory']);
+     * $removed = NCache::clearByTag('admins', ['driver' => 'file']);
      */
     public static function clearByTag(string $tag, array $options = []): int
     {
@@ -572,11 +575,6 @@ class NCache
         $targetNs = isset($options['namespace']) && is_string($options['namespace']) && NStr::trim($options['namespace']) !== ''
             ? NStr::trim($options['namespace'])
             : null;
-
-        if ($targetNs === null && $activeDriver === 'memory') {
-            self::$memory = [];
-            return true;
-        }
 
         if ($targetNs === null && $activeDriver === 'apcu' && self::isApcuAvailable()) {
             apcu_clear_cache();
@@ -778,13 +776,13 @@ class NCache
      * Résout le moteur à utiliser pour une opération donnée.
      *
      * @param mixed $requested Moteur demandé explicitement ou `null`.
-     * @return string Nom du moteur (`'memory'`, `'file'`, `'apcu'`).
+     * @return string Nom du moteur (`'file'`, `'apcu'`).
      *
      * @example
-     * // Retourne 'memory' par défaut.
+     * // Retourne 'file' par défaut si disponible.
      *
      * @example
-     * // Retourne 'file' si demandé et disponible.
+     * // Retourne 'apcu' si demandé et disponible.
      */
     private static function resolveDriver(mixed $requested): string
     {
@@ -796,34 +794,8 @@ class NCache
             if ($drv === 'apcu' && self::isApcuAvailable()) {
                 return 'apcu';
             }
-            if ($drv === 'memory') {
-                return 'memory';
-            }
         }
         return self::driver();
-    }
-
-    /**
-     * Résout le répertoire de cache disque.
-     *
-     * @return string|null Chemin du répertoire de cache.
-     *
-     * @example
-     * // Utilise $cacheDir ou NConfig::getString('CACHE_DIRECTORY') ou sys_get_temp_dir().
-     *
-     * @example
-     * // Retourne un chemin sans slash final.
-     */
-    private static function resolveCacheDir(): ?string
-    {
-        if (self::$cacheDir !== null) {
-            return self::$cacheDir;
-        }
-        $fromCfg = NConfig::getString('CACHE_DIRECTORY', '');
-        if ($fromCfg !== '') {
-            return rtrim($fromCfg, '/\\');
-        }
-        return rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'nlib_cache';
     }
 
     /**
@@ -944,17 +916,17 @@ class NCache
      * @return bool `true` si écrit avec succès.
      *
      * @example
-     * // Écrit en mémoire avec éviction LRU si driver === 'memory'.
+     * // Écrit un fichier JSON sérialisé si driver === 'file'.
      *
      * @example
-     * // Écrit un fichier JSON sérialisé si driver === 'file'.
+     * // Stocke dans APCu si driver === 'apcu'.
      */
     private static function writeRecord(string $driver, array $record): bool
     {
         $scopedKey = (string) $record['scopedKey'];
 
         if ($driver === 'file') {
-            $dir = self::resolveCacheDir();
+            $dir = self::getCacheDir();
             if ($dir === null || (!is_dir($dir) && !@mkdir($dir, 0775, true))) {
                 return false;
             }
@@ -971,15 +943,7 @@ class NCache
             return apcu_store(self::$apcuPrefix . $scopedKey, $record, $ttl);
         }
 
-        if (isset(self::$memory[$scopedKey])) {
-            unset(self::$memory[$scopedKey]);
-        }
-        self::$memory[$scopedKey] = $record;
-        while (count(self::$memory) > self::$maxMemoryEntries) {
-            array_shift(self::$memory);
-        }
-
-        return true;
+        return false;
     }
 
     /**
@@ -990,15 +954,15 @@ class NCache
      * @return array<string, mixed>|null Enregistrement ou `null` si absent.
      *
      * @example
-     * // Lit depuis $memory et met à jour l'ordre LRU.
+     * // Lit et décode le fichier JSON si driver === 'file'.
      *
      * @example
-     * // Lit et décode le fichier JSON si driver === 'file'.
+     * // Lit depuis APCu si driver === 'apcu'.
      */
     private static function readRecord(string $driver, string $scopedKey): ?array
     {
         if ($driver === 'file') {
-            $dir = self::resolveCacheDir();
+            $dir = self::getCacheDir();
             if ($dir === null) {
                 return null;
             }
@@ -1020,13 +984,7 @@ class NCache
             return $success && is_array($val) ? $val : null;
         }
 
-        if (!isset(self::$memory[$scopedKey])) {
-            return null;
-        }
-        $record = self::$memory[$scopedKey];
-        unset(self::$memory[$scopedKey]);
-        self::$memory[$scopedKey] = $record;
-        return $record;
+        return null;
     }
 
     /**
@@ -1037,15 +995,15 @@ class NCache
      * @return bool `true` si l'entrée existait et a été supprimée.
      *
      * @example
-     * // Supprime l'entrée du tableau $memory.
+     * // Supprime le fichier .cache.json sur disque.
      *
      * @example
-     * // Supprime le fichier .cache.json sur disque.
+     * // Supprime l'entrée APCu si driver === 'apcu'.
      */
     private static function deleteRecord(string $driver, string $scopedKey): bool
     {
         if ($driver === 'file') {
-            $dir = self::resolveCacheDir();
+            $dir = self::getCacheDir();
             if ($dir === null) {
                 return false;
             }
@@ -1057,11 +1015,7 @@ class NCache
             return apcu_delete(self::$apcuPrefix . $scopedKey);
         }
 
-        if (!isset(self::$memory[$scopedKey])) {
-            return false;
-        }
-        unset(self::$memory[$scopedKey]);
-        return true;
+        return false;
     }
 
     /**
@@ -1071,15 +1025,15 @@ class NCache
      * @return array<int, array<string, mixed>> Liste des enregistrements.
      *
      * @example
-     * // Liste les entrées en mémoire pour keys(), prune() et clearByTag().
+     * // Parcourt les fichiers *.cache.json du répertoire configuré.
      *
      * @example
-     * // Parcourt les fichiers *.cache.json du répertoire configuré.
+     * // Itère sur les entrées APCu si driver === 'apcu'.
      */
     private static function listAllRecords(string $driver): array
     {
         if ($driver === 'file') {
-            $dir = self::resolveCacheDir();
+            $dir = self::getCacheDir();
             if ($dir === null || !is_dir($dir)) {
                 return [];
             }
@@ -1109,6 +1063,6 @@ class NCache
             return $records;
         }
 
-        return array_values(self::$memory);
+        return [];
     }
 }

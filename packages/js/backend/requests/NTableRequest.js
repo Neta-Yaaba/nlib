@@ -1099,13 +1099,13 @@ export class NTableRequest extends NActionRequest {
                     await this.delete(newReq);
                 }
                 if (!NJson.has(tableJournal, 'id') || listScynId.length > 0) {
-                    let limitChange = 0;
+                    let offset = 0;
                     while (true) {
                         const newReq = {
                             type: { table: this.table, type: 'syncDatas' },
                             listId: listScynId,
                             limit: 20,
-                            limitChange: limitChange
+                            offset: offset
                         };
                         const res = await NNetwork.post({ body: newReq });
                         if (NJson.has(res, 'data')) {
@@ -1145,7 +1145,7 @@ export class NTableRequest extends NActionRequest {
                         } else {
                             break;
                         }
-                        limitChange += 20;
+                        offset += 20;
                     }
                     if (tableJournal) {
                         await NJournal.update(await NJournal.buildJournal({

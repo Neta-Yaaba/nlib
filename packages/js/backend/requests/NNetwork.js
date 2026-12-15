@@ -1296,18 +1296,19 @@ export class NNetwork {
     }
 
     /**
-     * Envoie les données puis téléverse les fichiers en deux étapes après validation serveur.
+     * Valide les données, téléverse les fichiers en zone temporaire puis envoie la requête finale de sauvegarde avec les noms temporaires.
      *
      * @async
      * @static
      * @method postWithFiles
-     * @param {Object} [params={}] - Paramètres de la requête en deux étapes (`url`, `uploadUrl`, `body`, `files`, `extraData`, `filesMetaKey`, `includeFilesMeta`, `buildUploadData`, etc.).
+     * @param {Object} [params={}] - Paramètres de la requête en trois étapes (`url`, `validateUrl`, `uploadUrl`, `body`, `files`, `extraData`, `filesMetaKey`, `includeFilesMeta`, `buildUploadData`, etc.).
      * @returns {Promise<any>} Données brutes retournées (ou `{ data, files }` avec fichiers), ou `null` en cas d'échec.
      *
-     * @example <caption>Exemple 1 : Valider les données puis envoyer les fichiers</caption>
+     * @example <caption>Exemple 1 : Valider les données, téléverser puis enregistrer</caption>
      * const res = await NNetwork.postWithFiles({
-     *     url: '/api/dossiers/validate',
+     *     validateUrl: '/api/dossiers/validate',
      *     uploadUrl: '/api/dossiers/upload',
+     *     url: '/api/dossiers/save',
      *     body: { titre: 'Mon dossier', montant: 150000 },
      *     files: Array.from(fileInput.files)
      * });
@@ -1324,32 +1325,14 @@ export class NNetwork {
     static async postWithFiles(params = {}) {
         const opts = NNetwork.#isObject(params) ? params : {};
         const url = NJson.getString(opts, 'url', '');
+        const validateUrl = NJson.getString(opts, 'validateUrl', '') || url;
         const uploadUrl = NJson.getString(opts, 'uploadUrl', '') || url;
         const filesList = NArray.isArray(opts.files)
             ? opts.files.filter(Boolean)
             : (opts.files ? [opts.files] : []);
 
-        const step1Body = NNetwork.#isObject(opts.body) ? NJson.omit(opts.body, []) : {};
-        const includeFilesMeta = NJson.getBoolean(opts, 'includeFilesMeta', true);
-        const filesMetaKey = NJson.getString(opts, 'filesMetaKey', 'filesMeta') || 'filesMeta';
-
-        if (includeFilesMeta && filesList.length > 0 && !NJson.has(step1Body, filesMetaKey)) {
-            NJson.set(
-                step1Body,
-                filesMetaKey,
-                filesList.map((entry, index) => {
-                    const { file, fileUrl, fileName } = NNetwork.#normalizeUploadFile(entry);
-                    return {
-                        name: fileName || `file_${index}`,
-                        size: typeof file?.size === 'number' ? file.size : 0,
-                        type: typeof file?.type === 'string' ? file.type : '',
-                        ...(fileUrl ? { url: fileUrl } : {})
-                    };
-                })
-            );
-        }
-
-        const step1Opts = NJson.omit(opts, [
+        const requestOpts = NJson.omit(opts, [
+            'validateUrl',
             'uploadUrl',
             'files',
             'extraData',
@@ -1364,44 +1347,86 @@ export class NNetwork {
             'fieldName',
             'concurrency'
         ]);
-        const dataResponse = await NNetwork.#requestRaw({
-            ...step1Opts,
-            url,
+
+        if (filesList.length === 0) {
+            const directBody = NNetwork.#isObject(opts.body) ? NJson.omit(opts.body, []) : {};
+            const directResponse = await NNetwork.#requestRaw({
+                ...requestOpts,
+                url,
+                method: 'POST',
+                body: NNetwork.#jsonToFormData(directBody)
+            });
+            if (!directResponse || !directResponse.status) {
+                NLog.error('NNetwork.postWithFiles : échec de la requête.', {
+                    url,
+                    httpStatus: directResponse?.httpStatus ?? 0,
+                    code: directResponse?.code ?? 'ERR_NETWORK',
+                    error: directResponse?.error ?? null
+                });
+                return null;
+            }
+            return directResponse.data ?? null;
+        }
+
+        // Étape 1 : Validation des données et métadonnées de fichiers
+        const step1Body = NNetwork.#isObject(opts.body) ? NJson.omit(opts.body, []) : {};
+        const includeFilesMeta = NJson.getBoolean(opts, 'includeFilesMeta', true);
+        const filesMetaKey = NJson.getString(opts, 'filesMetaKey', 'filesMeta') || 'filesMeta';
+
+        if (includeFilesMeta && !NJson.has(step1Body, filesMetaKey)) {
+            NJson.set(
+                step1Body,
+                filesMetaKey,
+                filesList.map((entry, index) => {
+                    const { file, fileUrl, fileName } = NNetwork.#normalizeUploadFile(entry);
+                    return {
+                        name: fileName || `file_${index}`,
+                        size: typeof file?.size === 'number' ? file.size : 0,
+                        type: typeof file?.type === 'string' ? file.type : '',
+                        ...(fileUrl ? { url: fileUrl } : {})
+                    };
+                })
+            );
+        }
+        if (!NJson.has(step1Body, 'isValidation')) {
+            NJson.set(step1Body, 'isValidation', true);
+        }
+
+        const validationResponse = await NNetwork.#requestRaw({
+            ...requestOpts,
+            url: validateUrl,
             method: 'POST',
             body: NNetwork.#jsonToFormData(step1Body)
         });
-        if (!dataResponse || !dataResponse.status) {
+        if (!validationResponse || !validationResponse.status) {
             NLog.error('NNetwork.postWithFiles : échec de la validation des données.', {
-                url,
-                httpStatus: dataResponse?.httpStatus ?? 0,
-                code: dataResponse?.code ?? 'ERR_NETWORK',
-                error: dataResponse?.error ?? null
+                url: validateUrl,
+                httpStatus: validationResponse?.httpStatus ?? 0,
+                code: validationResponse?.code ?? 'ERR_NETWORK',
+                error: validationResponse?.error ?? null
             });
             return null;
         }
 
-        if (filesList.length === 0) {
-            return dataResponse.data ?? null;
-        }
-
+        // Étape 2 : Envoi des fichiers vers le stockage temporaire
         const extraData = NJson.omit(NJson.getObject(opts, 'extraData', {}), []);
-        if (NNetwork.#isObject(dataResponse.data)) {
-            if (NJson.has(dataResponse.data, 'uploadToken') && !NJson.has(extraData, 'uploadToken')) {
-                NJson.set(extraData, 'uploadToken', NJson.get(dataResponse.data, 'uploadToken', null));
+        if (NNetwork.#isObject(validationResponse.data)) {
+            if (NJson.has(validationResponse.data, 'uploadToken') && !NJson.has(extraData, 'uploadToken')) {
+                NJson.set(extraData, 'uploadToken', NJson.get(validationResponse.data, 'uploadToken', null));
             }
-            if (NJson.has(dataResponse.data, 'id') && !NJson.has(extraData, 'id')) {
-                NJson.set(extraData, 'id', NJson.get(dataResponse.data, 'id', null));
+            if (NJson.has(validationResponse.data, 'id') && !NJson.has(extraData, 'id')) {
+                NJson.set(extraData, 'id', NJson.get(validationResponse.data, 'id', null));
             }
         }
         const buildUploadData = NJson.getFunction(opts, 'buildUploadData', null);
         if (buildUploadData) {
-            const customData = buildUploadData(dataResponse.data);
+            const customData = buildUploadData(validationResponse.data);
             if (NNetwork.#isObject(customData)) {
                 Object.assign(extraData, customData);
             }
         }
 
-        const uploadOpts = NJson.omit(opts, ['url', 'uploadUrl', 'body', 'filesMetaKey', 'includeFilesMeta', 'buildUploadData']);
+        const uploadOpts = NJson.omit(opts, ['url', 'validateUrl', 'uploadUrl', 'body', 'filesMetaKey', 'includeFilesMeta', 'buildUploadData']);
         const uploadResults = await NNetwork.uploadFiles({
             ...uploadOpts,
             url: uploadUrl,
@@ -1418,8 +1443,47 @@ export class NNetwork {
             return null;
         }
 
+        // Étape 3 : Envoi de la requête complète avec `files: { [urlOuNomOriginal]: tmpName }`
+        const uploadedFilesMap = {};
+        filesList.forEach((entry, index) => {
+            const { fileUrl, fileName } = NNetwork.#normalizeUploadFile(entry);
+            const key = fileUrl || fileName || `file_${index}`;
+            const uploadRes = uploadResults[index];
+            let tmpName = '';
+            if (typeof uploadRes === 'string') {
+                tmpName = uploadRes;
+            } else if (NNetwork.#isObject(uploadRes)) {
+                tmpName = NJson.getString(uploadRes, 'tmpName', '')
+                    || NJson.getString(uploadRes, 'name', '')
+                    || NJson.getString(uploadRes, 'fileName', '')
+                    || NJson.getString(uploadRes, ['data', 'tmpName'], '')
+                    || NJson.getString(uploadRes, ['data', 'name'], '')
+                    || NJson.getString(uploadRes, 'path', '');
+            }
+            uploadedFilesMap[key] = tmpName || fileName || `file_${index}`;
+        });
+
+        const step3Body = NNetwork.#isObject(opts.body) ? NJson.omit(opts.body, []) : {};
+        NJson.set(step3Body, 'files', uploadedFilesMap);
+
+        const finalResponse = await NNetwork.#requestRaw({
+            ...requestOpts,
+            url,
+            method: 'POST',
+            body: NNetwork.#jsonToFormData(step3Body)
+        });
+        if (!finalResponse || !finalResponse.status) {
+            NLog.error('NNetwork.postWithFiles : échec de la sauvegarde finale.', {
+                url,
+                httpStatus: finalResponse?.httpStatus ?? 0,
+                code: finalResponse?.code ?? 'ERR_NETWORK',
+                error: finalResponse?.error ?? null
+            });
+            return null;
+        }
+
         return {
-            data: dataResponse.data ?? null,
+            data: finalResponse.data ?? null,
             files: uploadResults
         };
     }

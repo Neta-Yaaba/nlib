@@ -59,8 +59,7 @@ assertSameValue('Hello', NFile::fromBase64($dataUrl), 'fromBase64 DataUrl');
 
 // 2. stat() et exists() sur cas invalides
 $invalidStat = NFile::stat('');
-assertSameValue(false, $invalidStat['ok'], 'stat vide ok=false');
-assertSameValue('ERR_FILE_INVALID_PATH', $invalidStat['code'], 'stat vide code');
+assertSameValue(null, $invalidStat, 'stat vide retourne null');
 assertTrue(!NFile::exists(''), 'exists vide false');
 
 // 3. Ecriture, lecture, append, copy, move, rename, checksum, delete
@@ -70,46 +69,64 @@ assertTrue(NFile::isDir($tmpDir), 'isDir');
 
 $jsonPath = $tmpDir . '/cfg.json';
 $writeJsonRes = NFile::writeJson($jsonPath, ['theme' => 'dark']);
-assertTrue($writeJsonRes['ok'], 'writeJson ok');
+assertTrue(is_array($writeJsonRes) && $writeJsonRes['name'] === 'cfg.json', 'writeJson ok');
 assertTrue(NFile::isFile($jsonPath), 'isFile');
 assertSameValue(['theme' => 'dark'], NFile::readJson($jsonPath), 'readJson');
 
+$auto1 = NFile::write($tmpDir . '/auto.txt', 'v1', ['autoRename' => true]);
+$auto2 = NFile::write($tmpDir . '/auto.txt', 'v2', ['autoRename' => true]);
+$auto3 = NFile::write($tmpDir . '/auto.txt', 'v3', ['autoRename' => true]);
+assertTrue(is_array($auto1) && is_array($auto2) && is_array($auto3), 'write autoRename ok');
+assertSameValue('auto.txt', $auto1['name'], 'autoRename 1er fichier');
+assertSameValue('auto_1.txt', $auto2['name'], 'autoRename 2e fichier');
+assertSameValue('auto_2.txt', $auto3['name'], 'autoRename 3e fichier');
+assertSameValue('v2', NFile::readText($auto2['path']), 'autoRename contenu 2e fichier');
+$noOverwrite = NFile::write($auto1['path'], 'v4', ['overwrite' => false]);
+assertSameValue(null, $noOverwrite, 'write overwrite=false retourne null si existe');
+NFile::delete($auto1['path']);
+NFile::delete($auto2['path']);
+NFile::delete($auto3['path']);
+
 $logPath = $tmpDir . '/log.txt';
-assertTrue(NFile::append($logPath, 'ligne1')['ok'], 'append 1');
-assertTrue(NFile::append($logPath, 'ligne2', ['separator' => "\n"])['ok'], 'append 2');
+assertTrue(is_array(NFile::append($logPath, 'ligne1')), 'append 1');
+assertTrue(is_array(NFile::append($logPath, 'ligne2', ['separator' => "\n"])), 'append 2');
 assertSameValue("ligne1\nligne2", NFile::readText($logPath), 'readText apres append');
 
 $stat = NFile::info($logPath);
-assertTrue($stat['ok'], 'info/stat ok');
+assertTrue(is_array($stat), 'info/stat ok');
 assertSameValue(strlen("ligne1\nligne2"), $stat['size'], 'stat size');
 assertSameValue('text/plain', $stat['mimeType'], 'stat mimeType');
 
 $b64File = $tmpDir . '/b64.txt';
-assertTrue(NFile::writeBase64($b64File, 'data:text/plain;base64,SGVsbG8=')['ok'], 'writeBase64');
+assertTrue(is_array(NFile::writeBase64($b64File, 'data:text/plain;base64,SGVsbG8=')), 'writeBase64');
 assertSameValue('Hello', NFile::readBytes($b64File), 'readBytes');
 assertSameValue('SGVsbG8=', NFile::readBase64($b64File), 'readBase64');
 assertSameValue('data:text/plain;base64,SGVsbG8=', NFile::readDataUrl($b64File), 'readDataUrl');
 
 $sum = NFile::checksum($logPath, 'sha256');
-assertTrue($sum['ok'], 'checksum ok');
-assertSameValue(hash('sha256', "ligne1\nligne2"), $sum['hash'], 'checksum sha256 exact');
+assertSameValue(hash('sha256', "ligne1\nligne2"), $sum, 'checksum sha256 exact');
 
 $copyPath = $tmpDir . '/log_copy.txt';
-assertTrue(NFile::copy($logPath, $copyPath)['ok'], 'copy ok');
-assertTrue(NFile::rename($copyPath, 'log_ren.txt')['ok'], 'rename ok');
+assertTrue(is_array(NFile::copy($logPath, $copyPath)), 'copy ok');
+assertTrue(is_array(NFile::rename($copyPath, 'log_ren.txt')), 'rename ok');
 $renPath = $tmpDir . '/log_ren.txt';
 assertTrue(NFile::exists($renPath), 'fichier renomme existe');
 
 $movedPath = $tmpDir . '/sub/log_moved.txt';
-assertTrue(NFile::move($renPath, $movedPath)['ok'], 'move ok');
+assertTrue(is_array(NFile::move($renPath, $movedPath)), 'move ok');
 assertTrue(NFile::exists($movedPath) && !NFile::exists($renPath), 'move deplace bien le fichier');
 
-assertTrue(NFile::delete($jsonPath)['ok'], 'delete json');
-assertTrue(NFile::remove($logPath)['ok'], 'remove log');
-assertTrue(NFile::delete($b64File)['ok'], 'delete b64');
-assertTrue(NFile::delete($movedPath)['ok'], 'delete moved');
+assertTrue(NFile::delete($jsonPath), 'delete json');
+assertTrue(NFile::remove($logPath), 'remove log');
+assertTrue(NFile::delete($b64File), 'delete b64');
+assertTrue(NFile::delete($movedPath), 'delete moved');
 
-// 4. Upload HTTP compatible NNetwork (formData/binary, monobloc et chunks)
+// 4. Upload HTTP compatible NNetwork (validateUpload, formData/binary, monobloc et chunks)
+assertSameValue(null, NFile::validateUpload(['post' => []]), 'validateUpload absent retourne null');
+assertSameValue(null, NFile::validateUpload(['post' => ['isValidation' => false]]), 'validateUpload false retourne null');
+$valRes = NFile::validateUpload(['post' => ['isValidation' => 'true']]);
+assertTrue(is_array($valRes) && $valRes['status'] === true && !empty($valRes['data']['uploadToken']), 'validateUpload true retourne status + uploadToken');
+
 $uploadDir = $tmpDir . '/uploads';
 
 // 4a. Monobloc formData
@@ -119,7 +136,7 @@ $monoRes = NFile::receiveUpload($uploadDir, [
     'files' => ['file' => ['name' => '../../malicious.txt', 'tmp_name' => $tmpSrc1, 'size' => 16, 'error' => UPLOAD_ERR_OK]],
     'post' => ['uploadId' => 'upl_1', 'fileName' => 'rapport.txt', 'fileSize' => '16'],
 ]);
-assertTrue($monoRes['ok'] && $monoRes['completed'], 'upload monobloc formData ok');
+assertTrue(is_array($monoRes) && $monoRes['completed'], 'upload monobloc formData ok');
 assertSameValue('rapport.txt', $monoRes['name'], 'upload nom nettoye');
 assertSameValue('Contenu monobloc', NFile::readText($monoRes['path']), 'upload contenu exact');
 
@@ -128,13 +145,13 @@ $c0 = NFile::upload($uploadDir, [
     'server' => ['HTTP_X_UPLOAD_ID' => 'upl_bin_1', 'HTTP_X_CHUNK_INDEX' => '0', 'HTTP_X_TOTAL_CHUNKS' => '2', 'HTTP_X_FILE_NAME' => rawurlencode('video test.bin'), 'HTTP_X_FILE_SIZE' => '10'],
     'rawBody' => 'HELLO',
 ]);
-assertTrue($c0['ok'] && !$c0['completed'], 'chunk 0 en attente du chunk 1');
+assertTrue(is_array($c0) && !$c0['completed'], 'chunk 0 en attente du chunk 1');
 
 $c1 = NFile::upload($uploadDir, [
     'server' => ['HTTP_X_UPLOAD_ID' => 'upl_bin_1', 'HTTP_X_CHUNK_INDEX' => '1', 'HTTP_X_TOTAL_CHUNKS' => '2', 'HTTP_X_FILE_NAME' => rawurlencode('video test.bin'), 'HTTP_X_FILE_SIZE' => '10'],
     'rawBody' => 'WORLD',
 ]);
-assertTrue($c1['ok'] && $c1['completed'] && $c1['isChunked'], 'chunk 1 assemble le fichier');
+assertTrue(is_array($c1) && $c1['completed'] && $c1['isChunked'], 'chunk 1 assemble le fichier');
 assertSameValue('HELLOWORLD', NFile::readBytes($c1['path']), 'fichier chunked reassemble');
 
 // 4c. Validation extension et taille
@@ -143,14 +160,14 @@ $badExt = NFile::receiveUpload($uploadDir, [
     'rawBody' => '<?php',
     'allowedExtensions' => ['png', 'txt'],
 ]);
-assertSameValue('ERR_UPLOAD_EXTENSION', $badExt['code'], 'refus extension non autorisee');
+assertSameValue(null, $badExt, 'refus extension non autorisee');
 
 $tooBig = NFile::receiveUpload($uploadDir, [
     'server' => ['HTTP_X_UPLOAD_ID' => 'upl_big', 'HTTP_X_FILE_NAME' => 'big.txt', 'HTTP_X_FILE_SIZE' => '5000'],
     'rawBody' => 'abc',
     'maxSize' => 100,
 ]);
-assertSameValue('ERR_UPLOAD_TOO_LARGE', $tooBig['code'], 'refus taille maximale');
+assertSameValue(null, $tooBig, 'refus taille maximale');
 
 @unlink($tmpSrc1);
 @unlink($monoRes['path']);

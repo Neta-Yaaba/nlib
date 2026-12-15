@@ -38,10 +38,10 @@ class NDatabase
     /**
      * Initialise la connexion à la base de données via PDO.
      *
-     * @param string|null $host Hôte de la base de données (ou valeur `DB_HOST` de `NConfig`).
-     * @param string|null $dbname Nom de la base de données (ou valeur `DB_NAME` de `NConfig`).
-     * @param string|null $username Nom d'utilisateur (ou valeur `DB_USER` de `NConfig`).
-     * @param string|null $password Mot de passe (ou valeur `DB_PASS` de `NConfig`).
+     * @param string|null $host Hôte de la base de données (ou valeur `dbHost` de `NConfig`).
+     * @param string|null $dbname Nom de la base de données (ou valeur `dbName` de `NConfig`).
+     * @param string|null $username Nom d'utilisateur (ou valeur `dbUser` de `NConfig`).
+     * @param string|null $password Mot de passe (ou valeur `dbPass` de `NConfig`).
      * @param array<string, mixed> $options Options (`pdo`, `dsn`, `pdoOptions`).
      * @throws RuntimeException Si la connexion à la base de données échoue.
      *
@@ -85,10 +85,10 @@ class NDatabase
         }
 
         if ($host === null && $dbname === null && $username === null && $password === null) {
-            $host = NConfig::getString('DB_HOST', '');
-            $dbname = NConfig::getString('DB_NAME', '');
-            $username = NConfig::getString('DB_USER', '');
-            $password = NConfig::getString('DB_PASS', '');
+            $host = NConfig::getString('dbHost', '');
+            $dbname = NConfig::getString('dbName', '');
+            $username = NConfig::getString('dbUser', '');
+            $password = NConfig::getString('dbPass', '');
         }
 
         if ($host !== null && $host !== '' && $username !== null && $username !== '') {
@@ -952,7 +952,7 @@ class NDatabase
             ];
 
             foreach ($columns as $column) {
-                $tableDefinition['columns'][$column['Field']] = $this->generateColumnDefinitionArray($column);
+                $tableDefinition['columns'][$column['field']] = $this->generateColumnDefinitionArray($column);
             }
 
             $output[$table] = $tableDefinition;
@@ -1097,16 +1097,16 @@ class NDatabase
     }
 
     /**
-     * Retourne la description normalisée des colonnes d'une table au format `DESCRIBE`.
+     * Retourne la description normalisée des colonnes d'une table.
      *
      * @param string $table Nom de la table.
-     * @return array<int, array<string, mixed>> Liste des colonnes (`Field`, `Type`, `Null`, `Key`, `Default`, `Extra`).
+     * @return array<int, array<string, mixed>> Liste des colonnes (`field`, `type`, `null`, `key`, `default`, `extra`).
      *
      * @example
-     * // Normalise PRAGMA table_info() sur SQLite vers le format DESCRIBE MySQL.
+     * // Normalise PRAGMA table_info() sur SQLite vers le format camelCase.
      *
      * @example
-     * // Retourne directement DESCRIBE sur MySQL.
+     * // Normalise DESCRIBE sur MySQL vers le format camelCase.
      */
     private function describeTable(string $table): array
     {
@@ -1116,39 +1116,40 @@ class NDatabase
                 $isPk = ((int) ($col['pk'] ?? 0)) > 0;
                 $type = strtoupper((string) ($col['type'] ?? 'TEXT'));
                 return [
-                    'Field' => (string) $col['name'],
-                    'Type' => $type !== '' ? $type : 'TEXT',
-                    'Null' => ((int) ($col['notnull'] ?? 0)) === 1 ? 'NO' : 'YES',
-                    'Key' => $isPk ? 'PRI' : '',
-                    'Default' => $col['dflt_value'],
-                    'Extra' => $isPk && str_contains($type, 'INT') ? 'auto_increment' : '',
+                    'field' => (string) $col['name'],
+                    'type' => $type !== '' ? $type : 'TEXT',
+                    'null' => ((int) ($col['notnull'] ?? 0)) === 1 ? 'NO' : 'YES',
+                    'key' => $isPk ? 'PRI' : '',
+                    'default' => $col['dflt_value'],
+                    'extra' => $isPk && str_contains($type, 'INT') ? 'auto_increment' : '',
                 ];
             }, $rows);
         }
 
-        return $this->select('DESCRIBE ' . $this->quoteIdentifier($table)) ?? [];
+        $rows = $this->select('DESCRIBE ' . $this->quoteIdentifier($table)) ?? [];
+        return array_map(static fn (array $col): array => array_change_key_case($col, CASE_LOWER), $rows);
     }
 
     /**
-     * Génère la définition d'une colonne au format SQLite à partir d'une colonne `DESCRIBE`.
+     * Génère la définition d'une colonne au format SQLite à partir d'une description de colonne.
      *
      * @param array<string, mixed> $column Ligne de description de colonne.
      * @return string Définition SQLite de la colonne.
      *
      * @example
-     * // ['Field' => 'id', 'Type' => 'int', 'Key' => 'PRI', 'Extra' => 'auto_increment', 'Null' => 'NO', 'Default' => null]
+     * // ['field' => 'id', 'type' => 'int', 'key' => 'PRI', 'extra' => 'auto_increment', 'null' => 'NO', 'default' => null]
      *
      * @example
      * // Retourne : `id` INTEGER PRIMARY KEY AUTOINCREMENT
      */
     private function generateSqlLiteColumnDefinition(array $column): string
     {
-        $name = (string) $column['Field'];
-        $type = strtoupper((string) $column['Type']);
-        $null = (string) $column['Null'];
-        $key = (string) $column['Key'];
-        $default = $column['Default'];
-        $extra = (string) $column['Extra'];
+        $name = (string) $column['field'];
+        $type = strtoupper((string) $column['type']);
+        $null = (string) $column['null'];
+        $key = (string) $column['key'];
+        $default = $column['default'];
+        $extra = (string) $column['extra'];
 
         if (str_contains($type, 'TINYINT(1)') || str_contains($type, 'INT')) {
             $sqliteType = 'INTEGER';
@@ -1196,11 +1197,11 @@ class NDatabase
      */
     private function generateColumnDefinitionArray(array $column): array
     {
-        $type = strtoupper((string) $column['Type']);
-        $null = (string) $column['Null'];
-        $key = (string) $column['Key'];
-        $default = $column['Default'];
-        $extra = (string) $column['Extra'];
+        $type = strtoupper((string) $column['type']);
+        $null = (string) $column['null'];
+        $key = (string) $column['key'];
+        $default = $column['default'];
+        $extra = (string) $column['extra'];
 
         $definition = [];
 

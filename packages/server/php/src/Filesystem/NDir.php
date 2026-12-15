@@ -133,7 +133,7 @@ class NDir
      *
      * @param string $path Chemin du répertoire à créer.
      * @param int $permissions Permissions UNIX (0775 par défaut).
-     * @return array<string, mixed> Résultat normalisé (`ok`, `path`, `driver`).
+     * @return array<string, mixed>|null Métadonnées du répertoire (`path`, `name`, `driver`) ou `null`.
      *
      * @example
      * $res = NDir::create(__DIR__ . '/uploads/2026');
@@ -141,22 +141,22 @@ class NDir
      * @example
      * $res = NDir::create('/tmp/nlib_cache', 0755);
      */
-    public static function create(string $path, int $permissions = 0775): array
+    public static function create(string $path, int $permissions = 0775): ?array
     {
         $norm = self::normalizePath($path);
         if ($norm === '') {
-            return self::fail('Chemin de répertoire invalide ou vide.', 'ERR_DIR_INVALID_PATH');
+            return null;
         }
 
-        if (is_dir($norm)) {
-            return self::ok(['path' => $norm, 'driver' => 'fs']);
+        if (!is_dir($norm) && !@mkdir($norm, $permissions, true) && !is_dir($norm)) {
+            return null;
         }
 
-        if (!@mkdir($norm, $permissions, true) && !is_dir($norm)) {
-            return self::fail("Impossible de créer le répertoire : \"{$norm}\".", 'ERR_DIR_CREATE_FAILED');
-        }
-
-        return self::ok(['path' => $norm, 'driver' => 'fs']);
+        return [
+            'path' => $norm,
+            'name' => self::getName($norm),
+            'driver' => 'fs',
+        ];
     }
 
     /**
@@ -164,7 +164,7 @@ class NDir
      *
      * @param string $path Chemin du répertoire à créer.
      * @param int $permissions Permissions UNIX (0775 par défaut).
-     * @return array<string, mixed> Résultat normalisé.
+     * @return array<string, mixed>|null Métadonnées du répertoire ou `null`.
      *
      * @example
      * NDir::mkdir(__DIR__ . '/exports');
@@ -172,7 +172,7 @@ class NDir
      * @example
      * $res = NDir::mkdir('tmp/sub', 0755);
      */
-    public static function mkdir(string $path, int $permissions = 0775): array
+    public static function mkdir(string $path, int $permissions = 0775): ?array
     {
         return self::create($path, $permissions);
     }
@@ -182,7 +182,7 @@ class NDir
      *
      * @param string $path Chemin du répertoire.
      * @param int $permissions Permissions UNIX (0775 par défaut).
-     * @return array<string, mixed> Résultat normalisé.
+     * @return array<string, mixed>|null Métadonnées du répertoire ou `null`.
      *
      * @example
      * NDir::ensure(__DIR__ . '/logs');
@@ -190,7 +190,7 @@ class NDir
      * @example
      * $res = NDir::ensure('cache/images');
      */
-    public static function ensure(string $path, int $permissions = 0775): array
+    public static function ensure(string $path, int $permissions = 0775): ?array
     {
         return self::create($path, $permissions);
     }
@@ -199,22 +199,19 @@ class NDir
      * Retourne les statistiques et métadonnées d'un répertoire.
      *
      * @param string $path Chemin du répertoire.
-     * @return array<string, mixed> Résultat normalisé (`ok`, `path`, `size`, `formattedSize`, `fileCount`, `directoryCount`).
+     * @return array<string, mixed>|null Métadonnées (`path`, `name`, `size`, `formattedSize`, `fileCount`, `directoryCount`) ou `null`.
      *
      * @example
      * $stat = NDir::stat(__DIR__);
      *
      * @example
-     * $missing = NDir::stat('absent_dir'); // ['ok' => false, 'code' => 'ERR_DIR_NOT_FOUND']
+     * $missing = NDir::stat('absent_dir'); // null
      */
-    public static function stat(string $path = ''): array
+    public static function stat(string $path = ''): ?array
     {
         $norm = self::normalizePath($path);
-        if ($norm === '') {
-            return self::fail('Chemin de répertoire invalide ou vide.', 'ERR_DIR_INVALID_PATH');
-        }
-        if (!is_dir($norm)) {
-            return self::fail("Répertoire introuvable : \"{$norm}\".", 'ERR_DIR_NOT_FOUND');
+        if ($norm === '' || !is_dir($norm)) {
+            return null;
         }
 
         $entries = self::list($norm, ['recursive' => true]);
@@ -231,7 +228,7 @@ class NDir
             }
         }
 
-        return self::ok([
+        return [
             'path' => $norm,
             'name' => self::getName($norm),
             'parent' => self::getParent($norm),
@@ -242,14 +239,14 @@ class NDir
             'totalEntries' => $fileCount + $dirCount,
             'isDirectory' => true,
             'driver' => 'fs',
-        ]);
+        ];
     }
 
     /**
      * Alias de `stat()`.
      *
      * @param string $path Chemin du répertoire.
-     * @return array<string, mixed> Résultat normalisé.
+     * @return array<string, mixed>|null Métadonnées du répertoire ou `null`.
      *
      * @example
      * $info = NDir::info(__DIR__);
@@ -257,7 +254,7 @@ class NDir
      * @example
      * $info = NDir::info('storage');
      */
-    public static function info(string $path = ''): array
+    public static function info(string $path = ''): ?array
     {
         return self::stat($path);
     }
@@ -422,27 +419,24 @@ class NDir
      * Vide tout le contenu d'un répertoire sans supprimer le répertoire lui-même.
      *
      * @param string $path Chemin du répertoire à vider.
-     * @return array<string, mixed> Résultat normalisé.
+     * @return bool `true` si vidé, sinon `false`.
      *
      * @example
-     * $res = NDir::clear(__DIR__ . '/tmp_work');
+     * $ok = NDir::clear(__DIR__ . '/tmp_work');
      *
      * @example
-     * $res = NDir::clear('cache/items');
+     * $ok = NDir::clear('cache/items');
      */
-    public static function clear(string $path): array
+    public static function clear(string $path): bool
     {
         $norm = self::normalizePath($path);
-        if (self::isRootPath($norm)) {
-            return self::fail('Impossible de vider le répertoire racine.', 'ERR_DIR_ROOT_DELETE');
-        }
-        if (!is_dir($norm)) {
-            return self::fail("Répertoire introuvable : \"{$norm}\".", 'ERR_DIR_NOT_FOUND');
+        if (self::isRootPath($norm) || !is_dir($norm)) {
+            return false;
         }
 
         $items = @scandir($norm);
         if ($items === false) {
-            return self::fail("Impossible de lire le répertoire : \"{$norm}\".", 'ERR_DIR_READ_FAILED');
+            return false;
         }
 
         foreach ($items as $item) {
@@ -451,16 +445,15 @@ class NDir
             }
             $childPath = $norm . '/' . $item;
             if (is_dir($childPath)) {
-                $del = self::delete($childPath, ['recursive' => true]);
-                if (!$del['ok']) {
-                    return $del;
+                if (!self::delete($childPath, ['recursive' => true])) {
+                    return false;
                 }
             } elseif (!@unlink($childPath)) {
-                return self::fail("Impossible de supprimer le fichier : \"{$childPath}\".", 'ERR_DIR_CLEAR_FAILED');
+                return false;
             }
         }
 
-        return self::ok(['path' => $norm, 'driver' => 'fs']);
+        return true;
     }
 
     /**
@@ -468,37 +461,27 @@ class NDir
      *
      * @param string $path Chemin du répertoire à supprimer.
      * @param array<string, mixed> $options Options (`recursive` booléen par défaut `true`).
-     * @return array<string, mixed> Résultat normalisé.
+     * @return bool `true` si supprimé, sinon `false`.
      *
      * @example
-     * $res = NDir::delete(__DIR__ . '/tmp_dir');
+     * $ok = NDir::delete(__DIR__ . '/tmp_dir');
      *
      * @example
-     * $res = NDir::delete(''); // ['ok' => false, 'code' => 'ERR_DIR_ROOT_DELETE']
+     * $ok = NDir::delete(''); // false
      */
-    public static function delete(string $path, array $options = []): array
+    public static function delete(string $path, array $options = []): bool
     {
         $norm = self::normalizePath($path);
-        if (self::isRootPath($norm)) {
-            return self::fail('Impossible de supprimer la racine.', 'ERR_DIR_ROOT_DELETE');
-        }
-        if (!is_dir($norm)) {
-            return self::fail("Répertoire introuvable : \"{$norm}\".", 'ERR_DIR_NOT_FOUND');
+        if (self::isRootPath($norm) || !is_dir($norm)) {
+            return false;
         }
 
         $recursive = ($options['recursive'] ?? true) !== false;
-        if ($recursive) {
-            $cleared = self::clear($norm);
-            if (!$cleared['ok']) {
-                return $cleared;
-            }
+        if ($recursive && !self::clear($norm)) {
+            return false;
         }
 
-        if (!@rmdir($norm)) {
-            return self::fail("Impossible de supprimer le répertoire : \"{$norm}\".", 'ERR_DIR_DELETE_FAILED');
-        }
-
-        return self::ok(['path' => $norm, 'driver' => 'fs']);
+        return @rmdir($norm);
     }
 
     /**
@@ -506,15 +489,15 @@ class NDir
      *
      * @param string $path Chemin du répertoire à supprimer.
      * @param array<string, mixed> $options Options (`recursive` booléen par défaut `true`).
-     * @return array<string, mixed> Résultat normalisé.
+     * @return bool `true` si supprimé, sinon `false`.
      *
      * @example
      * NDir::rmdir(__DIR__ . '/tmp_dir');
      *
      * @example
-     * $res = NDir::rmdir('empty_dir', ['recursive' => false]);
+     * $ok = NDir::rmdir('empty_dir', ['recursive' => false]);
      */
-    public static function rmdir(string $path, array $options = []): array
+    public static function rmdir(string $path, array $options = []): bool
     {
         return self::delete($path, $options);
     }
@@ -525,7 +508,7 @@ class NDir
      * @param string $sourcePath Chemin du répertoire source.
      * @param string $destinationPath Chemin du répertoire destination.
      * @param array<string, mixed> $options Options (`overwrite` booléen par défaut `true`).
-     * @return array<string, mixed> Résultat normalisé.
+     * @return array<string, mixed>|null Métadonnées du répertoire copié ou `null`.
      *
      * @example
      * $res = NDir::copy(__DIR__ . '/src_dir', __DIR__ . '/dst_dir');
@@ -533,30 +516,26 @@ class NDir
      * @example
      * $res = NDir::copy('templates', 'build/templates', ['overwrite' => false]);
      */
-    public static function copy(string $sourcePath, string $destinationPath, array $options = []): array
+    public static function copy(string $sourcePath, string $destinationPath, array $options = []): ?array
     {
         $src = self::normalizePath($sourcePath);
         $dst = self::normalizePath($destinationPath);
-        if ($src === '' || $dst === '') {
-            return self::fail('Chemin source ou destination invalide.', 'ERR_DIR_INVALID_PATH');
-        }
-        if (!is_dir($src)) {
-            return self::fail("Répertoire source introuvable : \"{$src}\".", 'ERR_DIR_NOT_FOUND');
+        if ($src === '' || $dst === '' || !is_dir($src)) {
+            return null;
         }
 
         $overwrite = ($options['overwrite'] ?? true) !== false;
         if (!$overwrite && is_dir($dst)) {
-            return self::fail("Le répertoire destination existe déjà : \"{$dst}\".", 'ERR_DIR_EXISTS');
+            return null;
         }
 
-        $created = self::create($dst);
-        if (!$created['ok']) {
-            return $created;
+        if (self::create($dst) === null) {
+            return null;
         }
 
         $items = @scandir($src);
         if ($items === false) {
-            return self::fail("Impossible de lire le répertoire source : \"{$src}\".", 'ERR_DIR_READ_FAILED');
+            return null;
         }
 
         foreach ($items as $item) {
@@ -566,23 +545,23 @@ class NDir
             $srcChild = $src . '/' . $item;
             $dstChild = $dst . '/' . $item;
             if (is_dir($srcChild)) {
-                $res = self::copy($srcChild, $dstChild, $options);
-                if (!$res['ok']) {
-                    return $res;
+                if (self::copy($srcChild, $dstChild, $options) === null) {
+                    return null;
                 }
             } else {
-                $res = NFile::copy($srcChild, $dstChild, ['overwrite' => $overwrite]);
-                if (!$res['ok']) {
-                    return $res;
+                if (NFile::copy($srcChild, $dstChild, ['overwrite' => $overwrite]) === null) {
+                    return null;
                 }
             }
         }
 
-        return self::ok([
+        return [
             'source' => $src,
             'destination' => $dst,
+            'path' => $dst,
+            'name' => self::getName($dst),
             'driver' => 'fs',
-        ]);
+        ];
     }
 
     /**
@@ -591,7 +570,7 @@ class NDir
      * @param string $sourcePath Chemin du répertoire source.
      * @param string $destinationPath Chemin du répertoire destination.
      * @param array<string, mixed> $options Options (`overwrite` booléen par défaut `true`).
-     * @return array<string, mixed> Résultat normalisé.
+     * @return array<string, mixed>|null Métadonnées du répertoire déplacé ou `null`.
      *
      * @example
      * $res = NDir::move(__DIR__ . '/drafts', __DIR__ . '/archive/drafts');
@@ -599,25 +578,18 @@ class NDir
      * @example
      * $res = NDir::move('tmp_a', 'tmp_b', ['overwrite' => true]);
      */
-    public static function move(string $sourcePath, string $destinationPath, array $options = []): array
+    public static function move(string $sourcePath, string $destinationPath, array $options = []): ?array
     {
         $src = self::normalizePath($sourcePath);
         $dst = self::normalizePath($destinationPath);
-        if ($src === '' || $dst === '' || self::isRootPath($src)) {
-            return self::fail('Chemin source ou destination invalide.', 'ERR_DIR_INVALID_PATH');
-        }
-        if (!is_dir($src)) {
-            return self::fail("Répertoire source introuvable : \"{$src}\".", 'ERR_DIR_NOT_FOUND');
+        if ($src === '' || $dst === '' || self::isRootPath($src) || !is_dir($src)) {
+            return null;
         }
 
         $overwrite = ($options['overwrite'] ?? true) !== false;
         if (is_dir($dst)) {
-            if (!$overwrite) {
-                return self::fail("Le répertoire destination existe déjà : \"{$dst}\".", 'ERR_DIR_EXISTS');
-            }
-            $del = self::delete($dst, ['recursive' => true]);
-            if (!$del['ok']) {
-                return $del;
+            if (!$overwrite || !self::delete($dst, ['recursive' => true])) {
+                return null;
             }
         }
 
@@ -627,18 +599,20 @@ class NDir
         }
 
         if (@rename($src, $dst)) {
-            return self::ok([
+            return [
                 'source' => $src,
                 'destination' => $dst,
+                'path' => $dst,
+                'name' => self::getName($dst),
                 'driver' => 'fs',
-            ]);
+            ];
         }
 
         $copied = self::copy($src, $dst, $options);
-        if (!$copied['ok']) {
-            return $copied;
+        if ($copied === null || !self::delete($src, ['recursive' => true])) {
+            return null;
         }
-        return self::delete($src, ['recursive' => true]);
+        return $copied;
     }
 
     /**
@@ -647,7 +621,7 @@ class NDir
      * @param string $path Chemin du répertoire existant.
      * @param string $newDirectoryName Nouveau nom du répertoire.
      * @param array<string, mixed> $options Options (`overwrite` booléen par défaut `true`).
-     * @return array<string, mixed> Résultat normalisé.
+     * @return array<string, mixed>|null Métadonnées du répertoire renommé ou `null`.
      *
      * @example
      * $res = NDir::rename(__DIR__ . '/test_ndir_copy', 'test_ndir_ren');
@@ -655,12 +629,12 @@ class NDir
      * @example
      * $res = NDir::rename('docs/v1', 'v2', ['overwrite' => false]);
      */
-    public static function rename(string $path, string $newDirectoryName, array $options = []): array
+    public static function rename(string $path, string $newDirectoryName, array $options = []): ?array
     {
         $src = self::normalizePath($path);
         $cleanName = self::getName($newDirectoryName);
         if ($src === '' || $cleanName === '' || self::isRootPath($src)) {
-            return self::fail('Chemin ou nouveau nom invalide.', 'ERR_DIR_INVALID_PATH');
+            return null;
         }
 
         $parent = self::getParent($src);
@@ -794,44 +768,5 @@ class NDir
     private static function isRootPath(string $normPath): bool
     {
         return $normPath === '' || $normPath === '/' || (bool) preg_match('/^[A-Za-z]:\/?$/', $normPath);
-    }
-
-    /**
-     * Construit un objet de réponse normalisé en succès.
-     *
-     * @param array<string, mixed> $payload Données complémentaires.
-     * @return array<string, mixed> Réponse avec `'ok' => true`.
-     *
-     * @example
-     * // Retourne ['ok' => true, 'path' => '...'].
-     *
-     * @example
-     * // Usage interne pour harmoniser les retours de NDir.
-     */
-    private static function ok(array $payload = []): array
-    {
-        return array_merge(['ok' => true], $payload);
-    }
-
-    /**
-     * Construit un objet de réponse normalisé en échec.
-     *
-     * @param string $error Message d'erreur.
-     * @param string $code Code d'erreur normalisé.
-     * @return array<string, mixed> Réponse avec `'ok' => false`.
-     *
-     * @example
-     * // Retourne ['ok' => false, 'code' => 'ERR_DIR_NOT_FOUND', 'error' => '...'].
-     *
-     * @example
-     * // Usage interne pour harmoniser les erreurs de NDir.
-     */
-    private static function fail(string $error, string $code = 'ERR_DIR_OPERATION'): array
-    {
-        return [
-            'ok' => false,
-            'code' => $code,
-            'error' => $error,
-        ];
     }
 }

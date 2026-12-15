@@ -42,20 +42,17 @@ assertSameValue('rapports', NDir::getName('projets/2026/rapports'), 'getName');
 assertSameValue('projets/2026', NDir::getParent('projets/2026/rapports'), 'getParent');
 
 // 2. Protection contre la suppression de la racine
-$rootDel = NDir::delete('');
-assertSameValue(false, $rootDel['ok'], 'delete vide refuse');
-assertSameValue('ERR_DIR_ROOT_DELETE', $rootDel['code'], 'code ERR_DIR_ROOT_DELETE');
-$slashDel = NDir::delete('/');
-assertSameValue('ERR_DIR_ROOT_DELETE', $slashDel['code'], 'delete / refuse');
+assertSameValue(false, NDir::delete(''), 'delete vide refuse');
+assertSameValue(false, NDir::delete('/'), 'delete / refuse');
 
 // 3. CRUD, list, tree, find, size, copy, rename, move, clear, delete
 $baseDir = __DIR__ . '/tmp_ndir_' . uniqid('', true);
 $subDir = $baseDir . '/sub';
 
-assertTrue(NDir::create($subDir)['ok'], 'create');
+assertTrue(is_array(NDir::create($subDir)), 'create');
 assertTrue(NDir::exists($subDir), 'exists');
-assertTrue(NDir::mkdir($baseDir . '/extra')['ok'], 'mkdir');
-assertTrue(NDir::ensure($baseDir . '/extra')['ok'], 'ensure');
+assertTrue(is_array(NDir::mkdir($baseDir . '/extra')), 'mkdir');
+assertTrue(is_array(NDir::ensure($baseDir . '/extra')), 'ensure');
 
 NFile::writeText($subDir . '/a.txt', '12345');
 NFile::writeText($baseDir . '/b.log', 'abc');
@@ -63,7 +60,7 @@ NFile::writeText($baseDir . '/b.log', 'abc');
 assertSameValue(8, NDir::size($baseDir), 'size total 8 octets');
 
 $stat = NDir::stat($baseDir);
-assertTrue($stat['ok'], 'stat ok');
+assertTrue(is_array($stat), 'stat ok');
 assertSameValue(2, $stat['fileCount'], 'stat fileCount');
 assertSameValue(2, $stat['directoryCount'], 'stat directoryCount');
 assertSameValue(8, $stat['size'], 'stat size');
@@ -82,23 +79,23 @@ $tree = NDir::tree($baseDir);
 assertTrue(isset($tree['children']) && count($tree['children']) === 3, 'tree enfants');
 
 $copyDir = __DIR__ . '/tmp_ndir_copy_' . uniqid('', true);
-assertTrue(NDir::copy($baseDir, $copyDir)['ok'], 'copy ok');
+assertTrue(is_array(NDir::copy($baseDir, $copyDir)), 'copy ok');
 assertTrue(NFile::exists($copyDir . '/sub/a.txt'), 'copy contenu present');
 
 $renName = 'tmp_ndir_ren_' . uniqid('', true);
-assertTrue(NDir::rename($copyDir, $renName)['ok'], 'rename ok');
+assertTrue(is_array(NDir::rename($copyDir, $renName)), 'rename ok');
 $renDir = __DIR__ . '/' . $renName;
 assertTrue(NDir::exists($renDir . '/sub') && NFile::exists($renDir . '/sub/a.txt'), 'rename conserve contenu');
 
 $movedDir = __DIR__ . '/tmp_ndir_moved_' . uniqid('', true);
-assertTrue(NDir::move($renDir, $movedDir)['ok'], 'move ok');
+assertTrue(is_array(NDir::move($renDir, $movedDir)), 'move ok');
 assertTrue(NDir::exists($movedDir) && !NDir::exists($renDir), 'move deplace dossier');
 
-assertTrue(NDir::clear($movedDir)['ok'], 'clear ok');
+assertTrue(NDir::clear($movedDir), 'clear ok');
 assertTrue(NDir::exists($movedDir) && count(NDir::list($movedDir)) === 0, 'clear vide sans supprimer dossier');
 
-assertTrue(NDir::delete($baseDir)['ok'], 'delete baseDir');
-assertTrue(NDir::rmdir($movedDir)['ok'], 'rmdir movedDir');
+assertTrue(NDir::delete($baseDir), 'delete baseDir');
+assertTrue(NDir::rmdir($movedDir), 'rmdir movedDir');
 assertTrue(!NDir::exists($baseDir) && !NDir::exists($movedDir), 'dossiers supprimes');
 
 echo "[OK] NDirTest\n";
